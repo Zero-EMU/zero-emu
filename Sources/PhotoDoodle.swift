@@ -1039,6 +1039,8 @@ struct DoodleBottom: View {
     @ObservedObject var model: CameraAppModel
     @ObservedObject var doodle: PhotoDoodle
     var s: Double
+    /// Round 33: in one of the looks its bands light, its keys the look's.
+    @ScreenStyle private var style
     var body: some View {
         GeometryReader { proxy in
             let tall = proxy.size.height > proxy.size.width * 0.95
@@ -1093,10 +1095,17 @@ struct DoodleBottom: View {
                         Image(systemName: tool.symbol).font(.system(size: 10 * s, weight: .bold))
                         Text(tool.title).font(.system(size: 10.5 * s, weight: .heavy, design: .rounded)).lineLimit(1).minimumScaleFactor(0.7)
                     }
-                    .foregroundStyle(chosen ? .white : FixedMenuStyle.ink)
+                    .foregroundStyle(style.isDrawn ? StyleMenuButtonFace.ink(style, primary: chosen) : (chosen ? Color.white : FixedMenuStyle.ink))
                     .padding(.horizontal, 8 * s)
                     .frame(height: 26 * s)
-                    .background(Capsule().fill(chosen ? FixedMenuStyle.accent : FixedMenuStyle.tile))
+                    .background {
+                        if style.isDrawn {
+                            StyleMenuButtonFace(style: style, primary: chosen)
+                        } else {
+                            Capsule().fill(chosen ? FixedMenuStyle.accent : FixedMenuStyle.tile)
+                        }
+                    }
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(MenuPressStyle())
                 .accessibilityLabel(tool.title)
@@ -1109,7 +1118,8 @@ struct DoodleBottom: View {
         }
         .padding(.horizontal, 7 * s)
         .frame(height: 34 * s)
-        .background(FixedMenuStyle.bar)
+        .background { if !style.isDrawn { FixedMenuStyle.bar } }
+        .overlay(alignment: .bottom) { if style.isDrawn { MenuHairline(style: style) } }
     }
 
     private var footRow: some View {
@@ -1120,14 +1130,15 @@ struct DoodleBottom: View {
                        enabled: doodle.zoom > 1) { doodle.zoomOut() }
             CameraPill(title: String(localized: "放大"), symbol: "plus.magnifyingglass", color: FixedMenuStyle.inkSoft, s: s, identifier: "doodle-zoom-in",
                        enabled: doodle.zoom < PhotoDoodle.maxZoom) { doodle.zoomIn() }
+            // (On: a light at its corner — the bar's one main button is 完成.)
             CameraPill(title: String(localized: "移动"), symbol: "arrow.up.and.down.and.arrow.left.and.right", color: doodle.moving ? FixedMenuStyle.accent : FixedMenuStyle.inkSoft,
-                       s: s, identifier: "doodle-move", enabled: doodle.zoom > 1) { doodle.toggleMoving() }
+                       s: s, identifier: "doodle-move", enabled: doodle.zoom > 1, on: doodle.moving) { doodle.toggleMoving() }
             Spacer(minLength: 0)
-            CameraPill(title: String(localized: "完成"), symbol: "checkmark", color: FixedMenuStyle.go, s: s, identifier: "doodle-done") { model.finishDoodle() }
+            CameraPill(title: String(localized: "完成"), symbol: "checkmark", color: FixedMenuStyle.go, main: true, s: s, identifier: "doodle-done") { model.finishDoodle() }
         }
         .padding(.horizontal, 8 * s)
         .frame(height: 42 * s)
-        .background(FixedMenuStyle.bar.opacity(0.12))
+        .modifier(ProgramToolBand())
     }
 
     private var discardDialog: some View {
@@ -1235,6 +1246,10 @@ struct DoodleOptions: View {
     /// Laid out in rows under the picture (a tall touch screen).
     var horizontal: Bool
     var s: Double
+    /// Round 33: in one of the looks the chosen colour is ringed in the
+    /// look's ink, the chosen stamp and size stand on the look's mark (boxed
+    /// in pencil, lifted on a plate), a little larger; no fill of colour.
+    @ScreenStyle private var style
     var body: some View {
         VStack(spacing: 6 * s) {
             switch doodle.tool {
@@ -1267,7 +1282,7 @@ struct DoodleOptions: View {
         }
         .padding(6 * s)
         .frame(maxWidth: .infinity, maxHeight: horizontal ? nil : .infinity, alignment: .top)
-        .background(RoundedRectangle(cornerRadius: 8 * s, style: .continuous).fill(.white.opacity(0.55)))
+        .background(RoundedRectangle(cornerRadius: 8 * s, style: .continuous).fill(.white.opacity(style == .pencil ? 0 : 0.55)))
         .foregroundStyle(FixedMenuStyle.ink)
     }
 
@@ -1277,11 +1292,21 @@ struct DoodleOptions: View {
         return LazyVGrid(columns: Array(repeating: GridItem(.fixed(cell), spacing: 4 * s), count: columns), spacing: 5 * s) {
             ForEach(items) { item in
                 Button { pick(item.id) } label: {
-                    Circle().fill(item.style)
-                        .overlay(Circle().strokeBorder(FixedMenuStyle.ink.opacity(0.25), lineWidth: 1))
-                        .padding(2.5 * s)
-                        .overlay(Circle().strokeBorder(item.chosen ? FixedMenuStyle.accent : .clear, lineWidth: 2.2 * s))
-                        .frame(width: cell, height: cell)
+                    if style.isDrawn {
+                        Circle().fill(item.style)
+                            .overlay(Circle().strokeBorder(FixedMenuStyle.ink.opacity(0.25), lineWidth: 1))
+                            .padding(3 * s)
+                            .overlay { if item.chosen { StyleSwatchRing(style: style) } }
+                            .scaleEffect(item.chosen ? 1.1 : 1)
+                            .frame(width: cell, height: cell)
+                            .contentShape(Circle())
+                    } else {
+                        Circle().fill(item.style)
+                            .overlay(Circle().strokeBorder(FixedMenuStyle.ink.opacity(0.25), lineWidth: 1))
+                            .padding(2.5 * s)
+                            .overlay(Circle().strokeBorder(item.chosen ? FixedMenuStyle.accent : .clear, lineWidth: 2.2 * s))
+                            .frame(width: cell, height: cell)
+                    }
                 }
                 .buttonStyle(MenuPressStyle())
                 .accessibilityLabel(item.title)
@@ -1321,14 +1346,25 @@ struct DoodleOptions: View {
     private func stampCell(_ stamp: DoodleStamp, _ cell: CGFloat) -> some View {
         let chosen = doodle.stamp == stamp
         return Button { doodle.stamp = stamp; ConsoleSounds.shared.play(.move) } label: {
-            ZStack {
-                RoundedRectangle(cornerRadius: 6 * s, style: .continuous)
-                    .fill(chosen ? FixedMenuStyle.accent.opacity(0.22) : Color(white: 0.55).opacity(0.28))
+            if style.isDrawn {
                 DoodleStampIcon(stamp: stamp)
-                    .padding(3 * s)
+                    .padding(3.5 * s)
+                    .frame(width: cell, height: cell)
+                    .background { StyleCardGround(style: style, corner: 6 * s, chosen: chosen) }
+                    .overlay { StyleChosenOutline(style: style, corner: 6 * s, chosen: chosen) }
+                    .scaleEffect(chosen ? 1.08 : 1)
+                    .zIndex(chosen ? 1 : 0)
+                    .contentShape(RoundedRectangle(cornerRadius: 6 * s, style: .continuous))
+            } else {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 6 * s, style: .continuous)
+                        .fill(chosen ? FixedMenuStyle.accent.opacity(0.22) : Color(white: 0.55).opacity(0.28))
+                    DoodleStampIcon(stamp: stamp)
+                        .padding(3 * s)
+                }
+                .overlay(RoundedRectangle(cornerRadius: 6 * s, style: .continuous).strokeBorder(chosen ? FixedMenuStyle.accent : .clear, lineWidth: 2 * s))
+                .frame(width: cell, height: cell)
             }
-            .overlay(RoundedRectangle(cornerRadius: 6 * s, style: .continuous).strokeBorder(chosen ? FixedMenuStyle.accent : .clear, lineWidth: 2 * s))
-            .frame(width: cell, height: cell)
         }
         .buttonStyle(MenuPressStyle())
         .accessibilityLabel(stamp.title)
@@ -1352,9 +1388,17 @@ struct DoodleOptions: View {
                         .frame(height: 15 * s)
                         Text(doodle.tool.sizeTitle(size)).font(.system(size: 8 * s, weight: .heavy, design: .rounded))
                     }
-                    .foregroundStyle(chosen ? .white : FixedMenuStyle.ink)
+                    .foregroundStyle(style.isDrawn ? (chosen ? FixedMenuStyle.ink : FixedMenuStyle.inkSoft) : (chosen ? Color.white : FixedMenuStyle.ink))
                     .frame(maxWidth: .infinity).frame(height: 30 * s)
-                    .background(RoundedRectangle(cornerRadius: 6 * s, style: .continuous).fill(chosen ? FixedMenuStyle.accent : FixedMenuStyle.tile))
+                    .background {
+                        if style.isDrawn {
+                            if chosen { StyleChoiceMark(style: style, corner: 8 * s) }
+                        } else {
+                            RoundedRectangle(cornerRadius: 6 * s, style: .continuous).fill(chosen ? FixedMenuStyle.accent : FixedMenuStyle.tile)
+                        }
+                    }
+                    .scaleEffect(style.isDrawn && chosen ? 1.06 : 1)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(MenuPressStyle())
                 .accessibilityLabel(doodle.tool.sizeTitle(size))

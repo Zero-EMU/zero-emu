@@ -58,6 +58,23 @@ enum ControllerSkin: String, CaseIterable, Identifiable, Sendable {
     static func stored(_ place: Place) -> ControllerSkin {
         UserDefaults.standard.string(forKey: place.key).flatMap(ControllerSkin.init(rawValue:)) ?? .classic
     }
+    /// Round 33: the styles 主题 › 手柄样式 offers in a place. Held across
+    /// and on the cover, 圆润 is 复古's: what sets it apart there (from 手柄
+    /// across, from 经典 on the cover) is the casing's plastic, which the
+    /// drawn looks do not use (the two were drawn alike).
+    static func offered(in place: Place, drawn: Bool) -> [ControllerSkin] {
+        drawn && place != .upright ? [.classic, .handheld] : allCases
+    }
+    /// The style a place shows as chosen: a 圆润 kept from 复古 is drawn in
+    /// a look as 手柄 held across and as 经典 on the cover, and shows so.
+    func shown(in place: Place, drawn: Bool) -> ControllerSkin {
+        guard drawn, self == .soft else { return self }
+        switch place {
+        case .upright: return self
+        case .across: return .handheld
+        case .cover: return .classic
+        }
+    }
 }
 
 /// 11-07: how the iPhone Duo looks held

@@ -17,6 +17,11 @@ import Combine
     @Published private(set) var tornAt: Date?
     /// The card has clicked into the slot.
     @Published private(set) var seated = false
+    /// Since when the ceremony stands still (FoldArc away, its screen gone
+    /// while the Duo opens or closes): it goes on from the same moment after,
+    /// not all at once — the chime and the click together, the seal torn by
+    /// itself unseen.
+    @Published private(set) var pausedAt: Date?
     private var sounded: Set<String> = []
     private var over = false
     /// A debug build's `--foldarc-unbox=off`: a purchase goes straight on,
@@ -36,7 +41,23 @@ import Combine
         seated = false
         sounded = []
         over = false
+        pausedAt = nil
         NSLog("[unbox] the %@ box", cartridge.rawValue)
+    }
+    /// Held where it is (UnboxScreen: the app away, the screen gone).
+    func pause() {
+        guard pausedAt == nil, !over else { return }
+        pausedAt = Date()
+        NSLog("[unbox] held")
+    }
+    /// On from where it was held: its clock moved on by the time it stood.
+    func resume() {
+        guard let since = pausedAt else { return }
+        let held = Date().timeIntervalSince(since)
+        began = began.addingTimeInterval(held)
+        tornAt = tornAt?.addingTimeInterval(held)
+        pausedAt = nil
+        NSLog("[unbox] on again after %.1f s", held)
     }
     /// The seal torn (a finger, A, or the wait run out).
     func tear(by finger: Bool) {
@@ -48,11 +69,13 @@ import Combine
     }
     /// Seconds into the ceremony, and since the tear (nil: not torn yet).
     func times(_ now: Date) -> (t: Double, torn: Double?) {
-        (now.timeIntervalSince(began), tornAt.map { now.timeIntervalSince($0) })
+        let at = pausedAt ?? now
+        return (at.timeIntervalSince(began), tornAt.map { at.timeIntervalSince($0) })
     }
     /// The clock's tick: the box landing, the seal tearing by itself, the
     /// lid's chime, the card's click. True once, when it is all over.
     func tick(_ now: Date) -> Bool {
+        guard pausedAt == nil else { return false }
         let (t, torn) = times(now)
         if t >= UnboxTimes.boxRise - 0.12, sounded.insert("land").inserted { ConsoleHaptics.shared.play(.lidShut, .press) }
         if tornAt == nil, t >= UnboxTimes.boxRise + UnboxTimes.wait { tear(by: false) }
@@ -76,9 +99,19 @@ import Combine
         over = true
         NSLog("[unbox] skipped")
     }
+    /// The step as VoiceOver says it (`phase` is the tests' name for it).
+    var spokenPhase: String {
+        switch phase {
+        case "rising": return String(localized: "盒子正在升起")
+        case "waiting": return String(localized: "等你撕开封条")
+        case "opening": return String(localized: "盒子打开了")
+        case "dropping": return String(localized: "卡带正落进掌机")
+        default: return String(localized: "卡带进掌机了")
+        }
+    }
     var phase: String {
-        guard let tornAt else { return Date().timeIntervalSince(began) < UnboxTimes.boxRise ? "rising" : "waiting" }
-        let torn = Date().timeIntervalSince(tornAt)
+        let (t, torn) = times(Date())
+        guard let torn else { return t < UnboxTimes.boxRise ? "rising" : "waiting" }
         return torn < UnboxTimes.drop ? "opening" : (torn < UnboxTimes.seated ? "dropping" : "seated")
     }
 }
@@ -130,7 +163,11 @@ struct UnboxPainter {
     private static func easeIn(_ v: Double) -> Double { let k = clamp(v); return k * k * k }
 
     func draw(_ context: GraphicsContext, size: CGSize, card: GraphicsContext.ResolvedSymbol?) {
-        let unit = min(Double(size.width) / 400, Double(size.height) / 240)
+        // The scene is 400 × 240; everything in it that moves (the box, its
+        // lid, the light, the card, the slot) is in its middle 280, the warm
+        // light's own width. A screen narrower than 5:3 (a phone's taller
+        // upper screen) cuts the sides and keeps the box large.
+        let unit = min(Double(size.width) / 280, Double(size.height) / 240)
         var g = context
         g.translateBy(x: (Double(size.width) - 400 * unit) / 2, y: (Double(size.height) - 240 * unit) / 2)
         g.scaleBy(x: unit, y: unit)
@@ -414,6 +451,14 @@ struct UnboxPainter {
 struct UnboxScreen: View {
     @ObservedObject var model: ConsoleAppModel
     @ObservedObject private var run = UnboxRun.shared
+    // (On iOS the app's own phase: UIKit's scene life cycle does not drive
+    // SwiftUI's scenePhase.)
+    #if os(iOS)
+    @ObservedObject private var appPhase = AppScenePhase.shared
+    private var phase: ScenePhase { appPhase.phase }
+    #else
+    @Environment(\.scenePhase) private var phase
+    #endif
     private let clock = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
     var body: some View {
         let cartridge = run.cartridge
@@ -431,9 +476,13 @@ struct UnboxScreen: View {
         .onReceive(clock) { now in
             if run.tick(now) { UnboxScreen.finish(model) }
         }
+        // Held while its screen is gone or FoldArc away, on from the same moment after.
+        .onAppear { if phase == .active { run.resume() } }
+        .onDisappear { run.pause() }
+        .onChange(of: phase) { _, now in if now == .active { run.resume() } else { run.pause() } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: "\(cartridge.title)"))
-        .accessibilityValue(Text(verbatim: run.phase))
+        .accessibilityValue(Text(verbatim: ReelSpeech.value(run.spokenPhase, key: run.phase)))
         .accessibilityIdentifier("unbox-screen")
     }
     /// Over: the card's films, from their opening.

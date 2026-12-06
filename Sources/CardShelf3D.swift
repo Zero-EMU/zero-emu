@@ -52,6 +52,11 @@ import RealityKit
         var appearDelay: Float = 0
     }
     private var entries: [String: Entry] = [:]
+    /// Round 33: in one of the looks the cards stand on paper or a plain
+    /// ground: no reflection, their shadows in the look's colour (setLook).
+    private var reflections = true
+    private var shadowMaterial = ShelfScene.shadowSpot(0.72, tint: .black)
+    private var ambientMaterial = ShelfScene.shadowSpot(0.26, tint: .black)
     private var cards: [GameCardInfo] = []
     /// Card indices in shelf order.
     private var order: [Int] = []
@@ -101,6 +106,14 @@ import RealityKit
         self.cards = cards
         self.order = order
         self.hidden = hidden
+        // The card in the hand is the same card when the shelf changes under
+        // it (an import landing in front of it): its index follows its key
+        // (the card's own id is in it), so it lands in its own place.
+        if var held = hand, !(cards.indices.contains(held.index) && CardArtPrints.key(cards[held.index]) == held.key),
+           let moved = cards.indices.first(where: { CardArtPrints.key(cards[$0]) == held.key }) {
+            held.index = moved
+            hand = held
+        }
         refresh()
     }
 
@@ -182,9 +195,10 @@ import RealityKit
                 continue
             }
             let card = cards[index]
-            let reflection = ModelEntity(mesh: Self.facePlane, materials: [CardModel3D.reflectionMaterial(card)])
-            let shadow = ModelEntity(mesh: Self.shadowPlane, materials: [Self.shadowMaterial])
-            let ambient = ModelEntity(mesh: Self.ambientPlane, materials: [Self.ambientMaterial])
+            // (Round 33: in one of the looks there is no reflection: nothing printed for it.)
+            let reflection = ModelEntity(mesh: Self.facePlane, materials: [reflections ? CardModel3D.reflectionMaterial(card) : Self.noReflection as RealityKit.Material])
+            let shadow = ModelEntity(mesh: Self.shadowPlane, materials: [shadowMaterial])
+            let ambient = ModelEntity(mesh: Self.ambientPlane, materials: [ambientMaterial])
             root.addChild(ambient)
             root.addChild(shadow)
             root.addChild(reflection)
@@ -299,10 +313,14 @@ import RealityKit
                     model.scale = [sc * grow, sc * grow, sc * grow]
                     let opacity = fade * min(1, rise * 1.6)
                     if opacity < 0.995 { model.components.set(OpacityComponent(opacity: opacity)) } else { model.components.remove(OpacityComponent.self) }
+                    // Round 33: a card in one of the looks has its line round
+                    // it only while it is whole (fading, the line would show
+                    // through it).
+                    if let outline = CardModel3D.outlinePart(of: model) { outline.isEnabled = opacity >= 0.995 }
                 }
             }
             // The reflection: the face mirrored in the floor, under it.
-            let showReflection = visible && rise > 0.6 && !layout.vertical
+            let showReflection = reflections && visible && rise > 0.6 && !layout.vertical
             entry.reflection.isEnabled = showReflection
             if showReflection {
                 let out = turn.act([0, 0, 1])
@@ -362,9 +380,9 @@ import RealityKit
                                                                                depth: Float(CardDimensions.thickness) * 2.4 * ConsoleModel.u)
     private static let ambientPlane: MeshResource = MeshResource.generatePlane(width: Float(CardDimensions.width) * 1.6 * ConsoleModel.u,
                                                                                 depth: Float(CardDimensions.thickness) * 9 * ConsoleModel.u)
-    private static func shadowSpot(_ strength: Float) -> UnlitMaterial {
+    private static func shadowSpot(_ strength: Float, tint: UIColor) -> UnlitMaterial {
         var m = UnlitMaterial(applyPostProcessToneMap: false)
-        m.color = .init(tint: UIColor(white: 0, alpha: 1))
+        m.color = .init(tint: tint)
         if let spot = CardModel3D.spotTexture {
             m.blending = .transparent(opacity: .init(scale: strength, texture: CardModel3D.clamped(spot)))
         } else {
@@ -373,8 +391,30 @@ import RealityKit
         m.writesDepth = false
         return m
     }
-    private static let shadowMaterial = shadowSpot(0.72)
-    private static let ambientMaterial = shadowSpot(0.26)
+    /// Round 33: the shelf in a look: with or without the cards' reflection,
+    /// their shadows in a colour, deeper or fainter (1: as they were). The
+    /// cards themselves are drawn in the look: another look, and their
+    /// prints' keys change (CardArtPrints.key), so refresh makes them again.
+    func setLook(reflections: Bool, shadow: Color, strength: Float) {
+        self.reflections = reflections
+        let tint = UIColor(shadow).withAlphaComponent(1)
+        shadowMaterial = Self.shadowSpot(0.72 * strength, tint: tint)
+        ambientMaterial = Self.shadowSpot(0.26 * strength, tint: tint)
+        for (_, entry) in entries {
+            entry.shadow.model?.materials = [shadowMaterial]
+            entry.ambient.model?.materials = [ambientMaterial]
+        }
+        refresh()
+        place()
+    }
+    /// A reflection never shown (the looks have none).
+    private static let noReflection: UnlitMaterial = {
+        var m = UnlitMaterial(applyPostProcessToneMap: true)
+        m.color = .init(tint: UIColor(white: 0, alpha: 1))
+        m.blending = .transparent(opacity: .init(floatLiteral: 0))
+        m.writesDepth = false
+        return m
+    }()
 
     // MARK: The hand
 
@@ -471,6 +511,7 @@ import RealityKit
         model.stopAllAnimations()
         model.components.remove(OpacityComponent.self)
         model.isEnabled = true
+        CardModel3D.outlinePart(of: model)?.isEnabled = true
         Self.reparent(model, to: handHolder, "off the shelf")
         hand = Hand(key: key, index: index, model: model, mode: .held(point))
         handLower = 0
@@ -716,6 +757,7 @@ import SwiftUI
     func handOver() {}
     func dropHand() {}
     func showAgain(_ index: Int) {}
+    func setLook(reflections: Bool, shadow: Color, strength: Float) {}
 }
 #endif
 

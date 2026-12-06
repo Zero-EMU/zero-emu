@@ -120,8 +120,14 @@ struct FullScreenCoverPlacement: Equatable {
     /// the window is -90 minus the interface rotation. Without it (previews,
     /// renders, tests) a portrait viewport is assumed upright and a landscape
     /// one assumed to be the -90° interface, which reproduces the old values.
-    static func calculate(size: CGSize, flipped: Bool = false, interfaceRotation: Double? = nil) -> Self {
+    ///
+    /// `upright`: the drawn lid of a phone with no hinge (合上掌机 there).
+    /// That console's hinge runs across the display, under the upper screen
+    /// (PhoneConsoleLayout), so its shut lid is seen upright: the hinge along
+    /// the top, the print the right way up, nothing turned.
+    static func calculate(size: CGSize, flipped: Bool = false, interfaceRotation: Double? = nil, upright: Bool = false) -> Self {
         let w = max(0, size.width), h = max(0, size.height)
+        if upright { return Self(canvasSize: CGSize(width: w, height: h), rotationDegrees: flipped ? 180 : 0) }
         let portrait = h > w
         let canvas = portrait ? CGSize(width: h, height: w) : CGSize(width: w, height: h)
         let rotation = interfaceRotation ?? (portrait ? 0 : -90)
@@ -767,8 +773,9 @@ struct CoverDeckLayout: Equatable {
         // 拍照 (the right thumb's), at 拍照's height as near as the picture's
         // chips, the overlay and the camera let it. Upright, or where that
         // column does not fit (a phone's short picture): a row along the
-        // picture's lower edge (toward 拍照 held across), or under its top
-        // chips when the overlay or the camera is at the lower edge.
+        // picture's lower edge (toward 拍照 held across), stepped aside along
+        // it from the overlay or the camera, or under its top chips when
+        // they leave no room on that edge.
         let stops = Double(max(1, zoomStops))
         let run = stops * target
         let picture = viewfinder.width > 12 && viewfinder.height > 12 ? viewfinder.insetBy(dx: 6, dy: 6) : .zero
@@ -785,7 +792,22 @@ struct CoverDeckLayout: Equatable {
         if zoomBar == .zero, picture.width > 0 {
             let x = landscape ? Double(picture.maxX) - 2 - run : Double(picture.midX) - run / 2
             zoomBar = CGRect(x: x, y: Double(picture.maxY) - 2 - target, width: run, height: target)
-            if blockers.contains(where: { $0.intersects(zoomBar) }) { zoomBar.origin.y = Double(picture.minY) + band }
+            if blockers.contains(where: { $0.intersects(zoomBar) }) {
+                // First along the same edge, stepped aside from what is in
+                // the way and as near its place as it can be (a phone held
+                // upside down: the overlay comes in from the left, over the
+                // lower corner of a 4:3 picture); else under the top chips.
+                let lo = Double(picture.minX) + 2, hi = Double(picture.maxX) - 2
+                let edge = CGRect(x: lo, y: Double(zoomBar.minY), width: max(0, hi - lo), height: target)
+                let inEdge = blockers.filter { $0.intersects(edge) }.map { (Double($0.minX) - 6)...(Double($0.maxX) + 6) }
+                // (`free` reads a column's top and bottom: here the edge's left and right.)
+                let along = CGRect(x: 0, y: lo, width: 0, height: max(0, hi - lo))
+                if let left = place(run, near: Double(zoomBar.midX), in: free(along, inEdge)) {
+                    zoomBar.origin.x = left
+                } else {
+                    zoomBar.origin.y = Double(picture.minY) + band
+                }
+            }
         }
 
         // Upright, with the room under the rows: the help line goes there.
@@ -1143,6 +1165,144 @@ struct AcrossPlayLayout: Equatable {
     }
 }
 
+// MARK: - 掌机模式 on an iPhone with no hinge
+
+/// The console drawn for an iPhone with no hinge, held upright. Not the
+/// folding console's two halves pressed onto one tall display (its screens
+/// then two thirds and half the display's width, its keys half a thumb
+/// across), but one tall handheld laid out for that display: the upper
+/// screen across it, under the camera housing; the hinge right under that
+/// (no fold holds it to the middle); the touch screen at the upper screen's
+/// own pixel size, the volume and 3D sliders either side of it; and below,
+/// where the thumbs are, L ZL ZR R, the Circle Pad over the cross, START,
+/// SELECT, the C Stick and HOME between the two columns, A B X Y on the
+/// right with the microphone and POWER under them. Nothing to press beside
+/// the camera housing or over the home indicator.
+struct PhoneConsoleLayout: Equatable {
+    var size: CGSize
+    /// The lid's glass, from the display's top down to the hinge.
+    var lid: CGRect
+    var hinge: CGRect
+    /// The two screens' frames (the picture is LCDFrame's 6 points in).
+    var upper: CGRect
+    var lower: CGRect
+    var volume: CGRect
+    var depth: CGRect
+    var l: CGRect
+    var zl: CGRect
+    var zr: CGRect
+    var r: CGRect
+    var logo: CGRect
+    var pad: CGRect
+    var cross: CGRect
+    var start: CGRect
+    var select: CGRect
+    var cStick: CGRect
+    var home: CGRect
+    var abxy: CGRect
+    var mic: CGRect
+    var power: CGRect
+    /// The power and charge lights.
+    var lights: CGRect
+    /// One of A B X Y, across.
+    var key: Double
+    /// The display has the room: the touch screen wide enough to read a
+    /// menu in, START and SELECT beside the C Stick between the columns.
+    var fits: Bool
+    /// Everything that is pressed, slid or read, by name.
+    var controls: [(String, CGRect)] {
+        [("the volume slider", volume), ("the 3D slider", depth), ("L", l), ("ZL", zl), ("ZR", zr), ("R", r), ("the name", logo),
+         ("Circle Pad", pad), ("cross", cross), ("START", start), ("SELECT", select), ("C Stick", cStick), ("HOME", home),
+         ("A B X Y", abxy), ("MIC", mic), ("POWER", power), ("the lights", lights)]
+    }
+
+    /// The displays this is for: a phone's, upright. (The folding console's
+    /// inner display, 669 × 951, has its fold: its two halves are the
+    /// console's. A phone's display zoomed to 320 points across has no room
+    /// between the two columns: `fits` says so.)
+    static func suits(_ size: CGSize) -> Bool { size.width >= 375 && size.height >= size.width * 1.6 }
+
+    static func calculate(size: CGSize, top: Double = 0, bottom: Double = 0) -> Self {
+        let w = Double(max(0, size.width)), h = Double(max(0, size.height))
+        let y0 = max(0, top) + 6, y1 = h - max(0, bottom) - 6
+        // The keys at a 390-point display's size, a little smaller or
+        // larger with the display; A B X Y never under 44 points.
+        let u = min(1.16, max(0.9, w / 390))
+        let key = max(44, 46 * u), cluster = key * 3.05
+        let shoulderWidth = 66.0, shoulderHeight = 40.0
+        let hingeHeight = 14.0
+        // Between the screens and the two columns: the hinge with a gap
+        // either side, the gap over L ZL ZR R, the keys, the gap under them.
+        let between = 6 + hingeHeight + 6 + 8 + shoulderHeight + 8
+        // The screens as wide as the display. The columns (the Circle Pad
+        // over the cross) get what is left, pressed closer by up to a
+        // seventh; only then do the screens give way.
+        var screen = max(0, w - 12)
+        let column = 104 * u + 8 + 100 * u
+        var room = y1 - y0 - screen * 1.2 - between
+        var k = 1.0
+        if room < column {
+            k = max(0.86, room / column)
+            if room < column * k {
+                room = column * k
+                screen = max(0, (y1 - y0 - between - room) / 1.2)
+            }
+        }
+        let pad = 104 * u * k, cross = 100 * u * k
+        let upper = CGRect(x: (w - screen) / 2, y: y0, width: screen, height: screen * 0.6)
+        let hinge = CGRect(x: 0, y: y0 + screen * 0.6 + 6, width: w, height: hingeHeight)
+        let lowerTop = y0 + screen * 0.6 + 6 + hingeHeight + 6
+        let lower = CGRect(x: (w - screen * 0.8) / 2, y: lowerTop, width: screen * 0.8, height: screen * 0.6)
+        // The sliders in the casing either side of the touch screen.
+        let strip = (w - screen * 0.8) / 2, lowerMiddle = lowerTop + screen * 0.3
+        let volume = CGRect(x: strip / 2 - 18, y: lowerMiddle - 45, width: 36, height: 90)
+        let depth = CGRect(x: w - strip / 2 - 18, y: lowerMiddle - 45, width: 36, height: 90)
+        let rowTop = lowerTop + screen * 0.6 + 8
+        func shoulderKey(_ x: Double) -> CGRect { CGRect(x: x, y: rowTop, width: shoulderWidth, height: shoulderHeight) }
+        let l = shoulderKey(12), zl = shoulderKey(12 + shoulderWidth + 8)
+        let r = shoulderKey(w - 12 - shoulderWidth), zr = shoulderKey(w - 12 - 2 * shoulderWidth - 8)
+        let logo = CGRect(x: w / 2 - 28, y: rowTop + 12, width: 56, height: 16)
+        // The two columns: the Circle Pad at the top of the left one, the
+        // cross at its foot; A B X Y in the middle of the right one's room
+        // over the microphone and POWER.
+        let mainTop = rowTop + shoulderHeight + 8, mainBottom = mainTop + room
+        let side = max(pad, cross), leftMiddle = 12 + side / 2
+        let padFrame = CGRect(x: leftMiddle - pad / 2, y: mainTop, width: pad, height: pad)
+        let crossFrame = CGRect(x: leftMiddle - cross / 2, y: mainBottom - cross, width: cross, height: cross)
+        let footTop = mainBottom - 34
+        let abxyTop = mainTop + max(0, (footTop - 6 - mainTop - cluster) / 2)
+        let abxy = CGRect(x: w - 10 - cluster, y: abxyTop, width: cluster, height: cluster)
+        // Between them: START over SELECT with the C Stick beside them (by
+        // A B X Y's upper left, where a thumb coming off X finds it), HOME
+        // in the middle of the room under them.
+        let x0 = 12 + side + 6, x1 = w - 10 - cluster - 6
+        let middle = x1 - x0
+        let small = max(0, middle - 42)
+        let start = CGRect(x: x0, y: mainTop + 2, width: small, height: 36)
+        let select = CGRect(x: x0, y: mainTop + 38, width: small, height: 36)
+        let cStick = CGRect(x: x1 - 40, y: mainTop + 18, width: 40, height: 40)
+        let homeWidth = min(90, max(0, middle))
+        let homeTop = mainTop + 74 + max(0, (mainBottom - mainTop - 74 - 56) / 2)
+        let home = CGRect(x: (x0 + x1) / 2 - homeWidth / 2, y: homeTop, width: homeWidth, height: 56)
+        let lightsLeft = w - 12 - 19, powerLeft = lightsLeft - 6 - 48
+        let lights = CGRect(x: lightsLeft, y: footTop + 13, width: 19, height: 8)
+        let power = CGRect(x: powerLeft, y: footTop, width: 48, height: 34)
+        let mic = CGRect(x: powerLeft - 4 - 64, y: footTop + 2, width: 64, height: 30)
+        // (ZL's right edge and ZR's left one, with the name between them.)
+        let zlRight = 12 + 2 * shoulderWidth + 8, zrLeft = w - 12 - 2 * shoulderWidth - 8
+        let rightFits = abxyTop + cluster <= footTop + 0.01
+        let middleFits = middle >= 104 && homeTop + 56 <= mainBottom + 0.01
+        let leftFits = mainTop + pad + 4 <= mainBottom - cross + 0.01
+        let screensFit = screen * 0.8 >= 230 && strip >= 40 && zlRight + 8 <= zrLeft
+        let fits = screensFit && leftFits && middleFits && rightFits
+        let lidHeight = y0 + screen * 0.6 + 6
+        return Self(size: size, lid: CGRect(x: 0, y: 0, width: w, height: lidHeight), hinge: hinge, upper: upper, lower: lower,
+                    volume: volume, depth: depth, l: l, zl: zl, zr: zr, r: r, logo: logo, pad: padFrame, cross: crossFrame,
+                    start: start, select: select, cStick: cStick, home: home, abxy: abxy, mic: mic, power: power, lights: lights,
+                    key: key, fits: fits)
+    }
+}
+
 /// 11-07 (the same, for 手柄 and 圆润 held across): in their columns the
 /// Circle Pad level with A B X Y (the C Stick over its left side), the
 /// cross under the Circle Pad; the two together in the middle of the room
@@ -1242,5 +1402,344 @@ extension FoldPlacement {
         var steady = snapshot
         steady.occlusions = []
         return immersive(size: size, insets: insets, snapshot: steady)
+    }
+}
+
+// MARK: - 放大 (12-02)
+
+/// 12-02: each way of holding the iPhone where the console is drawn whole
+/// has a second way to lay it out, 放大 — the screens as large as they go,
+/// the keys round them, and HOME out of the small screens over the whole
+/// display (BigHomeLayout). Off by default (the console as it is drawn),
+/// kept for each way of holding apart. Its key comes up for a few seconds
+/// when the upper screen is touched: the console's upper screen takes no
+/// touch of its own.
+enum BigScreens: String, CaseIterable {
+    /// The iPhone Duo open, held as a handheld (the crease across).
+    case duoHand
+    /// The iPhone Duo shut, a game on the cover.
+    case cover
+    /// An iPhone with no hinge, upright (掌机模式).
+    case phone
+    var key: String { "FoldArc.big." + rawValue }
+    /// Where the key stands: in the upper screen as both layouts have it
+    /// (where the two overlap), a little above its foot — the same place
+    /// before and after it is pressed, under the finger that pressed it.
+    static func keyPlace(_ usual: CGRect, _ big: CGRect) -> CGPoint {
+        let both = usual.intersection(big)
+        let r = both.isNull || both.width < 60 || both.height < 60 ? usual : both
+        return CGPoint(x: r.midX, y: r.maxY - 26)
+    }
+    /// A whole number of the display's pixels to each of the console's, as
+    /// many as fit in `room`, in points per pixel of the console (nil: not one).
+    static func whole(_ native: CGSize, in room: CGSize, displayScale: Double) -> Double? {
+        let scale = max(1, displayScale)
+        let fit = min(Double(room.width) / Double(native.width), Double(room.height) / Double(native.height))
+        let k = (fit * scale + 0.000001).rounded(.down)
+        return k >= 1 ? k / scale : nil
+    }
+    /// The cover's camera, with a few points round it: the smallest region
+    /// reported near the top, else where the Duo has it (CoverPlayLayout's way).
+    static func lens(size: CGSize, cameras: [CGRect]) -> CGRect {
+        let h = Double(size.height)
+        let real = cameras.filter { !$0.isNull && $0.width > 0 && $0.height > 0 && Double($0.minY) < h * 0.3 }
+        return (real.min { $0.width * $0.height < $1.width * $1.height } ?? CoverHardware.duo.fitted(to: size).camera).insetBy(dx: -4, dy: -4)
+    }
+}
+
+/// 12-02 放大, the iPhone Duo held as a handheld (the crease across; its
+/// inner display 669 × 951): the upper screen edge to edge over the crease,
+/// with no frame, at a whole number of the display's pixels to each of the
+/// console's (5 there); the touch screen under it, framed, at a whole number
+/// too (4); L ZL down its left side, R ZR down its right; the Circle Pad
+/// over the cross under L ZL, the C Stick over A B X Y under R ZR; SELECT,
+/// HOME and START along the foot, the microphone and POWER in its corners.
+/// No sliders (the upper screen takes the whole width): they are in HOME.
+struct DuoBigLayout: Equatable {
+    var size: CGSize
+    var fold: CGRect
+    /// The upper screen's picture (no frame).
+    var upper: CGRect
+    /// The touch screen's frame (the picture is LCDFrame's 6 points in).
+    var lower: CGRect
+    var l: CGRect
+    var zl: CGRect
+    var r: CGRect
+    var zr: CGRect
+    var pad: CGRect
+    var cross: CGRect
+    var cStick: CGRect
+    var abxy: CGRect
+    var select: CGRect
+    var start: CGRect
+    var home: CGRect
+    var mic: CGRect
+    var power: CGRect
+    /// One of A B X Y, across.
+    var key: Double
+    /// The 放大 key, where the console as it is drawn has it too.
+    var zoomKey: CGPoint
+    /// Everything has its room: both screens at least the console's own
+    /// size, A B X Y not under 30 points, nothing past the foot.
+    var fits: Bool
+    var controls: [(String, CGRect)] {
+        [("L", l), ("ZL", zl), ("R", r), ("ZR", zr), ("Circle Pad", pad), ("cross", cross), ("C Stick", cStick), ("A B X Y", abxy),
+         ("SELECT", select), ("START", start), ("HOME", home), ("MIC", mic), ("POWER", power)]
+    }
+    static let margin = 10.0
+    /// The 放大 key: over the crease, about where the console as it is
+    /// drawn has the foot of its upper screen.
+    static func keyPlace(size: CGSize, fold: CGRect) -> CGPoint { CGPoint(x: Double(size.width) / 2, y: Double(fold.minY) - 57) }
+
+    static func calculate(size: CGSize, fold: CGRect, top: Double = 0, bottom: Double = 0,
+                          leading: Double = 0, trailing: Double = 0, displayScale: Double = 3) -> Self {
+        let w = Double(size.width), h = Double(size.height), m = margin
+        let left = max(0, leading), right = w - max(0, trailing)
+        let top = max(0, top), foot = h - max(0, bottom)
+        // Over the crease: the upper screen across the width, in the middle of its half.
+        let upperRoom = CGSize(width: max(0, right - left), height: max(0, Double(fold.minY) - top - 24))
+        let u = BigScreens.whole(CGSize(width: 400, height: 240), in: upperRoom, displayScale: displayScale)
+            ?? min(Double(upperRoom.width) / 400, Double(upperRoom.height) / 240)
+        let upper = CGRect(x: (left + right - 400 * u) / 2, y: top + (Double(fold.minY) - top - 240 * u) / 2, width: 400 * u, height: 240 * u)
+        // Under it the touch screen, as wide as the columns either side
+        // leave (the shoulder keys and the Circle Pad, 92 wide) and as high
+        // as the foot leaves.
+        let lowerTop = Double(fold.maxY) + 18
+        let footRow = 58.0
+        let lowerRoom = CGSize(width: max(0, right - left - 2 * (m + 92 + 8) - 12), height: max(0, foot - footRow - 8 - lowerTop - 12))
+        let d = BigScreens.whole(CGSize(width: 320, height: 240), in: lowerRoom, displayScale: displayScale)
+            ?? min(Double(lowerRoom.width) / 320, Double(lowerRoom.height) / 240)
+        let lower = CGRect(x: (left + right - (320 * d + 12)) / 2, y: lowerTop, width: 320 * d + 12, height: 240 * d + 12)
+        let leftColumn = CGRect(x: left + m, y: lower.minY, width: max(0, Double(lower.minX) - 8 - left - m), height: lower.height)
+        let rightColumn = CGRect(x: lower.maxX + 8, y: lower.minY, width: max(0, right - m - Double(lower.maxX) - 8), height: lower.height)
+        let shoulder = 36.0
+        let l = CGRect(x: leftColumn.minX, y: lower.minY + 6, width: leftColumn.width, height: shoulder)
+        let zl = CGRect(x: leftColumn.minX, y: l.maxY + 6, width: leftColumn.width, height: shoulder)
+        let r = CGRect(x: rightColumn.minX, y: lower.minY + 6, width: rightColumn.width, height: shoulder)
+        let zr = CGRect(x: rightColumn.minX, y: r.maxY + 6, width: rightColumn.width, height: shoulder)
+        let padSize = min(92, Double(leftColumn.width)), crossSize = min(96, Double(leftColumn.width))
+        let pad = CGRect(x: Double(leftColumn.midX) - padSize / 2, y: zl.maxY + 24, width: padSize, height: padSize)
+        let cross = CGRect(x: Double(leftColumn.midX) - crossSize / 2, y: pad.maxY + 20, width: crossSize, height: crossSize)
+        // A B X Y from the touch screen's frame to the display's edge, the
+        // C Stick over its upper left (where a thumb coming off Y finds it).
+        let key = min(44, max(0, right - 2 - (Double(lower.maxX) + 2)) / 3.05)
+        let cluster = key * 3.05
+        let stickTop = Double(zr.maxY) + 14
+        let abxy = CGRect(x: right - 2 - cluster, y: max(stickTop + 50, Double(pad.midY + cross.midY) / 2 - cluster / 2), width: cluster, height: cluster)
+        let cStick = CGRect(x: abxy.minX, y: stickTop, width: 40, height: 40)
+        // The foot: SELECT under the touch screen's left, START under its
+        // right, HOME between; the microphone and POWER in the corners.
+        let footMid = (Double(lower.maxY) + foot) / 2
+        let select = CGRect(x: Double(lower.minX) + Double(lower.width) * 0.15 - 40, y: footMid - 18, width: 80, height: 36)
+        let start = CGRect(x: Double(lower.maxX) - Double(lower.width) * 0.15 - 40, y: footMid - 18, width: 80, height: 36)
+        let home = CGRect(x: (left + right) / 2 - 45, y: footMid - 28, width: 90, height: 56)
+        let mic = CGRect(x: Double(leftColumn.midX) - 32, y: footMid - 15, width: 64, height: 30)
+        let power = CGRect(x: Double(rightColumn.midX) - 24, y: footMid - 17, width: 48, height: 34)
+        let screensFit = u >= 1 && d >= 1 && key >= 30
+        let columnsFit = Double(leftColumn.width) >= 80 && Double(cross.maxY) + 4 <= Double(mic.minY) && Double(abxy.maxY) + 4 <= Double(power.minY)
+        let footFits = Double(home.maxY) <= foot + 0.01 && Double(mic.minX) >= left && Double(power.maxX) <= right
+        let fits = screensFit && columnsFit && footFits
+        return Self(size: size, fold: fold, upper: upper, lower: lower, l: l, zl: zl, r: r, zr: zr, pad: pad, cross: cross,
+                    cStick: cStick, abxy: abxy, select: select, start: start, home: home, mic: mic, power: power,
+                    key: key, zoomKey: keyPlace(size: size, fold: fold), fits: fits)
+    }
+}
+
+extension CoverPlayLayout {
+    /// 12-02 放大 on the iPhone Duo's cover: the upper screen as large as it
+    /// goes in the top corner beside the camera (not under it: no band of
+    /// nothing over the screens), the touch screen under it as large as the
+    /// columns of L and R either side and the band at the foot leave, the
+    /// columns and the band as before. Nil where that would not be larger.
+    static func big(size: CGSize, bottom: Double, cameras: [CGRect], keys: Double = 1) -> Self? {
+        let usual = calculate(size: size, bottom: bottom, cameras: cameras, keys: keys)
+        let w = Double(size.width), m = 6.0, gap = 8.0
+        let lens = BigScreens.lens(size: size, cameras: cameras)
+        let right = Double(lens.midX) > w / 2
+        let beside = right ? Double(lens.minX) - 2 - m : w - m - (Double(lens.maxX) + 2)
+        let upperWidth = min(beside, w - 2 * m)
+        let upper = CGRect(x: right ? m : Double(lens.maxX) + 2, y: 10, width: upperWidth, height: upperWidth * 0.6)
+        // (L and R are 66 wide, in columns 72 wide.)
+        let lowerRoom = Double(usual.band.minY) - 8 - Double(upper.maxY) - gap
+        let lowerWidth = min(w - 2 * (m + 72 + m), lowerRoom / 0.75)
+        guard upperWidth > Double(usual.upper.width) + 8, lowerWidth >= 230 else { return nil }
+        let spare = max(0, lowerRoom - lowerWidth * 0.75)
+        let lower = CGRect(x: (w - lowerWidth) / 2, y: upper.maxY + gap + spare / 2, width: lowerWidth, height: lowerWidth * 0.75)
+        let leftColumn = CGRect(x: m, y: lower.minY, width: max(0, Double(lower.minX) - 2 * m), height: lower.height)
+        let rightColumn = CGRect(x: lower.maxX + m, y: lower.minY, width: max(0, w - m - Double(lower.maxX) - m), height: lower.height)
+        return CoverPlayLayout(size: size, upper: upper, lower: lower, leftColumn: leftColumn, rightColumn: rightColumn,
+                               band: usual.band, key: usual.key, cross: usual.cross, pad: usual.pad)
+    }
+}
+
+/// 12-02 放大 on an iPhone with no hinge, upright: the upper screen across
+/// the display from its top, with no frame, at a whole number of the
+/// display's pixels to each of the console's where that is nearly the
+/// display's width (3 on a 6.3-inch display; across the width on a narrower
+/// one, and on a wider one, where 3 would be smaller than the screen as it
+/// is drawn); no lid glass, no hinge, no sliders, no name; the touch screen under
+/// it larger, framed; the keys under them as the phone's console has them
+/// (PhoneConsoleLayout).
+struct PhoneBigLayout: Equatable {
+    var size: CGSize
+    /// The upper screen's picture (no frame).
+    var upper: CGRect
+    /// The touch screen's frame (the picture is LCDFrame's 6 points in).
+    var lower: CGRect
+    var l: CGRect
+    var zl: CGRect
+    var zr: CGRect
+    var r: CGRect
+    var pad: CGRect
+    var cross: CGRect
+    var start: CGRect
+    var select: CGRect
+    var cStick: CGRect
+    var home: CGRect
+    var abxy: CGRect
+    var mic: CGRect
+    var power: CGRect
+    var key: Double
+    /// The touch screen wide enough to read a menu in, and every column with its room.
+    var fits: Bool
+    var controls: [(String, CGRect)] {
+        [("L", l), ("ZL", zl), ("ZR", zr), ("R", r), ("Circle Pad", pad), ("cross", cross), ("START", start), ("SELECT", select),
+         ("C Stick", cStick), ("HOME", home), ("A B X Y", abxy), ("MIC", mic), ("POWER", power)]
+    }
+
+    static func calculate(size: CGSize, top: Double = 0, bottom: Double = 0, displayScale: Double = 3) -> Self {
+        let w = Double(size.width), h = Double(size.height)
+        let y0 = max(0, top), y1 = h - max(0, bottom) - 6
+        let whole = BigScreens.whole(CGSize(width: 400, height: 240), in: size, displayScale: displayScale) ?? 0
+        let upperWidth = whole * 400 >= w * 0.95 ? whole * 400 : w
+        let upper = CGRect(x: (w - upperWidth) / 2, y: y0, width: upperWidth, height: upperWidth * 0.6)
+        // The keys at a 390-point display's size, a little smaller or larger
+        // with the display; A B X Y never under 44 points.
+        let u = min(1.16, max(0.9, w / 390))
+        let key = max(44, 46 * u), cluster = key * 3.05
+        let shoulderWidth = min(74, (w - 24 - 3 * 6 - 60) / 4), shoulderHeight = 36.0
+        // The columns (the Circle Pad over the cross) get what the touch
+        // screen leaves, pressed closer by up to a seventh; only then does
+        // the touch screen give way.
+        let lowerTop = Double(upper.maxY) + 13
+        let between = 8 + shoulderHeight + 8
+        let column = 104 * u + 8 + 100 * u
+        var lowerWidth = max(0, w - 54)
+        var room = y1 - lowerTop - lowerWidth * 0.75 - between
+        var k = 1.0
+        if room < column {
+            k = max(0.86, room / column)
+            if room < column * k {
+                room = column * k
+                lowerWidth = max(0, (y1 - lowerTop - between - room) / 0.75)
+            }
+        }
+        let lower = CGRect(x: (w - lowerWidth) / 2, y: lowerTop, width: lowerWidth, height: lowerWidth * 0.75)
+        let rowTop = Double(lower.maxY) + 8
+        func shoulderKey(_ x: Double) -> CGRect { CGRect(x: x, y: rowTop, width: shoulderWidth, height: shoulderHeight) }
+        let l = shoulderKey(12), zl = shoulderKey(12 + shoulderWidth + 6)
+        let r = shoulderKey(w - 12 - shoulderWidth), zr = shoulderKey(w - 12 - 2 * shoulderWidth - 6)
+        let pad = 104 * u * k, cross = 100 * u * k
+        let mainTop = rowTop + shoulderHeight + 8, mainBottom = mainTop + room
+        let side = max(pad, cross), leftMiddle = 12 + side / 2
+        let padFrame = CGRect(x: leftMiddle - pad / 2, y: mainTop, width: pad, height: pad)
+        let crossFrame = CGRect(x: leftMiddle - cross / 2, y: mainBottom - cross, width: cross, height: cross)
+        let footTop = mainBottom - 34
+        let abxyTop = mainTop + max(0, (footTop - 6 - mainTop - cluster) / 2)
+        let abxy = CGRect(x: w - 10 - cluster, y: abxyTop, width: cluster, height: cluster)
+        // Between the columns: START over SELECT with the C Stick beside
+        // them, HOME in the middle of the room under them.
+        let x0 = 12 + side + 6, x1 = w - 10 - cluster - 6
+        let middle = x1 - x0
+        let small = max(0, middle - 42)
+        let start = CGRect(x: x0, y: mainTop + 2, width: small, height: 36)
+        let select = CGRect(x: x0, y: mainTop + 38, width: small, height: 36)
+        let cStick = CGRect(x: x1 - 40, y: mainTop + 18, width: 40, height: 40)
+        let homeWidth = min(90, max(0, middle))
+        let homeTop = mainTop + 74 + max(0, (mainBottom - mainTop - 74 - 56) / 2)
+        let home = CGRect(x: (x0 + x1) / 2 - homeWidth / 2, y: homeTop, width: homeWidth, height: 56)
+        let power = CGRect(x: w - 12 - 48, y: footTop, width: 48, height: 34)
+        let mic = CGRect(x: power.minX - 4 - 64, y: footTop + 2, width: 64, height: 30)
+        let screensFit = lowerWidth - 12 >= 230 && Double(zl.maxX) + 8 <= Double(zr.minX)
+        let columnsFit = mainTop + pad + 4 <= mainBottom - cross + 0.01 && abxyTop + cluster <= footTop + 0.01
+        let middleFits = middle >= 104 && homeTop + 56 <= mainBottom + 0.01
+        let fits = screensFit && columnsFit && middleFits
+        return Self(size: size, upper: upper, lower: lower, l: l, zl: zl, zr: zr, r: r, pad: padFrame, cross: crossFrame,
+                    start: start, select: select, cStick: cStick, home: home, abxy: abxy, mic: mic, power: power, key: key, fits: fits)
+    }
+}
+
+/// 12-02 放大's HOME (BigHomePanel): the menu out of the small screens,
+/// over the whole display — the software that waits at the top (its upper
+/// screen, its name), the row of shortcuts, the programs four by two, its
+/// two buttons along the foot — laid out for the way the iPhone is held.
+struct BigHomeLayout: Equatable {
+    var size: CGSize
+    /// The waiting software's upper screen: its frame where `framed` (the
+    /// picture LCDFrame's 6 points in), else the picture.
+    var picture: CGRect
+    var framed: Bool
+    /// The volume and the 3D slider either side of it (the Duo open, where
+    /// 放大's keys have none), their frames as drawn before the 0.82 they
+    /// are drawn at.
+    var volume: CGRect?
+    var depth: CGRect?
+    var title: CGRect
+    var quick: CGRect
+    var grid: CGRect
+    var buttons: CGRect
+    var fold: CGRect?
+    var parts: [(String, CGRect)] {
+        var all: [(String, CGRect)] = [("picture", picture), ("title", title), ("quick", quick), ("grid", grid), ("buttons", buttons)]
+        if let volume { all.append(("VOL", volume)) }
+        if let depth { all.append(("3D", depth)) }
+        return all
+    }
+    static let slider = CGSize(width: 41, height: 89)
+
+    /// The iPhone Duo open, held as a handheld: the software over the crease
+    /// (the sliders either side of its screen), the menu under it.
+    static func duoHand(size: CGSize, fold: CGRect, top: Double = 0, bottom: Double = 0) -> Self {
+        let w = Double(size.width), h = Double(size.height)
+        let top = max(0, top), foot = h - max(0, bottom)
+        let titleHeight = 32.0, gap = 14.0
+        let pictureWidth = max(0, min(w - 2 * 68, (Double(fold.minY) - top - 24 - titleHeight - gap) / 0.6))
+        let block = pictureWidth * 0.6 + gap + titleHeight
+        let y = top + max(12, (Double(fold.minY) - top - block) / 2)
+        let picture = CGRect(x: (w - pictureWidth) / 2, y: y, width: pictureWidth, height: pictureWidth * 0.6)
+        let title = CGRect(x: picture.minX, y: picture.maxY + gap, width: picture.width, height: titleHeight)
+        let volume = CGRect(x: Double(picture.minX) / 2 - Double(slider.width) / 2, y: Double(picture.midY) - Double(slider.height) / 2,
+                            width: slider.width, height: slider.height)
+        let depth = CGRect(x: w - Double(picture.minX) / 2 - Double(slider.width) / 2, y: volume.minY, width: slider.width, height: slider.height)
+        let quick = CGRect(x: 24, y: Double(fold.maxY) + 20, width: w - 48, height: 74)
+        let buttons = CGRect(x: 40, y: foot - 14 - 56, width: w - 80, height: 56)
+        let grid = CGRect(x: 24, y: quick.maxY + 16, width: w - 48, height: max(0, Double(buttons.minY) - 10 - Double(quick.maxY) - 16))
+        return Self(size: size, picture: picture, framed: true, volume: volume, depth: depth, title: title, quick: quick, grid: grid, buttons: buttons, fold: fold)
+    }
+    /// The iPhone Duo shut: the software beside the camera, the menu under it.
+    static func cover(size: CGSize, bottom: Double = 0, cameras: [CGRect]) -> Self {
+        let w = Double(size.width), h = Double(size.height), m = 6.0
+        let lens = BigScreens.lens(size: size, cameras: cameras)
+        let right = Double(lens.midX) > w / 2
+        let pictureWidth = max(0, min(right ? Double(lens.minX) - 2 - m : w - m - (Double(lens.maxX) + 2), w - 2 * m))
+        let picture = CGRect(x: right ? m : Double(lens.maxX) + 2, y: 10, width: pictureWidth, height: pictureWidth * 0.6)
+        let title = CGRect(x: 12, y: picture.maxY + 8, width: w - 24, height: 28)
+        let quick = CGRect(x: 8, y: title.maxY + 14, width: w - 16, height: 58)
+        let buttons = CGRect(x: 16, y: h - max(0, bottom) - 10 - 50, width: w - 32, height: 50)
+        let grid = CGRect(x: 8, y: quick.maxY + 12, width: w - 16, height: max(0, Double(buttons.minY) - 8 - Double(quick.maxY) - 12))
+        return Self(size: size, picture: picture, framed: true, volume: nil, depth: nil, title: title, quick: quick, grid: grid, buttons: buttons, fold: nil)
+    }
+    /// An iPhone with no hinge, upright: the software across the top (as
+    /// 放大's keys have it), the menu under it.
+    static func phone(size: CGSize, top: Double = 0, bottom: Double = 0, displayScale: Double = 3) -> Self {
+        let w = Double(size.width), h = Double(size.height)
+        let whole = BigScreens.whole(CGSize(width: 400, height: 240), in: size, displayScale: displayScale) ?? 0
+        let pictureWidth = whole * 400 >= w * 0.95 ? whole * 400 : w
+        let picture = CGRect(x: (w - pictureWidth) / 2, y: max(0, top), width: pictureWidth, height: pictureWidth * 0.6)
+        let title = CGRect(x: 16, y: picture.maxY + 6, width: w - 32, height: 30)
+        let quick = CGRect(x: 10, y: title.maxY + 14, width: w - 20, height: 66)
+        let buttons = CGRect(x: 16, y: h - max(0, bottom) - 14 - 54, width: w - 32, height: 54)
+        let grid = CGRect(x: 8, y: quick.maxY + 14, width: w - 16, height: max(0, Double(buttons.minY) - 12 - Double(quick.maxY) - 14))
+        return Self(size: size, picture: picture, framed: false, volume: nil, depth: nil, title: title, quick: quick, grid: grid, buttons: buttons, fold: nil)
     }
 }

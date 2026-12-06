@@ -1133,7 +1133,10 @@ struct CoreScreen: View {
                     .overlay(ProgressView().tint(.white.opacity(0.6)))
             }
         }
-        .background(.black)
+        // Black within its own frame only: the style form of background
+        // reaches into the safe area wherever the frame meets it (the Duo
+        // cover's camera side: a black slab beside the upper screen).
+        .background(Color.black, ignoresSafeAreaEdges: [])
     }
     /// Which of the 3DS's screens a picture is, by its shape: the upper
     /// (5:3, 400 × 240 pixels) or the lower (4:3, 320 × 240), whatever its
@@ -1484,10 +1487,10 @@ struct CoreTopScreen: View {
             .overlay(alignment: .bottom) {
                 if session.keyTapsHintShown {
                     Text("只靠点屏幕玩？按 HOME 打开「按键点屏」，A B X Y 就能代替手指")
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
                         .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.7)
+                        .lineLimit(3)
+                        .minimumScaleFactor(0.9)
                         .foregroundStyle(.white)
                         .padding(.horizontal, 8).padding(.vertical, 4)
                         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.62)))

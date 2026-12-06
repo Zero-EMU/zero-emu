@@ -17,6 +17,15 @@ import Metal
 // No photograph or model file is used: every mesh is generated here from the
 // 2D design (rounded rectangles extruded, capsules, cylinders, a cross).
 
+/// 铅笔盒's line in HOME (its tile and its small icon): an iPhone Duo shut shows
+/// the box on its outer display; a phone without one closes the lid by its latch.
+enum PencilBoxWords {
+    static var blurb: String {
+        DeviceShape.hasHinge ? String(localized: "攒到的小东西放在这里，挑几样贴到盒盖上；合上手机，外屏就是这只铅笔盒")
+                             : String(localized: "攒到的小东西放在这里，挑几样贴到盒盖上；拉一下搭扣，盒盖就合上")
+    }
+}
+
 /// Design units → metres: the 760-unit console is 1 m wide in the scene.
 enum ConsoleModel {
     static let u: Float = 1.0 / 760
@@ -143,7 +152,7 @@ enum ConsoleHomeItem: String, CaseIterable, Identifiable {
         case .manual: return String(localized: "游戏库和掌机按键的用法")
         case .modes: return String(localized: "掌机、桌面、手柄、TV、沉浸五种玩法：iPhone 怎么拿，画面放在哪里")
         case .pictureFrame: return String(localized: "一幅一直在动的风景，早晚的光跟着时间走；把 iPhone 立在桌上，就是一个会动的画框")
-        case .tinBox: return String(localized: "攒到的小东西放在这里，挑几样贴到盒盖上；合上手机，外屏就是这只铅笔盒")
+        case .tinBox: return PencilBoxWords.blurb
         }
     }
 }
@@ -297,7 +306,7 @@ enum ConsoleHomeShortcut: String, CaseIterable, Identifiable {
         case .load: return String(localized: "回到现在用的存档位里「保存进度」存下的那一刻；没存过就没有可读的")
         case .slots: return String(localized: "每个游戏有好几个存档位：保存进度、读取进度用的是选中的那一个。点一下换一个")
         case .notes: return String(localized: "一叠便签，用手指或 Apple Pencil 写写画画，两个手指翻页，撕掉、保存成存稿；游戏暂停时能把画面放到纸下面")
-        case .pencilBox: return String(localized: "攒到的小东西放在这里，挑几样贴到盒盖上；合上手机，外屏就是这只铅笔盒")
+        case .pencilBox: return PencilBoxWords.blurb
         case .brightness: return String(localized: "两块屏的亮度，五档")
         case .filter: return String(localized: "给游戏画面加一层效果：原样、柔和、扫描线、LCD 网格、老电视")
         case .keyTaps: return String(localized: "A、B、X、Y 按下去等于点一下触摸屏，点在你最后点过的地方（没点过就点正中间）。只对这个游戏，给只靠点屏幕玩的游戏用")
@@ -395,17 +404,17 @@ struct ConsoleHomeState: Equatable {
     }
     private var cardKey: String {
         guard let card else { return "-" }
-        return "\(card.title)|\(card.subtitle)|\(card.isDemo ? 1 : 0)|\(card.icon == nil ? 0 : 1)|\(card.cartridge?.rawValue ?? "-")"
+        return "\(card.id)|\(card.title)|\(card.subtitle)|\(card.isDemo ? 1 : 0)|\(card.icon == nil ? 0 : 1)|\(card.cartridge?.rawValue ?? "-")"
     }
     /// What the touch screen shows, as a key for its printed picture.
     var bottomKey: String {
         let bar = self.bar
-        return "\(selection?.rawValue ?? "-")|\(cardKey)|\(bar.left?.rawValue ?? "-")|\(bar.right?.rawValue ?? "-")|\(looseTitle == nil ? 0 : 1)|\(setupPending ? "setup" : "")|\(suspended ? 1 : 0)|\(shortcuts.map(\.rawValue).joined(separator: ","))|\(shortcut?.rawValue ?? "-")|\(onHandheld ? "h" : "")|p\(page)|\(LibraryTheme.chosen.rawValue)"
+        return "\(selection?.rawValue ?? "-")|\(cardKey)|\(bar.left?.rawValue ?? "-")|\(bar.right?.rawValue ?? "-")|\(looseTitle == nil ? 0 : 1)|\(setupPending ? "setup" : "")|\(suspended ? 1 : 0)|\(shortcuts.map(\.rawValue).joined(separator: ","))|\(shortcut?.rawValue ?? "-")|\(onHandheld ? "h" : "")|p\(page)|\(LibraryTheme.chosen.rawValue)|\(AppStyle.stored.rawValue)"
     }
     /// What the upper screen shows.
     var topKey: String {
         let level = battery.map { Int(($0 * 20).rounded()) } ?? -1
-        return "\(selection?.rawValue ?? "-")|\(cardKey)|\(looseTitle ?? "-")|\(Int(resumeDate?.timeIntervalSince1970 ?? 0))|\(coreMissing ? 1 : 0)|\(minute)|\(level)|\(charging ? 1 : 0)|\(setupPending ? "setup" : "")|\(onHandheld ? "h" : "")|\(suspended ? 1 : 0)|\(shortcut?.rawValue ?? "-")|\(mode.rawValue)|\(LibraryTheme.chosen.rawValue)"
+        return "\(selection?.rawValue ?? "-")|\(cardKey)|\(looseTitle ?? "-")|\(Int(resumeDate?.timeIntervalSince1970 ?? 0))|\(coreMissing ? 1 : 0)|\(minute)|\(level)|\(charging ? 1 : 0)|\(setupPending ? "setup" : "")|\(onHandheld ? "h" : "")|\(suspended ? 1 : 0)|\(shortcut?.rawValue ?? "-")|\(mode.rawValue)|\(LibraryTheme.chosen.rawValue)|\(AppStyle.stored.rawValue)"
     }
 }
 
@@ -539,10 +548,26 @@ enum ConsoleHomeLayout {
     /// Round 31: changed in place (主题 › 机身配色 with the console on the
     /// stage): setFinish.
     private(set) var finish: ShellFinish
+    /// Round 33: the look (风格) the console is drawn in: 复古 the moulded
+    /// console in its finish; 彩铅, 玻璃 and 白 repaint its parts and draw a
+    /// line round them (setLook, ConsoleDrawnInk).
+    private(set) var look: AppStyle
     /// Set by the view: the size of the RealityView and the rectangle, in
     /// its coordinates, where the console should appear centred.
     var viewSize = CGSize.zero
     var stageRect = CGRect.zero
+    /// 掌机模式 on an iPhone with no hinge is a console laid out for a phone
+    /// (PhoneConsoleLayout), its screens larger than this console's are
+    /// when it lies flat across the display. The picture of that console's
+    /// upper screen, in the view: set by the library, `flat` then stands
+    /// closer, this console's upper LCD on that rectangle — the game's
+    /// picture is seen to come out of the console's own screen where it is,
+    /// and to go back into it. Nil: flat across the display, as ever.
+    var flatUpperScreen: CGRect?
+    /// The play view has (or is about to have) that console up: set by the
+    /// library as it brings this one up for it, kept by the play view while
+    /// it is there, read and cleared by the library as it comes back.
+    nonisolated(unsafe) static var phoneFramed = false
     /// The user's turn of the console (degrees). `tilt` is the angle between
     /// the line of sight and the lower face's normal: 0 looks straight down.
     /// Not published (round 20): a drag changes them every frame, and the
@@ -635,7 +660,10 @@ enum ConsoleHomeLayout {
     private(set) var built = false
     private var lidAngle = 40.0
 
-    init(finish: ShellFinish) { self.finish = finish }
+    init(finish: ShellFinish, look: AppStyle = AppStyle.stored) {
+        self.finish = finish
+        self.look = look
+    }
 
     var view: ConsoleView { ConsoleView(yaw: yaw, tilt: tilt, zoom: zoom, pose: pose) }
     /// The rear of the console faces the player (the slot can be seen).
@@ -849,6 +877,7 @@ enum ConsoleHomeLayout {
         buildLowerHalf()
         buildHinge()
         buildLid()
+        if look.isDrawn { applyLook() }
     }
 
     // MARK: The stylus and the earphones (round 23)
@@ -1966,10 +1995,21 @@ enum ConsoleHomeLayout {
     enum PrintedFace { case lowerFace, bottom, lidInner, cover }
     private var printedFaces: [(entity: ModelEntity, face: PrintedFace)] = []
     private var reprint: Task<Void, Never>?
+    /// Round 33: the parts a drawn look repaints, each with its own (复古's)
+    /// materials; the parts drawn with a line round them besides the casing,
+    /// L and R and the small keys; each one's line once made (the part's
+    /// shape a little larger, seen from inside only) and how wide.
+    private var drawnParts: [(entity: ModelEntity, role: DrawnRole, own: [RealityKit.Material])] = []
+    private var outlinedParts: [ModelEntity] = []
+    private var lines: [ObjectIdentifier: (line: ModelEntity, width: Float)] = [:]
+    /// What each raised part was made from: its line is made the same way.
+    private var raisedSources: [ObjectIdentifier: (path: Path, depth: Float, chamfer: Float, rounded: RoundedEdges)] = [:]
     /// A printed face for the finish: the faces (the lower one, the lid's
     /// inside) in its inner colour, the bottom and the lid's cover in its
     /// outer one.
     private func faceMaterial(_ face: PrintedFace) -> RealityKit.Material {
+        // Round 33: a drawn look's faces, printed its way.
+        if look.isDrawn { return drawnFaceMaterial(face) }
         let outer = finish, inner = finish.innerShell
         switch face {
         case .lowerFace: return Self.cached("face-\(inner.rawValue)") { Self.material(for: LowerFaceArt(finish: inner), unlit: false) }
@@ -1991,24 +2031,33 @@ enum ConsoleHomeLayout {
         guard new != finish else { return }
         finish = new
         NSLog("[stage] finish %@", new.rawValue)
+        slotMarkUnlit = slotMarkMaterial(lit: false)
+        if !slotOpen { slotMark?.model?.materials = [slotMarkUnlit] }
+        // Round 33: a drawn look does not wear the finish (setLook).
+        guard !look.isDrawn else { return }
         let outer = shellMaterial, inner = innerShellMaterial, shoulder = shoulderMaterial, dark = darkMaterial
         for part in outerParts { part.model?.materials = [outer] }
         for part in innerParts { part.model?.materials = [inner] }
         for part in shoulderParts { part.model?.materials = [shoulder] }
         for part in keyCapParts { part.model?.materials = [dark] }
-        slotMarkUnlit = slotMarkMaterial(lit: false)
-        if !slotOpen { slotMark?.model?.materials = [slotMarkUnlit] }
+        reprintFaces()
+    }
+    /// The four printed faces again, for the finish and the look as they
+    /// are now (a run of choices prints only the last).
+    private func reprintFaces() {
+        let finish = self.finish, look = self.look
         reprint?.cancel()
         reprint = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(150))
-            guard let self, !Task.isCancelled, self.finish == new else { return }
+            // (A drawn look's faces are the same whatever the finish.)
+            guard let self, !Task.isCancelled, self.look == look, look.isDrawn || self.finish == finish else { return }
             let started = Date()
             for (entity, face) in self.printedFaces {
-                guard !Task.isCancelled, self.finish == new else { return }
+                guard !Task.isCancelled, self.look == look, look.isDrawn || self.finish == finish else { return }
                 entity.model?.materials = [self.faceMaterial(face)]
                 await Task.yield()
             }
-            NSLog("[stage] finish %@ printed in %.0f ms", new.rawValue, Date().timeIntervalSince(started) * 1000)
+            NSLog("[stage] finish %@ (%@) printed in %.0f ms", finish.rawValue, look.rawValue, Date().timeIntervalSince(started) * 1000)
         }
     }
     private func slotMarkMaterial(lit: Bool) -> PhysicallyBasedMaterial {
@@ -2039,6 +2088,7 @@ enum ConsoleHomeLayout {
         let entity: ModelEntity
         if let mesh = Self.raisedMesh(path, depth: depth, chamfer: chamfer, rounded: rounded) {
             entity = ModelEntity(mesh: mesh, materials: [material])
+            raisedSources[ObjectIdentifier(entity)] = (path, depth, chamfer, rounded)
             // The path lies in XY and is extruded along Z. Lay it flat: path
             // y → z (the drawing's down is toward the player), extrusion → up
             // (the mesh's far end, max z, at the bottom).
@@ -2145,6 +2195,12 @@ enum ConsoleHomeLayout {
     /// it jump). The most recently used 40 stay.
     private static var materialCache: [String: RealityKit.Material] = [:]
     private static var materialOrder: [String] = []
+    /// Let go when the system is short of memory (CardPrintMemory): printed
+    /// again as the library next asks for them.
+    static func forgetPrintedScreens() {
+        materialCache = [:]
+        materialOrder = []
+    }
     /// Plane meshes by size and the card's body, made once (round 20: made
     /// anew for each card that went in, with its label printed then too).
     private static var planes: [String: MeshResource] = [:]
@@ -2235,6 +2291,7 @@ enum ConsoleHomeLayout {
         let seam = raised(Path(roundedRect: CGRect(x: -380.8, y: -220.8, width: 761.6, height: 441.6), cornerRadius: 42.8)
                             .subtracting(Path(roundedRect: CGRect(x: -378, y: -218, width: 756, height: 436), cornerRadius: 40)),
                           depth: 1.1 * u, material: plastic(0.03, roughness: 0.9))
+        drawn(seam, .line)
         seam.position = [0, split - 0.55 * u, 0]
         body.addChild(seam)
         return (body, split)
@@ -2262,13 +2319,14 @@ enum ConsoleHomeLayout {
         touchable(lcd, size: [400 * u, 2 * u, 300 * u])
         lowerHalf.addChild(lcd)
         lowerScreen = lcd
-        let lowerGlass = ModelEntity(mesh: .generatePlane(width: 412 * u, depth: 312 * u, cornerRadius: 4 * u), materials: [glassMaterial])
+        let lowerGlass = drawn(ModelEntity(mesh: .generatePlane(width: 412 * u, depth: 312 * u, cornerRadius: 4 * u), materials: [glassMaterial]), .screenGlass)
         lowerGlass.name = "触摸屏"
         lowerGlass.position = ConsoleModel.lower(380, 198) + [0, d + 1.6 * u, 0]
         lowerHalf.addChild(lowerGlass)
         let lowerBezel = raised(Path(roundedRect: CGRect(x: -214, y: -164, width: 428, height: 328), cornerRadius: 8)
                                     .subtracting(Path(roundedRect: CGRect(x: -206, y: -156, width: 412, height: 312), cornerRadius: 4)),
                                 depth: 2 * u, chamfer: 0.7 * u, material: bezelMaterial, name: "触摸屏")
+        drawn(lowerBezel, .screenGlass)
         lowerBezel.position = ConsoleModel.lower(380, 198) + [0, d, 0]
         lowerHalf.addChild(lowerBezel)
 
@@ -2276,28 +2334,28 @@ enum ConsoleHomeLayout {
         // riding in a dark well under a raised ring. (Before: a black puck on
         // a black disc.)
         let padCentre = ConsoleModel.lower(91, 116)
-        let padRing = raised(Self.ring(outer: 50, inner: 41.5), depth: 3 * u, chamfer: 1.2 * u, material: plastic(0.06, roughness: 0.4))
+        let padRing = drawn(raised(Self.ring(outer: 50, inner: 41.5), depth: 3 * u, chamfer: 1.2 * u, material: plastic(0.06, roughness: 0.4)), .part, outline: true)
         padRing.position = padCentre + [0, d, 0]
         lowerHalf.addChild(padRing)
-        let pad = raised(Self.circle(35), depth: 7 * u, chamfer: 2.6 * u, material: capMaterial, name: "滑动摇杆")
+        let pad = drawn(raised(Self.circle(35), depth: 7 * u, chamfer: 2.6 * u, material: capMaterial, name: "滑动摇杆"), .cap, outline: true)
         pad.position = padCentre + [0, d + 1 * u, 0]
         touchable(pad, size: [100 * u, 20 * u, 100 * u], offset: [0, 4 * u, 0])
-        let padDish = raised(Self.circle(25), depth: 0.6 * u, chamfer: 0.25 * u, material: plastic(0.58, roughness: 0.7), name: "滑动摇杆")
+        let padDish = drawn(raised(Self.circle(25), depth: 0.6 * u, chamfer: 0.25 * u, material: plastic(0.58, roughness: 0.7), name: "滑动摇杆"), .capDetail)
         padDish.position = [0, 7 * u - 0.42 * u, 0]
         pad.addChild(padDish)
         // Round 29: the grip on the cap, fine rings standing off the dish.
         for radius in [8.0, 13.5, 19.0] {
-            let grip = raised(Self.ring(outer: radius + 0.9, inner: radius - 0.9), depth: 0.35 * u, chamfer: 0.12 * u, material: plastic(0.50, roughness: 0.8), name: "滑动摇杆")
+            let grip = drawn(raised(Self.ring(outer: radius + 0.9, inner: radius - 0.9), depth: 0.35 * u, chamfer: 0.12 * u, material: plastic(0.50, roughness: 0.8), name: "滑动摇杆"), .capDetail)
             grip.position = [0, 7 * u + 0.12 * u, 0]
             pad.addChild(grip)
         }
         lowerHalf.addChild(pad)
         // D-pad: the cross in a cross-shaped well (round 24: no round disc
         // under it), its arms marked.
-        let well = raised(CrossShape().path(in: CGRect(x: -53, y: -53, width: 106, height: 106)), depth: 0.8 * u, chamfer: 0.3 * u, material: plastic(0.02, roughness: 0.9))
+        let well = drawn(raised(CrossShape().path(in: CGRect(x: -53, y: -53, width: 106, height: 106)), depth: 0.8 * u, chamfer: 0.3 * u, material: plastic(0.02, roughness: 0.9)), .well)
         well.position = ConsoleModel.lower(91, 276) + [0, d + 0.05 * u, 0]
         lowerHalf.addChild(well)
-        let cross = raised(CrossShape().path(in: CGRect(x: -48, y: -48, width: 96, height: 96)), depth: 9 * u, chamfer: 2.5 * u, material: plastic(0.18, roughness: 0.5), name: "十字键")
+        let cross = drawn(raised(CrossShape().path(in: CGRect(x: -48, y: -48, width: 96, height: 96)), depth: 9 * u, chamfer: 2.5 * u, material: plastic(0.18, roughness: 0.5), name: "十字键"), .cross, outline: true)
         cross.position = ConsoleModel.lower(91, 276) + [0, d + 0.8 * u, 0]
         touchable(cross, size: [96 * u, 12 * u, 96 * u], offset: [0, 5 * u, 0])
         // Round 29: the arms' marks moulded in the cross's own plastic, a
@@ -2309,20 +2367,20 @@ enum ConsoleHomeLayout {
         arrowMark.addLine(to: CGPoint(x: -4.6, y: 2.2))
         arrowMark.closeSubpath()
         for (x, z, turn) in [(Float(0), Float(-32), 0.0), (0, 32, Double.pi), (-32, 0, -Double.pi / 2), (32, 0, Double.pi / 2)] {
-            let mark = raised(arrowMark.applying(CGAffineTransform(rotationAngle: CGFloat(turn))), depth: 0.6 * u, chamfer: 0.25 * u, material: plastic(0.15, roughness: 0.42), name: "十字键")
+            let mark = drawn(raised(arrowMark.applying(CGAffineTransform(rotationAngle: CGFloat(turn))), depth: 0.6 * u, chamfer: 0.25 * u, material: plastic(0.15, roughness: 0.42), name: "十字键"), .crossMark)
             mark.position = [x * u, 9 * u - 0.1 * u, z * u]
             cross.addChild(mark)
         }
-        let dimple = raised(Self.circle(9), depth: 0.35 * u, chamfer: 0.15 * u, material: plastic(0.12, roughness: 0.6), name: "十字键")
+        let dimple = drawn(raised(Self.circle(9), depth: 0.35 * u, chamfer: 0.15 * u, material: plastic(0.12, roughness: 0.6), name: "十字键"), .capDetail)
         dimple.position = [0, 9 * u - 0.2 * u, 0]
         cross.addChild(dimple)
         lowerHalf.addChild(cross)
         self.keys["十字键"] = (entity: cross as Entity, rest: cross.position)
         // C Stick: the small light nub in a dark ring.
-        let stickRing = raised(Self.ring(outer: 18.5, inner: 13.5), depth: 1.6 * u, chamfer: 0.6 * u, material: plastic(0.06, roughness: 0.5))
+        let stickRing = drawn(raised(Self.ring(outer: 18.5, inner: 13.5), depth: 1.6 * u, chamfer: 0.6 * u, material: plastic(0.06, roughness: 0.5)), .part, outline: true)
         stickRing.position = ConsoleModel.lower(632, 76) + [0, d, 0]
         lowerHalf.addChild(stickRing)
-        let stick = raised(Self.circle(12.5), depth: 7 * u, chamfer: 2.8 * u, material: capMaterial, name: "C 摇杆")
+        let stick = drawn(raised(Self.circle(12.5), depth: 7 * u, chamfer: 2.8 * u, material: capMaterial, name: "C 摇杆"), .cap, outline: true)
         stick.position = ConsoleModel.lower(632, 76) + [0, d + 0.4 * u, 0]
         touchable(stick, size: [34 * u, 12 * u, 34 * u], offset: [0, 3.5 * u, 0])
         lowerHalf.addChild(stick)
@@ -2332,11 +2390,11 @@ enum ConsoleHomeLayout {
             ("X", 670, 187 - 44, RetroHardwareInk.blue), ("A", 670 + 44, 187, RetroHardwareInk.red),
             ("B", 670, 187 + 44, RetroHardwareInk.yellow), ("Y", 670 - 44, 187, RetroHardwareInk.green)]
         for (letter, x, y, color) in keys {
-            let cap = raised(Self.circle(20), depth: 7 * u, chamfer: 2.6 * u, material: keyMaterial, name: "\(letter) 键")
+            let cap = drawn(raised(Self.circle(20), depth: 7 * u, chamfer: 2.6 * u, material: keyMaterial, name: "\(letter) 键"), .key(letter), outline: true)
             cap.position = ConsoleModel.lower(x, y) + [0, d + 0.4 * u, 0]
             touchable(cap, size: [41 * u, 12 * u, 41 * u], offset: [0, 3.5 * u, 0])
             lowerHalf.addChild(cap)
-            let print = printed(KeyLetterArt(letter: letter, color: color), width: 30 * u, depth: 30 * u, corner: 15 * u, unlit: false, scale: 4, name: "\(letter) 键", cacheKey: "key-\(letter)")
+            let print = drawn(printed(KeyLetterArt(letter: letter, color: color), width: 30 * u, depth: 30 * u, corner: 15 * u, unlit: false, scale: 4, name: "\(letter) 键", cacheKey: "key-\(letter)"), .keyLetter(letter))
             print.position = [0, 7 * u + 0.12 * u, 0]
             cap.addChild(print)
             self.keys["\(letter) 键"] = (entity: cap as Entity, rest: cap.position)
@@ -2373,7 +2431,7 @@ enum ConsoleHomeLayout {
         // Round 29: the microphone's hole a matte black bore over its print
         // (the gloss over the print no longer runs across it), and the power
         // light lit beside the charge light's window.
-        let mic = cylinder(radius: 2.6 * u, height: 0.4 * u, material: Self.boreMaterial, name: "麦克风")
+        let mic = drawn(cylinder(radius: 2.6 * u, height: 0.4 * u, material: Self.boreMaterial, name: "麦克风"), .dark)
         mic.position = Self.onLowerPrint(480, 391, above: d + 0.5 * u)
         lowerHalf.addChild(mic)
         buildPowerLight()
@@ -2392,13 +2450,14 @@ enum ConsoleHomeLayout {
         // Rear face: the card slot (open, as on the handheld: dark when no
         // card is in; round 21 took out the door, whose shell-coloured face
         // read as a card in the slot), the stylus, the charging port.
-        let slotBack = box([ConsoleModel.slotWidth, ConsoleModel.slotHeight, 2 * u], material: plastic(0.02, roughness: 1), name: "卡槽")
+        let slotBack = drawn(box([ConsoleModel.slotWidth, ConsoleModel.slotHeight, 2 * u], material: plastic(0.02, roughness: 1), name: "卡槽"), .dark)
         slotBack.position = [ConsoleModel.slotX, ConsoleModel.slotY, -219.5 * u]
         touchable(slotBack, size: [ConsoleModel.slotWidth + 10 * u, ConsoleModel.slotHeight + 10 * u, 8 * u])
         lowerHalf.addChild(slotBack)
         // A raised shape turned onto the rear face stands off it toward +z
         // (into the body): it is set back by its own depth to sit proud.
         let slotRim = raised(Path(roundedRect: CGRect(x: -106, y: -16, width: 212, height: 32), cornerRadius: 6).subtracting(Path(roundedRect: CGRect(x: -100, y: -13, width: 200, height: 26), cornerRadius: 4)), depth: 1.6 * u, material: plastic(0.07, roughness: 0.8), name: "卡槽")
+        drawn(slotRim, .line)
         slotRim.orientation = simd_quatf(angle: .pi / 2, axis: [1, 0, 0])
         slotRim.position = [ConsoleModel.slotX, ConsoleModel.slotY, -221.6 * u]
         lowerHalf.addChild(slotRim)
@@ -2421,39 +2480,39 @@ enum ConsoleHomeLayout {
         lowerHalf.addChild(doorPivot)
         slotMouth.position = [ConsoleModel.slotX, ConsoleModel.slotY, -232 * u]
         lowerHalf.addChild(slotMouth)
-        let stylusHole = cylinder(radius: 12 * u, height: 3 * u, material: plastic(0.02, roughness: 1), name: "触控笔")
+        let stylusHole = drawn(cylinder(radius: 12 * u, height: 3 * u, material: plastic(0.02, roughness: 1), name: "触控笔"), .dark)
         stylusHole.orientation = simd_quatf(angle: .pi / 2, axis: [1, 0, 0])
         stylusHole.position = [250 * u, 22 * u, -220.5 * u]
         touchable(stylusHole, size: [30 * u, 30 * u, 10 * u])
         lowerHalf.addChild(stylusHole)
         buildStylus()
-        let port = box([60 * u, 16 * u, 3 * u], corner: 3 * u, material: plastic(0.02, roughness: 1), name: "充电口")
+        let port = drawn(box([60 * u, 16 * u, 3 * u], corner: 3 * u, material: plastic(0.02, roughness: 1), name: "充电口"), .dark)
         port.position = [60 * u, 22 * u, -220 * u]
         touchable(port, size: [66 * u, 22 * u, 10 * u])
         lowerHalf.addChild(port)
         // Front edge: headphone jack and the LED window. Right edge: the
         // wireless switch. (The volume slider is on the lid, beside the upper
         // screen, as on the drawn console: round 20.)
-        let jack = cylinder(radius: 8.2 * u, height: 3 * u, material: plastic(0.02, roughness: 1), name: "耳机孔")
+        let jack = drawn(cylinder(radius: 8.2 * u, height: 3 * u, material: plastic(0.02, roughness: 1), name: "耳机孔"), .dark)
         jack.orientation = simd_quatf(angle: .pi / 2, axis: [1, 0, 0])
         jack.position = Self.jackPosition
         touchable(jack, size: [34 * u, 34 * u, 10 * u])
         lowerHalf.addChild(jack)
         // Its bright ring (round 24), standing a hair off the front face.
-        let jackRing = raised(Self.ring(outer: 11, inner: 8.2), depth: 0.8 * u, chamfer: 0.3 * u, material: metalMaterial, name: "耳机孔")
+        let jackRing = drawn(raised(Self.ring(outer: 11, inner: 8.2), depth: 0.8 * u, chamfer: 0.3 * u, material: metalMaterial, name: "耳机孔"), .line)
         jackRing.orientation = simd_quatf(angle: .pi / 2, axis: [1, 0, 0])
         jackRing.position = [Self.jackPosition.x, Self.jackPosition.y, 220 * u]
         lowerHalf.addChild(jackRing)
         earphones.isEnabled = false
         lowerHalf.addChild(earphones)
         if earphonesIn { setEarphones(true) }
-        let wireless = box([8 * u, 8 * u, 36 * u], corner: 3 * u, material: plastic(0.18, roughness: 0.6), name: "无线开关")
+        let wireless = drawn(box([8 * u, 8 * u, 36 * u], corner: 3 * u, material: plastic(0.18, roughness: 0.6), name: "无线开关"), .part, outline: true)
         wireless.position = [380 * u, 32 * u, -70 * u]
         touchable(wireless, size: [16 * u, 24 * u, 50 * u])
         lowerHalf.addChild(wireless)
         // Rubber feet.
         for (x, z) in [(-320.0, -170.0), (320.0, -170.0), (-320.0, 170.0), (320.0, 170.0)] {
-            let foot = cylinder(radius: 11 * u, height: 2.5 * u, material: plastic(0.12, roughness: 0.95))
+            let foot = drawn(cylinder(radius: 11 * u, height: 2.5 * u, material: plastic(0.12, roughness: 0.95)), .foot)
             foot.position = [Float(x) * u, -1.2 * u, Float(z) * u]
             lowerHalf.addChild(foot)
         }
@@ -2476,7 +2535,7 @@ enum ConsoleHomeLayout {
         lowerHalf.addChild(barrel)
         for side in [Float(-1), 1] {
             // The gap between barrel and knuckle.
-            let gap = cylinder(radius: r - 1.5 * u, height: 3 * u, material: plastic(0.03, roughness: 0.9))
+            let gap = drawn(cylinder(radius: r - 1.5 * u, height: 3 * u, material: plastic(0.03, roughness: 0.9)), .line)
             gap.orientation = along
             gap.position = [side * 299.5 * u, ConsoleModel.hingeY, ConsoleModel.hingeZ]
             lowerHalf.addChild(gap)
@@ -2525,7 +2584,7 @@ enum ConsoleHomeLayout {
         touchable(lcd, size: [500 * u, 2 * u, 300 * u])
         lid.addChild(lcd)
         upperScreen = lcd
-        let upperGlass = ModelEntity(mesh: .generatePlane(width: 512 * u, depth: 312 * u, cornerRadius: 4 * u), materials: [glassMaterial])
+        let upperGlass = drawn(ModelEntity(mesh: .generatePlane(width: 512 * u, depth: 312 * u, cornerRadius: 4 * u), materials: [glassMaterial]), .screenGlass)
         upperGlass.name = "上屏"
         upperGlass.position = ConsoleModel.lid(380, 226) + [0, d + 1.6 * u, 0]
         lid.addChild(upperGlass)
@@ -2534,19 +2593,20 @@ enum ConsoleHomeLayout {
         let upperBezel = raised(Path(roundedRect: CGRect(x: -264, y: -164, width: 528, height: 328), cornerRadius: 8)
                                     .subtracting(Path(roundedRect: CGRect(x: -256, y: -156, width: 512, height: 312), cornerRadius: 4)),
                                 depth: 2 * u, chamfer: 0.7 * u, material: bezelMaterial, name: "上屏")
+        drawn(upperBezel, .screenGlass)
         upperBezel.position = ConsoleModel.lid(380, 226) + [0, d, 0]
         lid.addChild(upperBezel)
         // Camera: the lens in a bright ring, between the LCD and the hinge
         // side's far edge, the light sensor beside it.
-        let lensRing = raised(Self.ring(outer: 8, inner: 5.2), depth: 1.1 * u, chamfer: 0.4 * u, material: darkMetalMaterial, name: "内侧相机")
+        let lensRing = drawn(raised(Self.ring(outer: 8, inner: 5.2), depth: 1.1 * u, chamfer: 0.4 * u, material: darkMetalMaterial, name: "内侧相机"), .line)
         lensRing.position = ConsoleModel.lid(380, 27) + [0, d, 0]
         lid.addChild(lensRing)
-        let lens = raised(Self.circle(5.4), depth: 0.7 * u, chamfer: 0.25 * u, material: bezelMaterial, name: "内侧相机")
+        let lens = drawn(raised(Self.circle(5.4), depth: 0.7 * u, chamfer: 0.25 * u, material: bezelMaterial, name: "内侧相机"), .dark)
         lens.position = ConsoleModel.lid(380, 27) + [0, d, 0]
         touchable(lens, size: [30 * u, 6 * u, 30 * u])
         lid.addChild(lens)
         // 3D depth slider: the knob rides on the track printed on the face.
-        let knob = box([13 * u, 5 * u, 19 * u], corner: 2 * u, material: plastic(0.36, roughness: 0.5), name: "3D 景深滑块")
+        let knob = drawn(box([13 * u, 5 * u, 19 * u], corner: 2 * u, material: plastic(0.36, roughness: 0.5), name: "3D 景深滑块"), .part, outline: true)
         knob.position = ConsoleModel.lid(706, Self.depthKnobY(Stereo3D.storedSlider)) + [0, d + 2.5 * u, 0]
         touchable(knob, size: [24 * u, 10 * u, 26 * u])
         lid.addChild(knob)
@@ -2558,7 +2618,7 @@ enum ConsoleHomeLayout {
         lid.addChild(depthTrack)
         // The volume slider on the other side (round 20): its knob stands
         // where the volume is set, up is louder.
-        let volume = box([13 * u, 5 * u, 19 * u], corner: 2 * u, material: plastic(0.36, roughness: 0.5), name: "音量滑块")
+        let volume = drawn(box([13 * u, 5 * u, 19 * u], corner: 2 * u, material: plastic(0.36, roughness: 0.5), name: "音量滑块"), .part, outline: true)
         volume.position = ConsoleModel.lid(54, Self.volumeKnobY(ConsoleVolume.shared.level)) + [0, d + 2.5 * u, 0]
         touchable(volume, size: [24 * u, 10 * u, 26 * u])
         lid.addChild(volume)
@@ -2575,7 +2635,7 @@ enum ConsoleHomeLayout {
             // Round 29: each hole a matte black bore over its print, where
             // the print is (it is printed a little smaller than the face).
             for hole in SpeakerHoles.holes {
-                let bore = cylinder(radius: 3.6 * u, height: 0.4 * u, material: Self.boreMaterial, name: name)
+                let bore = drawn(cylinder(radius: 3.6 * u, height: 0.4 * u, material: Self.boreMaterial, name: name), .dark)
                 bore.position = Self.onLidPrint(x + hole.0, y + hole.1, above: d + 0.5 * u)
                 lid.addChild(bore)
             }
@@ -2584,7 +2644,7 @@ enum ConsoleHomeLayout {
         // round ones along the far edge, square ones by the hinge.
         for (x, y, round) in [(46.0, 34.0, true), (714.0, 34.0, true), (40.0, 410.0, false), (720.0, 410.0, false)] {
             let shape = round ? Self.circle(6.5) : Path(roundedRect: CGRect(x: -6.5, y: -6.5, width: 13, height: 13), cornerRadius: 2.5)
-            let bumper = raised(shape, depth: 2.2 * u, chamfer: 0.9 * u, material: plastic(0.10, roughness: 0.95))
+            let bumper = drawn(raised(shape, depth: 2.2 * u, chamfer: 0.9 * u, material: plastic(0.10, roughness: 0.95)), .dark)
             bumper.position = ConsoleModel.lid(x, y) + [0, d, 0]
             lid.addChild(bumper)
         }
@@ -2596,6 +2656,264 @@ enum ConsoleHomeLayout {
             lid.addChild(marker)
         }
         lidPivot.orientation = simd_quatf(angle: Float(lidAngle * .pi / 180), axis: [1, 0, 0])
+    }
+
+    // MARK: Round 33: the drawn looks
+
+    /// How a part is repainted in a drawn look (ConsoleDrawnInk).
+    enum DrawnRole: Hashable {
+        /// Light parts standing off the casing: the knobs, the wireless
+        /// switch, the rings round the sticks.
+        case part
+        /// The sticks' caps; what is on them: the Circle Pad's dish and
+        /// grip, the cross's dimple.
+        case cap, capDetail
+        case cross, crossMark, well
+        case key(String), keyLetter(String)
+        /// Drawn as a line: the parting lines, the hinge's gaps, the rings
+        /// round the jack and the lens, the slot's rim.
+        case line
+        /// The holes, the lens, the bumpers (their own dark; 彩铅's graphite);
+        /// the feet.
+        case dark, foot
+        /// The glass over a screen and its black edge: none in 彩铅, whose
+        /// rims are printed on the faces.
+        case screenGlass
+    }
+
+    /// Marks a part (a solid, or the holder `raised` gives) for the drawn
+    /// looks: how it is repainted, and whether a line goes round it.
+    @discardableResult
+    private func drawn<E: Entity>(_ part: E, _ role: DrawnRole?, outline: Bool = false) -> E {
+        guard let solid = Self.solid(of: part) else { return part }
+        if let role { drawnParts.append((solid, role, solid.model?.materials ?? [])) }
+        if outline { outlinedParts.append(solid) }
+        return part
+    }
+    private static func solid(of part: Entity) -> ModelEntity? {
+        if let model = part as? ModelEntity, model.model != nil { return model }
+        return part.children.first as? ModelEntity
+    }
+
+    /// Another look chosen (主题 › 风格) with the console on the stage: its
+    /// parts and their lines at once, its printed faces a moment later.
+    func setLook(_ new: AppStyle) {
+        guard new != look else { return }
+        look = new
+        NSLog("[stage] look %@", new.rawValue)
+        applyLook()
+        reprintFaces()
+    }
+
+    /// The parts in the look's materials (复古: their own, and the finish's
+    /// for the casing, L and R and the small keys), the screens' glass (彩铅
+    /// has none), the lines round the parts (only in a drawn look).
+    private func applyLook() {
+        guard look.isDrawn else {
+            let outer = shellMaterial, inner = innerShellMaterial, shoulder = shoulderMaterial, dark = darkMaterial
+            for part in outerParts { part.model?.materials = [outer] }
+            for part in innerParts { part.model?.materials = [inner] }
+            for part in shoulderParts { part.model?.materials = [shoulder] }
+            for part in keyCapParts { part.model?.materials = [dark] }
+            for part in drawnParts {
+                part.entity.model?.materials = part.own
+                part.entity.isEnabled = true
+            }
+            for made in lines.values { made.line.isEnabled = false }
+            return
+        }
+        let ink = ConsoleDrawnInk(look)
+        let shell = Self.drawnPlastic(ink.shell, roughness: ink.roughness, clearcoat: ink.clearcoat)
+        let shoulder = Self.drawnPlastic(ink.shoulder, roughness: ink.roughness, clearcoat: ink.clearcoat)
+        let small = Self.drawnPlastic(ink.part, roughness: ink.partRoughness, clearcoat: ink.partClearcoat)
+        for part in outerParts + innerParts { part.model?.materials = [shell] }
+        for part in shoulderParts { part.model?.materials = [shoulder] }
+        for part in keyCapParts { part.model?.materials = [small] }
+        for part in drawnParts {
+            if part.role == .screenGlass {
+                part.entity.model?.materials = part.own
+                part.entity.isEnabled = ink.rim != nil
+                continue
+            }
+            part.entity.model?.materials = drawnMaterial(part.role, ink).map { [$0] } ?? part.own
+            part.entity.isEnabled = true
+        }
+        fitLines(ink)
+    }
+
+    /// A part's material in a drawn look; nil: its own.
+    private func drawnMaterial(_ role: DrawnRole, _ ink: ConsoleDrawnInk) -> RealityKit.Material? {
+        switch role {
+        case .part, .cross: return Self.drawnPlastic(ink.part, roughness: ink.partRoughness, clearcoat: ink.partClearcoat)
+        case .cap: return Self.drawnPlastic(ink.cap, roughness: ink.partRoughness, clearcoat: ink.partClearcoat)
+        case .capDetail: return Self.drawnPlastic(ink.capDetail, roughness: ink.partRoughness, clearcoat: ink.partClearcoat)
+        case .key(let letter): return Self.drawnPlastic(ink.key(letter), roughness: ink.partRoughness, clearcoat: ink.partClearcoat)
+        case .keyLetter(let letter): return Self.keyLetterMaterial(letter, ink)
+        case .crossMark: return Self.drawnLine(ink.mark)
+        case .line: return Self.drawnLine(ink.line)
+        case .well: return ink.facesLit ? Self.drawnPlastic(ink.well, roughness: 0.9, clearcoat: 0) : Self.drawnFlat(ink.well)
+        case .dark: return ink.graphite ? Self.drawnLine(ink.line) : nil
+        case .foot: return ink.graphite ? Self.drawnPlastic(ink.well, roughness: 0.95, clearcoat: 0) : nil
+        case .screenGlass: return nil
+        }
+    }
+
+    /// The drawn looks' materials, made once each.
+    private static var drawnMaterials: [String: RealityKit.Material] = [:]
+    private static func uiColor(_ rgb: ConsoleRGB) -> UIColor {
+        UIColor(red: CGFloat(rgb.r), green: CGFloat(rgb.g), blue: CGFloat(rgb.b), alpha: 1)
+    }
+    /// Plastic in a look's colour, matte or (玻璃) with a soft sheen.
+    private static func drawnPlastic(_ rgb: ConsoleRGB, roughness: Float, clearcoat: Float) -> RealityKit.Material {
+        let key = "plastic \(rgb.r) \(rgb.g) \(rgb.b) \(roughness) \(clearcoat)"
+        if let made = drawnMaterials[key] { return made }
+        var m = PhysicallyBasedMaterial()
+        m.baseColor = .init(tint: uiColor(rgb))
+        m.roughness = .init(floatLiteral: roughness)
+        m.metallic = 0.0
+        m.clearcoat = .init(floatLiteral: clearcoat)
+        m.clearcoatRoughness = 0.25
+        drawnMaterials[key] = m
+        return m
+    }
+    /// A line on the console: its colour flat, as drawn.
+    private static func drawnLine(_ rgb: ConsoleRGB) -> RealityKit.Material {
+        let key = "line \(rgb.r) \(rgb.g) \(rgb.b)"
+        if let made = drawnMaterials[key] { return made }
+        let m = UnlitMaterial(color: uiColor(rgb))
+        drawnMaterials[key] = m
+        return m
+    }
+    /// A part printed as drawn, as the faces round it are (彩铅, 白).
+    private static func drawnFlat(_ rgb: ConsoleRGB) -> RealityKit.Material {
+        let key = "flat \(rgb.r) \(rgb.g) \(rgb.b)"
+        if let made = drawnMaterials[key] { return made }
+        var m = UnlitMaterial(applyPostProcessToneMap: false)
+        m.color = .init(tint: uiColor(rgb))
+        drawnMaterials[key] = m
+        return m
+    }
+    /// The line round a part: the part's shape a little larger, its near
+    /// faces culled, so only the inside of its far side is drawn, which
+    /// shows past the part's edge.
+    private static func lineMaterial(_ ink: ConsoleDrawnInk) -> RealityKit.Material {
+        let key = "round \(ink.line.r) \(ink.line.g) \(ink.line.b)"
+        if let made = drawnMaterials[key] { return made }
+        var m = UnlitMaterial(color: uiColor(ink.line))
+        m.faceCulling = .front
+        drawnMaterials[key] = m
+        return m
+    }
+    /// A B X Y's letter on its cap's colour, taking the light as the cap
+    /// does (so that the print does not show as a disc on it).
+    private static func keyLetterMaterial(_ letter: String, _ ink: ConsoleDrawnInk) -> RealityKit.Material {
+        cached("key-\(letter)-\(ink.look.rawValue)") {
+            drawnPrint(KeyLetterArt(letter: letter, color: ink.letter, cap: ink.key(letter).color, weight: ink.letterWeight),
+                       scale: 4, lit: (roughness: ink.partRoughness, clearcoat: ink.partClearcoat))
+        }
+    }
+    /// A printed face in a drawn look: 玻璃's lit as its plastic is; 彩铅's
+    /// and 白's printed as drawn, not lit (as the card's face: under the
+    /// studio's light the paper went grey), the outer faces a shade greyer.
+    private func drawnFaceMaterial(_ face: PrintedFace) -> RealityKit.Material {
+        let ink = ConsoleDrawnInk(look)
+        let lit: (roughness: Float, clearcoat: Float)? = ink.facesLit ? (roughness: ink.roughness, clearcoat: ink.clearcoat) : nil
+        let id = look.rawValue
+        switch face {
+        case .lowerFace: return Self.cached("drawn-face-\(id)") { Self.drawnPrint(LowerFaceArt(finish: finish, look: look), lit: lit, tint: 1) }
+        case .lidInner: return Self.cached("drawn-lid-\(id)") { Self.drawnPrint(LidInnerArt(finish: finish, look: look), lit: lit, tint: 0.985) }
+        case .bottom: return Self.cached("drawn-bottom-\(id)") { Self.drawnPrint(BottomArt(finish: finish, look: look), lit: lit, tint: 0.95) }
+        case .cover: return Self.cached("drawn-cover-\(id)") { Self.drawnPrint(LidCoverArt(finish: finish, look: look), lit: lit, tint: 0.95) }
+        }
+    }
+    /// A drawing rendered for a drawn look: lit as the plastic is (`lit`:
+    /// its roughness and clear coat), or printed as drawn, `tint` of white.
+    private static func drawnPrint<V: View>(_ view: V, scale: CGFloat = 2.5, lit: (roughness: Float, clearcoat: Float)?, tint: CGFloat = 1) -> RealityKit.Material {
+        let started = Date()
+        defer { printingTime += Date().timeIntervalSince(started) }
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = scale
+        renderer.isOpaque = true
+        guard let image = renderer.cgImage,
+              let texture = try? TextureResource(image: image, withName: nil, options: .init(semantic: .color)) else {
+            NSLog("[stage] no drawn print for %@", String(describing: V.self))
+            return SimpleMaterial(color: .lightGray, isMetallic: false)
+        }
+        if debugDump { dump(image, name: "drawn-" + String(describing: V.self)) }
+        if let lit {
+            var m = PhysicallyBasedMaterial()
+            m.baseColor = .init(tint: .white, texture: .init(texture))
+            m.roughness = .init(floatLiteral: lit.roughness)
+            m.metallic = 0.0
+            m.clearcoat = .init(floatLiteral: lit.clearcoat)
+            m.clearcoatRoughness = 0.25
+            return m
+        }
+        var m = UnlitMaterial(applyPostProcessToneMap: false)
+        m.color = .init(tint: UIColor(white: tint, alpha: 1), texture: .init(texture))
+        return m
+    }
+
+    /// The lines round the parts in a drawn look: the casing, L and R, the
+    /// small keys and the parts marked so. Each is made the first time it is
+    /// needed (and again for a look whose line is another width), then shown.
+    private func fitLines(_ ink: ConsoleDrawnInk) {
+        let width = ink.outline * ConsoleModel.u
+        let material = Self.lineMaterial(ink)
+        var made = 0
+        for solid in outerParts + innerParts + shoulderParts + keyCapParts + outlinedParts {
+            let key = ObjectIdentifier(solid)
+            if let line = lines[key], line.width == width {
+                line.line.model?.materials = [material]
+                line.line.isEnabled = true
+                continue
+            }
+            lines[key]?.line.removeFromParent()
+            lines[key] = nil
+            guard let line = makeLine(round: solid, width: width, material: material) else { continue }
+            lines[key] = (line, width)
+            made += 1
+        }
+        if made > 0 { NSLog("[stage] lines round %d parts (%@)", made, look.rawValue) }
+    }
+    /// The line round a part: its own shape grown by `w` all round, seen
+    /// from inside only (`lineMaterial`), so that it shows only past the
+    /// part's edge, wherever it is seen from. A raised part's is made as the
+    /// part was, from its outline grown by `w` and `w` deeper at each end;
+    /// a box's, a cylinder's or a sphere's is its own mesh, scaled about its
+    /// middle by `w` along each side.
+    private func makeLine(round solid: ModelEntity, width w: Float, material: RealityKit.Material) -> ModelEntity? {
+        let u = ConsoleModel.u
+        if let source = raisedSources[ObjectIdentifier(solid)], let holder = solid.parent {
+            let grown = source.path.union(source.path.strokedPath(StrokeStyle(lineWidth: CGFloat(2 * w / u), lineCap: .round, lineJoin: .round)))
+            guard let mesh = Self.raisedMesh(grown, depth: source.depth + 2 * w, chamfer: source.chamfer + w, rounded: source.rounded) else { return nil }
+            let line = ModelEntity(mesh: mesh, materials: [material])
+            line.name = solid.name
+            // Laid flat as `raised` lays the part, its far end (the bottom) w under the part's.
+            line.orientation = solid.orientation
+            line.position = [0, mesh.bounds.max.z - w, 0]
+            line.components.set(DynamicLightShadowComponent(castsShadow: false))
+            holder.addChild(line)
+            return line
+        }
+        guard let mesh = solid.model?.mesh else { return nil }
+        let b = mesh.bounds
+        var scale = SIMD3<Float>(repeating: 1), offset = SIMD3<Float>(repeating: 0)
+        for i in 0..<3 {
+            let extent = b.max[i] - b.min[i]
+            guard extent > 1e-6 else { continue }
+            // (The part's own scale: the hinge's flattened ends.)
+            let reach = w / max(1e-6, solid.scale[i])
+            scale[i] = (extent + 2 * reach) / extent
+            offset[i] = b.min[i] - reach - scale[i] * b.min[i]
+        }
+        let line = ModelEntity(mesh: mesh, materials: [material])
+        line.name = solid.name
+        line.scale = scale
+        line.position = offset
+        line.components.set(DynamicLightShadowComponent(castsShadow: false))
+        solid.addChild(line)
+        return line
     }
 
     // MARK: Pictures on the screens
@@ -2745,6 +3063,30 @@ enum ConsoleHomeLayout {
         let halfWidth: Float = 0.5
         return max(halfHeight / f, halfWidth / (f * aspect)) * 1.02
     }
+    /// Where the camera stands for `flat`: over the console's middle, far
+    /// enough for all of it; with `flatUpperScreen` (掌机模式 on an iPhone
+    /// with no hinge) closer, the upper LCD on that rectangle of the view.
+    /// Measured on the console as it will lie (its turn and lid set for a
+    /// moment, then put back; as programCamera does).
+    private func flatCamera() -> SIMD3<Float> {
+        let usual: SIMD3<Float> = [0, 106 * ConsoleModel.u, flatDistance()]
+        let w = Float(viewSize.width), h = Float(viewSize.height)
+        guard let target = flatUpperScreen, let lcd = upperScreen, w > 0, h > 0, target.width > 1 else { return usual }
+        let savedRoot = root.orientation, savedLid = lidPivot.orientation
+        root.orientation = rotation(yaw: 0, tilt: 0)
+        lidPivot.orientation = simd_quatf(angle: 0, axis: [1, 0, 0])
+        let middle = lcd.position(relativeTo: nil)
+        root.orientation = savedRoot
+        lidPivot.orientation = savedLid
+        let f = tan(ConsoleModel.fieldOfView / 2 * .pi / 180)
+        // Points of the view per metre at the LCD: its 500 units across the rectangle.
+        let k = Float(target.width) / (500 * ConsoleModel.u)
+        let distance = (h / 2) / (k * f)
+        // (The view's y runs down, the console's up.)
+        let x = middle.x - (Float(target.midX) - w / 2) / k
+        let y = middle.y + (Float(target.midY) - h / 2) / k
+        return [x, y, middle.z + distance]
+    }
     private func rotation(yaw: Double, tilt: Double) -> simd_quatf {
         simd_quatf(angle: Float((90 - tilt) * .pi / 180), axis: [1, 0, 0]) * simd_quatf(angle: Float(yaw * .pi / 180), axis: [0, 1, 0])
     }
@@ -2839,12 +3181,16 @@ enum ConsoleHomeLayout {
         let turned = rotation(yaw: 180, tilt: 80)
         func rear(_ x: Float) -> SIMD3<Float> { turned.act(lowerHalf.position + [x, ConsoleModel.lowerDepth * 0.6, -220 * u]) }
         let slotEnd = ConsoleModel.slotX - ConsoleModel.slotWidth / 2, capEnd = Self.stylusHome.x + 18 * u
+        // L and R too, whole (on a phone whose console stands larger the
+        // close-up left L off the screen's edge): their outer ends.
+        let xs: [Float] = [slotEnd, capEnd, -358 * u, 358 * u]
         let look = rear(ConsoleModel.slotX * 0.6)
-        let ends = [rear(slotEnd), rear(capEnd)]
+        let ends = xs.map { rear($0) }
         let inView = ends.allSatisfy { abs($0.x - look.x) / (max(0.05, distance - ($0.z - look.z)) * f * aspect) <= room }
         if inView { return nil }
-        let half = abs(ends[0].x - ends[1].x) / 2
-        return ((slotEnd + capEnd) / 2, max(distance, half / (room * f * aspect)))
+        let lo = xs.min() ?? slotEnd, hi = xs.max() ?? capEnd
+        let half = abs(rear(lo).x - rear(hi).x) / 2
+        return ((lo + hi) / 2, max(distance, half / (room * f * aspect)))
     }
 
     /// The user's turn (a drag): immediate.
@@ -2906,7 +3252,12 @@ enum ConsoleHomeLayout {
             // Flat open, the console's middle is 106 units behind the pivot;
             // seen from above that is 106 units up: the camera follows.
             targetRotation = rotation(yaw: 0, tilt: 0)
-            cameraPosition = [0, 106 * ConsoleModel.u, flatDistance()]
+            if flatUpperScreen != nil {
+                // (Measured on the console lying flat: nothing may be moving it meanwhile.)
+                root.stopAllAnimations()
+                lidPivot.stopAllAnimations()
+            }
+            cameraPosition = flatCamera()
             lid = 0
         case .program:
             targetRotation = rotation(yaw: 0, tilt: 0)
@@ -3257,6 +3608,15 @@ enum ConsoleHomeLayout {
             completion()
         }
     }
+    /// Round 33: another look chosen with a card in the slot (or drawn out
+    /// of it): the same card made again the new look's way, where it is.
+    func restyleCard(_ info: GameCardInfo) {
+        guard let entity = card else { return }
+        let fresh = CardModel3D.make(info, name: entity.name)
+        for child in Array(entity.children) { child.removeFromParent() }
+        for child in Array(fresh.children) { entity.addChild(child) }
+        if studio.components.has(ImageBasedLightComponent.self) { Self.receiveLight(entity, from: studio) }
+    }
     /// How a card lies in the slot (round 27, in the solid's axes: x across
     /// the label, y toward the grip, z out of the label): the grip out of
     /// the slot (-z), the label facing the bottom of the console (-y). A
@@ -3588,6 +3948,8 @@ struct ConsoleStageView: View {
 @MainActor final class ConsoleStage: ObservableObject {
     private(set) var finish: ShellFinish
     func setFinish(_ new: ShellFinish) { finish = new }
+    func setLook(_ look: AppStyle) {}
+    func restyleCard(_ info: GameCardInfo) {}
     var viewSize = CGSize.zero
     var stageRect = CGRect.zero
     var yaw = 0.0
@@ -3617,6 +3979,8 @@ struct ConsoleStageView: View {
     func fillScreen(duration: Double = 1.2) {}
     func settleOnStage(from flat: Bool) {}
     func placeFlat() {}
+    var flatUpperScreen: CGRect?
+    nonisolated(unsafe) static var phoneFramed = false
     func showProgram(duration: Double = 0.85) {}
     var programFold: CGRect?
     func screenRects() -> (upper: CGRect, lower: CGRect)? { nil }
@@ -3704,13 +4068,18 @@ struct GameCardInfo: Equatable {
     /// A 典藏卡带's own card (bronze, silver or gold, on the shelf while its
     /// purchase is owned): in the console it plays its films.
     var cartridge: Cartridge? = nil
+    /// Which card it is: the game's record id, "demo", a 典藏卡带's card id
+    /// (empty where nobody said). Two games of the same title, publisher and
+    /// kind of icon (two dumps, a .3ds and a .cia) are two cards: their
+    /// solids, prints and menu pictures are kept apart by it (CardArtPrints.key).
+    var id: String = ""
     var isCartridge: Bool { cartridge != nil }
     static func == (a: GameCardInfo, b: GameCardInfo) -> Bool {
-        a.title == b.title && a.subtitle == b.subtitle && a.isDemo == b.isDemo && a.cartridge == b.cartridge && (a.icon == nil) == (b.icon == nil)
+        a.id == b.id && a.title == b.title && a.subtitle == b.subtitle && a.isDemo == b.isDemo && a.cartridge == b.cartridge && (a.icon == nil) == (b.icon == nil)
     }
     /// A 典藏卡带's card, named in the language of the moment.
     static func card(for cartridge: Cartridge) -> GameCardInfo {
-        GameCardInfo(title: cartridge.title, subtitle: cartridge.subtitle, icon: nil, isDemo: false, cartridge: cartridge)
+        GameCardInfo(title: cartridge.title, subtitle: cartridge.subtitle, icon: nil, isDemo: false, cartridge: cartridge, id: cartridge.cardID)
     }
 }
 
@@ -3725,7 +4094,12 @@ struct GameCardInfo: Equatable {
 /// over the print shows its lights as the console turns.
 struct LowerFaceArt: View {
     var finish: ShellFinish
+    /// Round 33: a drawn look (彩铅, 玻璃, 白) prints it its own way.
+    var look: AppStyle = .retro
     var body: some View {
+        if look.isDrawn { DrawnLowerFace(ink: ConsoleDrawnInk(look)) } else { moulded }
+    }
+    private var moulded: some View {
         ZStack {
             Rectangle().fill(finish.base)
             // The LCD's black surround (its frame, glass and picture are solids above).
@@ -3765,7 +4139,12 @@ struct LowerFaceArt: View {
 /// 29: flat colours (no light painted on; see LowerFaceArt).
 struct LidInnerArt: View {
     var finish: ShellFinish
+    /// Round 33: a drawn look (彩铅, 玻璃, 白) prints it its own way.
+    var look: AppStyle = .retro
     var body: some View {
+        if look.isDrawn { DrawnLidInner(ink: ConsoleDrawnInk(look)) } else { moulded }
+    }
+    private var moulded: some View {
         ZStack {
             Rectangle().fill(finish.base)
             RoundedRectangle(cornerRadius: 34).fill(finish.isLight ? finish.light.opacity(0.94) : Color(white: 0.035))
@@ -3819,7 +4198,12 @@ struct SpeakerHoles: View {
 /// Round 29: the shell's own colour, flat (the studio shades it).
 struct BottomArt: View {
     var finish: ShellFinish
+    /// Round 33: a drawn look (彩铅, 玻璃, 白) prints it its own way.
+    var look: AppStyle = .retro
     var body: some View {
+        if look.isDrawn { DrawnBottom(ink: ConsoleDrawnInk(look)) } else { moulded }
+    }
+    private var moulded: some View {
         ZStack {
             Rectangle().fill(finish.base)
             RoundedRectangle(cornerRadius: 16)
@@ -3854,7 +4238,12 @@ struct BottomArt: View {
 /// outer cameras and the light between them, the latch's notch.
 struct LidCoverArt: View {
     var finish: ShellFinish
+    /// Round 33: a drawn look (彩铅, 玻璃, 白) prints it its own way.
+    var look: AppStyle = .retro
     var body: some View {
+        if look.isDrawn { DrawnCover(ink: ConsoleDrawnInk(look)) } else { moulded }
+    }
+    private var moulded: some View {
         ZStack {
             Rectangle().fill(finish.base)
             if finish == .retro {
@@ -3907,17 +4296,373 @@ struct LidCoverArt: View {
     }
 }
 
-/// A key's letter in its colour on the dark cap.
+/// A key's letter in its colour on the dark cap. Round 33: in a drawn
+/// look, on its cap's colour (`cap`), in the look's ink.
 struct KeyLetterArt: View {
     var letter: String
     var color: Color
+    var cap: Color? = nil
+    var weight: Font.Weight = .heavy
     var body: some View {
         ZStack {
-            Circle().fill(LinearGradient(colors: [Color(white: 0.22), Color(white: 0.08)], startPoint: .top, endPoint: .bottom))
-            Text(letter).font(.system(size: 20, weight: .heavy, design: .rounded)).foregroundStyle(color)
+            if let cap {
+                Circle().fill(cap)
+            } else {
+                Circle().fill(LinearGradient(colors: [Color(white: 0.22), Color(white: 0.08)], startPoint: .top, endPoint: .bottom))
+            }
+            Text(letter).font(.system(size: 20, weight: weight, design: .rounded)).foregroundStyle(color)
         }
         .frame(width: 36, height: 36)
-        .background(Color(white: 0.1))
+        .background(cap ?? Color(white: 0.1))
+    }
+}
+
+// MARK: - Round 33: the console in the drawn looks
+
+/// A colour as three numbers (sRGB, 0…1): in a drawn look a part's plastic
+/// and the print beside it are given the same one.
+struct ConsoleRGB: Equatable {
+    var r: Double, g: Double, b: Double
+    init(_ r: Double, _ g: Double, _ b: Double) { self.r = r; self.g = g; self.b = b }
+    init(white: Double) { self.init(white, white, white) }
+    init(hex: UInt32) { self.init(Double((hex >> 16) & 0xFF) / 255, Double((hex >> 8) & 0xFF) / 255, Double(hex & 0xFF) / 255) }
+    var color: Color { Color(.sRGB, red: r, green: g, blue: b, opacity: 1) }
+    /// This colour laid over `ground`, `amount` of it.
+    func over(_ ground: ConsoleRGB, _ amount: Double) -> ConsoleRGB {
+        ConsoleRGB(r * amount + ground.r * (1 - amount), g * amount + ground.g * (1 - amount), b * amount + ground.b * (1 - amount))
+    }
+}
+
+/// Round 33: the 3D console in one of the drawn looks (彩铅, 玻璃, 白), as
+/// the handheld in a game is drawn in it (ConsoleStyles): the plastic the
+/// look's white (the card's shell in the same look), the keys light, a line
+/// round every part that stands off the casing, the faces printed in the
+/// look's ink. 彩铅's screens have their rims printed — two lines, a little
+/// graphite between them — and no glass over them; 玻璃's and 白's keep
+/// the black glass, as their handhelds do.
+struct ConsoleDrawnInk {
+    let look: AppStyle
+    /// The plastic: the casing, L and R, the light parts (the small keys,
+    /// the cross, the knobs, the rings round the sticks), the sticks' caps
+    /// and what is on them; the cross's well.
+    let shell: ConsoleRGB, shoulder: ConsoleRGB, part: ConsoleRGB, cap: ConsoleRGB, capDetail: ConsoleRGB, well: ConsoleRGB
+    /// A B X Y's caps (by letter; else `part`) and their letters.
+    let keys: [String: ConsoleRGB]
+    let letter: Color
+    let letterWeight: Font.Weight
+    /// The line round the parts and along the casing's seams; the cross's arrows.
+    let line: ConsoleRGB, mark: ConsoleRGB
+    /// How the casing and the parts take the light.
+    let roughness: Float, clearcoat: Float, partRoughness: Float, partClearcoat: Float
+    /// The line round a part, in design units (760 across the console).
+    let outline: Float
+    /// The faces: lit as the casing is (玻璃), or printed as drawn (彩铅, 白:
+    /// their paper stays the look's white, as the card's face does).
+    let facesLit: Bool
+    let ground: ConsoleRGB
+    let legend: Color
+    /// How heavy their lines are (points of the 760 × 440 drawing).
+    let weight: Double
+    /// 彩铅: graphite laid on lightly, between a screen's two lines.
+    let wash: ConsoleRGB
+    /// 玻璃, 白: the black glass round a screen; nil: 彩铅's printed rims.
+    let rim: Color?
+    /// 彩铅: the holes, the lens and the bumpers in graphite.
+    let graphite: Bool
+
+    init(_ look: AppStyle) {
+        self.look = look
+        switch look {
+        case .pencil:
+            // StylePaint's paper, graphite and pencils (a coloured pencil's
+            // colour laid lightly on the paper for each key).
+            let paper = ConsoleRGB(hex: 0xFDFDFC), pale = ConsoleRGB(hex: 0xE2E6EB), graphiteLine = ConsoleRGB(hex: 0x33363D)
+            shell = ConsoleRGB(0.97, 0.97, 0.96); shoulder = ConsoleRGB(0.93, 0.93, 0.92); part = ConsoleRGB(0.975, 0.975, 0.968)
+            cap = ConsoleRGB(hex: 0xD5DBE3); capDetail = ConsoleRGB(0.76, 0.79, 0.83); well = pale
+            keys = ["X": ConsoleRGB(hex: 0x2F8FE6).over(paper, 0.45), "A": ConsoleRGB(hex: 0xF0684F).over(paper, 0.45),
+                    "B": ConsoleRGB(hex: 0xF4C430).over(paper, 0.45), "Y": ConsoleRGB(hex: 0x3FB36B).over(paper, 0.45)]
+            letter = StylePaint.graphite; letterWeight = .bold
+            line = graphiteLine; mark = graphiteLine
+            roughness = 0.9; clearcoat = 0; partRoughness = 0.85; partClearcoat = 0
+            outline = 2.4
+            facesLit = false; ground = paper; legend = StylePaint.graphite; weight = 1.5
+            wash = pale; rim = nil; graphite = true
+        case .glass:
+            let plastic = ConsoleRGB(0.925, 0.94, 0.96), frosted = ConsoleRGB(0.95, 0.96, 0.975), hairline = ConsoleRGB(0.62, 0.67, 0.74)
+            let deeper = ConsoleRGB(0.86, 0.88, 0.91)
+            shell = plastic; shoulder = ConsoleRGB(0.885, 0.905, 0.935); part = frosted
+            cap = frosted; capDetail = ConsoleRGB(0.90, 0.915, 0.94); well = deeper
+            keys = [:]
+            letter = Color(shellRGB: 0x515A66); letterWeight = .semibold
+            line = hairline; mark = hairline
+            roughness = 0.45; clearcoat = 0.3; partRoughness = 0.4; partClearcoat = 0.5
+            outline = 1.2
+            facesLit = true; ground = plastic; legend = Color(shellRGB: 0x515A66); weight = 0.9
+            wash = deeper; rim = StylePaint.glassRim; graphite = false
+        case .white, .retro:
+            let pale = ConsoleRGB(white: 0.90)
+            shell = ConsoleRGB(white: 0.97); shoulder = ConsoleRGB(white: 0.93); part = ConsoleRGB(white: 0.975)
+            cap = ConsoleRGB(white: 0.955); capDetail = ConsoleRGB(white: 0.91); well = pale
+            keys = [:]
+            letter = Color(white: 0.16); letterWeight = .medium
+            line = ConsoleRGB(white: 0.10); mark = ConsoleRGB(white: 0.72)
+            roughness = 0.62; clearcoat = 0; partRoughness = 0.6; partClearcoat = 0
+            outline = 1.2
+            facesLit = false; ground = ConsoleRGB(hex: 0xFAFAFA); legend = Color(shellRGB: 0x5C5C5C); weight = 0.9
+            wash = pale; rim = StylePaint.whiteRim; graphite = false
+        }
+    }
+    /// A B X Y's cap.
+    func key(_ letter: String) -> ConsoleRGB { keys[letter] ?? part }
+}
+
+/// A drawn face's ground: 彩铅's paper with its grain, the others' white.
+private struct DrawnFaceGround: View {
+    var ink: ConsoleDrawnInk
+    var body: some View {
+        if ink.look == .pencil { PaperSheet() } else { ink.ground.color }
+    }
+}
+
+/// Where a drawn face rounds over into the casing's side: a line round it
+/// (彩铅's by hand, the others' fine and pale).
+private struct DrawnFaceEdge: View {
+    var ink: ConsoleDrawnInk
+    var corner: Double
+    var body: some View {
+        if ink.look == .pencil {
+            SketchShape.rounded(corner).stroke(ink.line.color, lineWidth: ink.weight).padding(ink.weight)
+        } else {
+            RoundedRectangle(cornerRadius: corner).strokeBorder(ink.line.color.opacity(0.5), lineWidth: ink.weight).padding(1)
+        }
+    }
+}
+
+/// A screen's rim on a drawn face, under the screen's picture (a solid over
+/// it): 彩铅's two lines with a little graphite between them, the inner one
+/// at the picture's edge; 玻璃's and 白's black glass (its raised edge and
+/// the glass over the picture are solids).
+private struct DrawnScreenRim: View {
+    var ink: ConsoleDrawnInk
+    var screen: CGRect
+    var body: some View {
+        let rim = screen.insetBy(dx: -13, dy: -13)
+        ZStack {
+            if let dark = ink.rim {
+                RoundedRectangle(cornerRadius: 8).fill(dark)
+                    .frame(width: rim.width, height: rim.height).position(x: rim.midX, y: rim.midY)
+            } else {
+                SketchShape.rounded(11).fill(ink.wash.color)
+                    .frame(width: rim.width, height: rim.height).position(x: rim.midX, y: rim.midY)
+                SketchShape.rounded(11).stroke(ink.line.color, lineWidth: ink.weight)
+                    .frame(width: rim.width - ink.weight, height: rim.height - ink.weight).position(x: rim.midX, y: rim.midY)
+                RoundedRectangle(cornerRadius: 5).stroke(ink.line.color, lineWidth: ink.weight * 0.75)
+                    .frame(width: screen.width + 3, height: screen.height + 3).position(x: screen.midX, y: screen.midY)
+            }
+        }
+    }
+}
+
+/// The ring round a key on a drawn face (the first face's dark well).
+private struct DrawnWell: View {
+    var ink: ConsoleDrawnInk
+    var body: some View {
+        if ink.look == .pencil {
+            ZStack {
+                SketchShape.round.fill(ink.wash.color)
+                SketchShape.round.stroke(ink.line.color, lineWidth: ink.weight * 0.9).padding(ink.weight * 0.45)
+            }
+        } else {
+            Circle().fill(ink.line.color.opacity(0.08))
+                .overlay(Circle().strokeBorder(ink.line.color.opacity(0.45), lineWidth: ink.weight * 0.8))
+        }
+    }
+}
+
+/// A slider's track on the lid's face in a drawn look.
+private struct DrawnTrack: View {
+    var ink: ConsoleDrawnInk
+    var body: some View {
+        if ink.look == .pencil {
+            Capsule().stroke(ink.line.color, lineWidth: ink.weight * 0.8).frame(width: 5, height: 65)
+        } else {
+            Capsule().fill(ink.line.color.opacity(0.55)).frame(width: 5, height: 65)
+        }
+    }
+}
+
+/// A speaker's holes in a drawn look (each one covered by a matte bore).
+private struct DrawnSpeakerHoles: View {
+    var ink: ConsoleDrawnInk
+    var body: some View {
+        ZStack {
+            ForEach(Array(SpeakerHoles.holes.enumerated()), id: \.offset) { _, hole in
+                Circle().fill(ink.graphite ? ink.line.color : Color(white: 0.02)).frame(width: 7.5, height: 7.5).offset(x: hole.0, y: hole.1)
+            }
+        }
+        .frame(width: 40, height: 40)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The lower half's face in a drawn look (LowerFaceArt's places).
+private struct DrawnLowerFace: View {
+    var ink: ConsoleDrawnInk
+    var body: some View {
+        ZStack {
+            DrawnFaceGround(ink: ink)
+            DrawnFaceEdge(ink: ink, corner: 39)
+            DrawnScreenRim(ink: ink, screen: ConsoleMetrics.lowerLCD)
+            ForEach(Array([(670.0, 143.0), (714.0, 187.0), (670.0, 231.0), (626.0, 187.0)].enumerated()), id: \.offset) { _, key in
+                DrawnWell(ink: ink).frame(width: 46, height: 46).position(x: key.0, y: key.1)
+            }
+            Text("START").font(.system(size: 8, weight: .semibold)).tracking(1).foregroundStyle(ink.legend).position(x: 669, y: 324)
+            Text("SELECT").font(.system(size: 8, weight: .semibold)).tracking(1).foregroundStyle(ink.legend).position(x: 669, y: 365)
+            Text("HOME").font(.system(size: 8, weight: .medium)).tracking(1).foregroundStyle(ink.legend).position(x: 380, y: 413)
+            Circle().fill(ink.line.color).frame(width: 5, height: 5).position(x: 480, y: 391)
+            Text("MIC").font(.system(size: 6, weight: .semibold)).foregroundStyle(ink.legend.opacity(0.75)).position(x: 480, y: 402)
+            HStack(spacing: 9) {
+                ForEach(0..<2, id: \.self) { _ in Capsule().fill(ink.line.color.opacity(0.85)).frame(width: 5, height: 8) }
+            }.position(x: 703, y: 435)
+            Text("Z E R O").font(.system(size: 8, weight: .semibold)).foregroundStyle(ink.legend).position(x: 83, y: 406)
+        }
+        .frame(width: 760, height: 440)
+    }
+}
+
+/// The inside of the lid in a drawn look (LidInnerArt's places): the panel
+/// round the screen (the first one's sheet of glass) a line.
+private struct DrawnLidInner: View {
+    var ink: ConsoleDrawnInk
+    var body: some View {
+        ZStack {
+            DrawnFaceGround(ink: ink)
+            DrawnFaceEdge(ink: ink, corner: 39)
+            Group {
+                if ink.look == .pencil {
+                    SketchShape.rounded(34).stroke(ink.line.color, lineWidth: ink.weight * 0.8)
+                } else {
+                    RoundedRectangle(cornerRadius: 34).stroke(ink.line.color.opacity(0.4), lineWidth: ink.weight * 0.8)
+                }
+            }
+            .padding(11)
+            DrawnScreenRim(ink: ink, screen: ConsoleMetrics.upperLCD)
+            Circle().stroke(ink.line.color, lineWidth: ink.weight * 0.8).frame(width: 20, height: 20).position(x: 380, y: 27)
+            Circle().fill(ink.line.color).frame(width: 6, height: 6).position(x: 406, y: 27)
+            DrawnSpeakerHoles(ink: ink).position(x: 74, y: 211)
+            DrawnSpeakerHoles(ink: ink).position(x: 686, y: 211)
+            VStack(spacing: 10) {
+                HStack(spacing: 4) {
+                    Text("3D").font(.system(size: 11, weight: .semibold))
+                    Capsule().fill(ink.line.color).frame(width: 4, height: 6.5)
+                }
+                DrawnTrack(ink: ink)
+            }
+            .foregroundStyle(ink.legend).position(x: 706, y: 313)
+            VStack(spacing: 10) {
+                Image(systemName: "speaker.wave.2.fill").font(.system(size: 10, weight: .semibold)).frame(height: 13)
+                DrawnTrack(ink: ink)
+                Text("VOL").font(.system(size: 8, weight: .semibold))
+            }
+            .foregroundStyle(ink.legend).position(x: 54, y: 313)
+        }
+        .frame(width: 760, height: 440)
+    }
+}
+
+/// The underside in a drawn look (BottomArt's places).
+private struct DrawnBottom: View {
+    var ink: ConsoleDrawnInk
+    var body: some View {
+        ZStack {
+            DrawnFaceGround(ink: ink)
+            RoundedRectangle(cornerRadius: 16).strokeBorder(ink.line.color.opacity(ink.graphite ? 1 : 0.5), lineWidth: ink.weight)
+                .frame(width: 420, height: 300).position(x: 380, y: 230)
+            ForEach(Array([(190.0, 100.0), (570.0, 100.0), (190.0, 360.0), (570.0, 360.0)].enumerated()), id: \.offset) { _, screw in
+                Circle().stroke(ink.line.color, lineWidth: ink.weight * 0.7).frame(width: 9, height: 9)
+                    .overlay(Rectangle().fill(ink.line.color).frame(width: 6, height: 1))
+                    .position(x: screw.0, y: screw.1)
+            }
+            VStack(spacing: 3) {
+                Text("ZERO").font(.system(size: 11, weight: .bold, design: .rounded)).tracking(3)
+                Text("FOLDING HANDHELD · MODEL FA-01").font(.system(size: 6, weight: .semibold, design: .monospaced))
+                Text(verbatim: "ORIGINAL DESIGN").font(.system(size: 5, weight: .semibold, design: .monospaced))
+            }
+            .foregroundStyle(ink.legend).position(x: 380, y: 230)
+            HStack(spacing: 5) {
+                ForEach(0..<9) { _ in Capsule().fill(ink.line.color.opacity(0.6)).frame(width: 2, height: 26) }
+            }.position(x: 90, y: 230)
+        }
+        .frame(width: 760, height: 440)
+    }
+}
+
+/// The outside of the lid in a drawn look (LidCoverArt's places): the
+/// wordmark printed in the look's ink (白's in a serif, as its handheld's).
+private struct DrawnCover: View {
+    var ink: ConsoleDrawnInk
+    var body: some View {
+        ZStack {
+            DrawnFaceGround(ink: ink)
+            Group {
+                if ink.look == .white {
+                    Text("ZERO").font(.system(size: 20, design: .serif)).tracking(6)
+                } else {
+                    Text("ZERO").font(.system(size: 18, weight: .semibold)).tracking(5)
+                }
+            }
+            .foregroundStyle(ink.legend).position(x: 380, y: 220)
+            ForEach([0.39, 0.61], id: \.self) { fraction in
+                ZStack {
+                    Circle().stroke(ink.line.color, lineWidth: ink.weight * 0.8)
+                    Circle().fill(ink.rim ?? ink.line.color).padding(3)
+                }
+                .frame(width: 12, height: 12).position(x: 760 * fraction, y: 421)
+            }
+            Circle().fill(ink.line.color).frame(width: 4, height: 4).position(x: 380, y: 421)
+            Capsule().fill(ink.line.color).frame(width: 72, height: 2.5).position(x: 380, y: 436)
+        }
+        .frame(width: 760, height: 440)
+    }
+}
+
+/// The strip along the top of the menu's upper screen (500 points wide,
+/// 30 high): its mark and name, the date, the time, the battery. DC-07:
+/// one strip for the menu whatever the cursor is on — with the software
+/// suspended under it too (HomeMenuTopScreen), where it said HOME and the
+/// play mode, smaller, and changed as the cursor moved.
+struct ConsoleHomeStatusBar: View {
+    var title: String
+    var minute: Int
+    var battery: Double?
+    var charging: Bool
+    private static let chinese = UILanguage.locale
+    @ScreenStyle private var style
+    private var date: Date { Date(timeIntervalSince1970: Double(minute) * 60) }
+    var body: some View {
+        let drawn = style.isDrawn
+        let palette = SystemMenuStyle.palette
+        HStack(spacing: 8) {
+            MenuArcMark(size: 16, color: drawn ? palette.ink : .white)
+            Text(verbatim: title).font(.system(size: 12, weight: .bold, design: .rounded))
+            Spacer(minLength: 0)
+            // Formatted to strings: Text(_:format:) would take the locale of
+            // the environment (English in the Simulator), not the format's.
+            Text(date.formatted(.dateTime.locale(Self.chinese).month(.abbreviated).day().weekday(.abbreviated)))
+                .font(.system(size: 12, weight: .semibold))
+            Text(date.formatted(.dateTime.locale(Self.chinese).hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)))
+                .font(.system(size: 14, weight: .bold, design: .monospaced))
+            if let level = battery {
+                Text("\(Int((level * 100).rounded()))%").font(.system(size: 11, weight: .semibold, design: .monospaced))
+                MenuBatteryGlyph(level: level, charging: charging, s: 1.3,
+                                 tint: drawn ? palette.ink : .white, bolt: drawn ? palette.paper : SystemMenuStyle.status)
+            }
+        }
+        .foregroundStyle(drawn ? palette.inkSoft : .white.opacity(0.92))
+        .padding(.horizontal, 14)
+        .frame(height: 30)
+        .background { if drawn { Color.clear } else { SystemMenuStyle.status } }
+        .overlay(alignment: .bottom) { if drawn { MenuHairline(style: style) } }
     }
 }
 
@@ -3928,6 +4673,8 @@ struct KeyLetterArt: View {
 struct ConsoleHomeTopArt: View {
     var state: ConsoleHomeState
     private static let chinese = UILanguage.locale
+    /// Round 33: the look the menu is drawn in.
+    @ScreenStyle private var style
     private var date: Date { Date(timeIntervalSince1970: Double(state.minute) * 60) }
     var body: some View {
         ZStack {
@@ -3944,25 +4691,25 @@ struct ConsoleHomeTopArt: View {
         .environment(\.colorScheme, .light)
     }
     private var status: some View {
-        HStack(spacing: 8) {
-            MenuArcMark(size: 16, color: .white)
-            Text(state.setupPending ? "初始设置" : "主菜单").font(.system(size: 12, weight: .bold, design: .rounded))
-            Spacer(minLength: 0)
-            // Formatted to strings: Text(_:format:) would take the locale of
-            // the environment (English in the Simulator), not the format's.
-            Text(date.formatted(.dateTime.locale(Self.chinese).month(.abbreviated).day().weekday(.abbreviated)))
-                .font(.system(size: 12, weight: .semibold))
-            Text(date.formatted(.dateTime.locale(Self.chinese).hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)))
-                .font(.system(size: 14, weight: .bold, design: .monospaced))
-            if let level = state.battery {
-                Text("\(Int((level * 100).rounded()))%").font(.system(size: 11, weight: .semibold, design: .monospaced))
-                MenuBatteryGlyph(level: level, charging: state.charging, s: 1.3)
+        ConsoleHomeStatusBar(title: state.setupPending ? String(localized: "初始设置") : String(localized: "主菜单"),
+                             minute: state.minute, battery: state.battery, charging: state.charging)
+    }
+    /// The plate under a banner's big icon: a tile (the first look), or the
+    /// look's own (彩铅: an outline with a patch of colour in it).
+    @ViewBuilder private func plate(patch: (Color, Double)?) -> some View {
+        switch style {
+        case .retro:
+            RoundedRectangle(cornerRadius: 22, style: .continuous).fill(SystemMenuStyle.tile)
+                .shadow(color: SystemMenuStyle.ink.opacity(0.22), radius: 0, y: 2.5)
+        case .pencil:
+            ZStack {
+                SketchShape.rounded(22).fill(StylePaint.paper)
+                if let patch { PencilPatch(color: patch.0, turn: patch.1).frame(width: 74, height: 74) }
+                SketchShape.rounded(22).stroke(StylePaint.graphite, lineWidth: 1.5).padding(0.75)
             }
+        case .glass, .white:
+            MenuChoicePlate(style: style, corner: 24)
         }
-        .foregroundStyle(.white.opacity(0.92))
-        .padding(.horizontal, 14)
-        .frame(height: 30)
-        .background(SystemMenuStyle.status)
     }
     @ViewBuilder private var banner: some View {
         if state.setupPending {
@@ -3994,7 +4741,8 @@ struct ConsoleHomeTopArt: View {
                     Text(card.title).font(.system(size: 30, weight: .bold, design: .rounded)).lineLimit(2).minimumScaleFactor(0.6)
                     Text(card.subtitle).font(.system(size: 15, weight: .semibold, design: .monospaced)).foregroundStyle(SystemMenuStyle.inkSoft).lineLimit(1)
                     if state.suspended {
-                        Text("暂停中 · 按 HOME 或「继续」回到软件").font(.system(size: 13, weight: .semibold)).foregroundStyle(SystemMenuStyle.accent)
+                        // (DC-07: the button's own name.)
+                        Text(card.isDemo ? "暂停中 · 按 HOME 或「继续演示」回到演示" : "暂停中 · 按 HOME 或「继续游戏」回到软件").font(.system(size: 13, weight: .semibold)).foregroundStyle(SystemMenuStyle.accent)
                     } else if state.coreMissing, !card.isDemo {
                         Text("这个构建没有附带 3DS 模拟核心，不能开启").font(.system(size: 13, weight: .semibold)).foregroundStyle(SystemMenuStyle.stop)
                     } else if let left = state.resumeDate, !card.isDemo {
@@ -4022,9 +4770,9 @@ struct ConsoleHomeTopArt: View {
     private func itemBanner(_ item: ConsoleHomeItem) -> some View {
         HStack(alignment: .center, spacing: 24) {
             ZStack {
-                RoundedRectangle(cornerRadius: 22, style: .continuous).fill(SystemMenuStyle.tile)
-                    .shadow(color: SystemMenuStyle.ink.opacity(0.22), radius: 0, y: 2.5)
-                Image(systemName: item.symbol).font(.system(size: 46, weight: .medium)).foregroundStyle(ConsoleHomeTileArt.tint(item))
+                plate(patch: ConsoleHomeTileArt.pencil(item))
+                Image(systemName: item.symbol).font(.system(size: 46, weight: style.isDrawn ? (style == .white ? .light : .regular) : .medium))
+                    .foregroundStyle(style.isDrawn ? SystemMenuStyle.ink : ConsoleHomeTileArt.tint(item))
             }
             .frame(width: 108, height: 108)
             VStack(alignment: .leading, spacing: 8) {
@@ -4042,9 +4790,9 @@ struct ConsoleHomeTopArt: View {
     private func shortcutBanner(_ shortcut: ConsoleHomeShortcut) -> some View {
         HStack(alignment: .center, spacing: 24) {
             ZStack {
-                RoundedRectangle(cornerRadius: 22, style: .continuous).fill(SystemMenuStyle.tile)
-                    .shadow(color: SystemMenuStyle.ink.opacity(0.22), radius: 0, y: 2.5)
-                Image(systemName: shortcut.symbol(in: state)).font(.system(size: 44, weight: .medium)).foregroundStyle(SystemMenuStyle.ink)
+                plate(patch: nil)
+                Image(systemName: shortcut.symbol(in: state)).font(.system(size: 44, weight: style.isDrawn ? (style == .white ? .light : .regular) : .medium))
+                    .foregroundStyle(SystemMenuStyle.ink)
             }
             .frame(width: 108, height: 108)
             VStack(alignment: .leading, spacing: 8) {
@@ -4098,6 +4846,8 @@ struct ConsoleHomeIcon: View {
 /// functions — and the bar with the buttons for what is chosen.
 struct ConsoleHomeBottomArt: View {
     var state: ConsoleHomeState
+    /// Round 33: the look the menu is drawn in.
+    @ScreenStyle private var style
     var body: some View {
         if state.setupPending { setup } else { menu }
     }
@@ -4106,7 +4856,7 @@ struct ConsoleHomeBottomArt: View {
         ZStack(alignment: .topLeading) {
             SystemMenuBackdrop()
             VStack(spacing: 10) {
-                Image(systemName: "sparkles").font(.system(size: 34, weight: .semibold)).foregroundStyle(SystemMenuStyle.accent)
+                Image(systemName: "sparkles").font(.system(size: 34, weight: .semibold)).foregroundStyle(style.isDrawn ? SystemMenuStyle.ink : SystemMenuStyle.accent)
                 Text("主机初始设置").font(.system(size: 22, weight: .bold, design: .rounded)).foregroundStyle(SystemMenuStyle.ink)
                 Text("语言、日期和时间、用户名、生日、国家/地区\n设好以后，主菜单就能用了")
                     .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(SystemMenuStyle.inkSoft)
@@ -4114,21 +4864,39 @@ struct ConsoleHomeBottomArt: View {
             }
             .frame(width: 400)
             .position(x: 200, y: 98)
-            HStack(spacing: 8) {
-                Image(systemName: "chevron.right.circle.fill").font(.system(size: 16, weight: .bold))
-                Text("开始设置").font(.system(size: 18, weight: .bold, design: .rounded))
-            }
-            .foregroundStyle(.white)
-            .frame(width: ConsoleHomeLayout.setupButton.width, height: ConsoleHomeLayout.setupButton.height)
-            .background(Capsule().fill(LinearGradient(colors: [SystemMenuStyle.go, SystemMenuStyle.go.opacity(0.78)], startPoint: .top, endPoint: .bottom))
-                .overlay(Capsule().strokeBorder(.white.opacity(0.28), lineWidth: 1)))
-            .overlay(Capsule().strokeBorder(SystemMenuStyle.accent, lineWidth: 3.5).padding(-5).shadow(color: SystemMenuStyle.accent.opacity(0.5), radius: 4))
-            .position(x: ConsoleHomeLayout.setupButton.midX, y: ConsoleHomeLayout.setupButton.midY)
+            setupButton
+                .position(x: ConsoleHomeLayout.setupButton.midX, y: ConsoleHomeLayout.setupButton.midY)
             Text("点屏幕或按 A").font(.system(size: 11.5, weight: .semibold, design: .rounded)).foregroundStyle(SystemMenuStyle.inkSoft)
                 .position(x: 200, y: 268)
         }
         .frame(width: 400, height: 300)
         .environment(\.colorScheme, .light)
+    }
+    /// 开始设置: in one of the looks the look's main button with its cursor
+    /// round it, as the menu's buttons are once the console is set up (it
+    /// was 复古's green capsule in a ring of the accent); 复古 as it was.
+    @ViewBuilder private var setupButton: some View {
+        let width = ConsoleHomeLayout.setupButton.width, height = ConsoleHomeLayout.setupButton.height
+        if style.isDrawn {
+            HStack(spacing: 8) {
+                Image(systemName: "chevron.right").font(.system(size: 16, weight: .bold))
+                Text("开始设置").font(.system(size: 18, weight: .bold))
+            }
+            .foregroundStyle(StyleMenuButtonFace.ink(style, primary: true))
+            .frame(width: width, height: height)
+            .background { StyleMenuButtonFace(style: style, primary: true) }
+            .overlay { MenuCursorRing(shape: Capsule(), s: 1) }
+        } else {
+            HStack(spacing: 8) {
+                Image(systemName: "chevron.right.circle.fill").font(.system(size: 16, weight: .bold))
+                Text("开始设置").font(.system(size: 18, weight: .bold, design: .rounded))
+            }
+            .foregroundStyle(.white)
+            .frame(width: width, height: height)
+            .background(Capsule().fill(LinearGradient(colors: [SystemMenuStyle.go, SystemMenuStyle.go.opacity(0.78)], startPoint: .top, endPoint: .bottom))
+                .overlay(Capsule().strokeBorder(.white.opacity(0.28), lineWidth: 1)))
+            .overlay(Capsule().strokeBorder(SystemMenuStyle.accent, lineWidth: 3.5).padding(-5).shadow(color: SystemMenuStyle.accent.opacity(0.5), radius: 4))
+        }
     }
     private var menu: some View {
         let row = state.shortcuts
@@ -4141,6 +4909,13 @@ struct ConsoleHomeBottomArt: View {
                 ConsoleHomeShortcutArt(shortcut: shortcut, selected: state.shortcut == shortcut, state: state)
                     .frame(width: rect.width, height: rect.height)
                     .position(x: rect.midX, y: rect.midY)
+            }
+            // Round 33: in one of the looks a line under them.
+            if style.isDrawn, let last = row.indices.last {
+                let first = ConsoleHomeLayout.shortcut(0, of: row.count), end = ConsoleHomeLayout.shortcut(last, of: row.count)
+                MenuHairline(style: style)
+                    .frame(width: end.maxX - first.minX)
+                    .position(x: (first.minX + end.maxX) / 2, y: first.maxY + 5)
             }
             ForEach(ConsoleHomeLayout.items(onHandheld: state.onHandheld, page: state.page)) { item in
                 let rect = ConsoleHomeLayout.tile(item, onHandheld: state.onHandheld, shortcuts: !row.isEmpty)
@@ -4167,12 +4942,15 @@ struct ConsoleHomeBottomArt: View {
             // The bar is drawn past the picture's sides and its foot: on a
             // screen wider or taller than the picture (the picture is fitted
             // into it whole) the bar still reaches the screen's edges.
-            ZStack(alignment: .top) {
-                Rectangle().fill(SystemMenuStyle.bar)
-                Rectangle().fill(.white.opacity(0.12)).frame(height: 1)
+            // (Round 33: in one of the looks no bar, its buttons on the paper.)
+            if !style.isDrawn {
+                ZStack(alignment: .top) {
+                    Rectangle().fill(SystemMenuStyle.bar)
+                    Rectangle().fill(.white.opacity(0.12)).frame(height: 1)
+                }
+                .frame(width: ConsoleHomeLayout.bar.width + 240, height: ConsoleHomeLayout.bar.height + 120)
+                .position(x: ConsoleHomeLayout.bar.midX, y: ConsoleHomeLayout.bar.midY + 60)
             }
-            .frame(width: ConsoleHomeLayout.bar.width + 240, height: ConsoleHomeLayout.bar.height + 120)
-            .position(x: ConsoleHomeLayout.bar.midX, y: ConsoleHomeLayout.bar.midY + 60)
             let bar = state.bar
             if let left = bar.left {
                 button(left).position(x: ConsoleHomeLayout.leftButton.midX, y: ConsoleHomeLayout.leftButton.midY)
@@ -4182,19 +4960,33 @@ struct ConsoleHomeBottomArt: View {
             }
             if bar.left == nil, bar.right == nil, state.selection == .card {
                 Text(state.card == nil ? "没有卡带" : "不能开启")
-                    .font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(.white.opacity(0.55))
+                    .font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(style.isDrawn ? SystemMenuStyle.inkSoft : Color.white.opacity(0.55))
                     .position(x: ConsoleHomeLayout.bar.midX, y: ConsoleHomeLayout.bar.midY)
             }
             if let shortcut = state.shortcut {
                 Text("\(shortcut.title(in: state)) · 点一下或按 A")
-                    .font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(.white.opacity(0.75))
+                    .font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(style.isDrawn ? SystemMenuStyle.inkSoft : Color.white.opacity(0.75))
                     .position(x: ConsoleHomeLayout.bar.midX, y: ConsoleHomeLayout.bar.midY)
             }
         }
         .frame(width: 400, height: 300)
         .environment(\.colorScheme, .light)
     }
-    private func button(_ action: ConsoleHomeAction) -> some View {
+    @ViewBuilder private func button(_ action: ConsoleHomeAction) -> some View {
+        if style.isDrawn { styledButton(action) } else { firstButton(action) }
+    }
+    /// Round 33: the look's buttons, the main one (not a quiet one) marked.
+    private func styledButton(_ action: ConsoleHomeAction) -> some View {
+        let primary = !action.isQuiet
+        return HStack(spacing: 7) {
+            Image(systemName: action.symbol).font(.system(size: 13, weight: .bold))
+            Text(action.title).font(.system(size: 15, weight: primary ? .bold : .semibold))
+        }
+        .foregroundStyle(StyleMenuButtonFace.ink(style, primary: primary, stop: action == .closeGame))
+        .frame(width: ConsoleHomeLayout.rightButton.width, height: ConsoleHomeLayout.rightButton.height)
+        .background { StyleMenuButtonFace(style: style, primary: primary) }
+    }
+    private func firstButton(_ action: ConsoleHomeAction) -> some View {
         let color = action == .closeGame ? SystemMenuStyle.stop : action.isQuiet ? SystemMenuStyle.inkSoft : SystemMenuStyle.go
         return HStack(spacing: 7) {
             Image(systemName: action.symbol).font(.system(size: 13, weight: .bold))
@@ -4213,6 +5005,21 @@ struct ConsoleHomeBottomArt: View {
 struct ConsoleHomeTileArt: View {
     var item: ConsoleHomeItem
     var state: ConsoleHomeState
+    /// Round 33: the look the menu is drawn in.
+    @ScreenStyle private var style
+    /// 彩铅: the pencil under each tile's icon, and how its patch is turned.
+    static func pencil(_ item: ConsoleHomeItem) -> (Color, Double)? {
+        switch item {
+        case .card: return nil
+        case .camera, .pictureFrame: return (Color(shellRGB: 0x8B6FE0), 8)
+        case .album, .tinBox: return (StylePaint.red, -14)
+        case .settings: return (Color(shellRGB: 0x8FA3B8), 30)
+        case .activity: return (StylePaint.green, -6)
+        case .theme: return (StylePaint.yellow, 18)
+        case .manual, .importFiles: return (StylePaint.blue, -24)
+        case .modes: return (Color(shellRGB: 0x2BB5A8), 12)
+        }
+    }
     static func tint(_ item: ConsoleHomeItem) -> Color {
         switch item {
         case .card, .settings: return SystemMenuStyle.ink
@@ -4228,14 +5035,42 @@ struct ConsoleHomeTileArt: View {
         }
     }
     var body: some View {
+        if style.isDrawn { drawn } else { first }
+    }
+    /// Round 33: no tile under the icon (彩铅: a patch of coloured pencil),
+    /// the icon in the look's ink; the chosen one a little larger, on the
+    /// look's plate (彩铅: a box drawn round it, a stroke of yellow under its
+    /// name).
+    private var drawn: some View {
+        let selected = state.selection == item
+        return VStack(spacing: 6) {
+            ZStack {
+                if selected, style != .pencil { MenuChoicePlate(style: style, corner: 16) }
+                if style == .pencil, let patch = Self.pencil(item) {
+                    PencilPatch(color: patch.0, turn: patch.1).frame(width: 46, height: 46)
+                }
+                icon(tint: SystemMenuStyle.ink)
+                if selected, style == .pencil { MenuChoicePlate(style: style, corner: 14).padding(-1) }
+            }
+            .frame(width: 72, height: 64)
+            Text(title).font(.system(size: 12.5, weight: selected ? .bold : .semibold))
+                .foregroundStyle(SystemMenuStyle.ink).lineLimit(1).minimumScaleFactor(0.55)
+                .padding(.horizontal, 3)
+                .background { if selected, style == .pencil { PencilMarker().padding(.vertical, -1) } }
+                .frame(width: ConsoleHomeLayout.tileSize.width - 4)
+        }
+        .scaleEffect(selected ? 1.07 : 1)
+        .frame(width: ConsoleHomeLayout.tileSize.width, height: ConsoleHomeLayout.tileSize.height)
+    }
+    private var first: some View {
         let selected = state.selection == item
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        VStack(spacing: 6) {
+        return VStack(spacing: 6) {
             ZStack {
                 shape.fill(SystemMenuStyle.tile)
                     .shadow(color: SystemMenuStyle.ink.opacity(0.22), radius: 0, y: 2)
                 shape.strokeBorder(SystemMenuStyle.tileEdge.opacity(0.55), lineWidth: 1)
-                icon
+                icon(tint: Self.tint(item))
             }
             .frame(width: 72, height: 64)
             .overlay {
@@ -4255,16 +5090,16 @@ struct ConsoleHomeTileArt: View {
         if let card = state.card { return card.title }
         return state.looseTitle == nil ? String(localized: "没有卡带") : String(localized: "没插到底")
     }
-    @ViewBuilder private var icon: some View {
+    @ViewBuilder private func icon(tint: Color) -> some View {
         if item == .card {
             if let card = state.card {
-                GameCardFace(card: card, s: 1).frame(width: 49, height: 49 * CardDimensions.aspect)
+                GameCardFace(card: card, s: 1, style: style).frame(width: 49, height: 49 * CardDimensions.aspect)
             } else {
                 CardShellShape(cut: 6).stroke(SystemMenuStyle.inkSoft.opacity(0.7), style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
                     .frame(width: 38, height: 40)
             }
         } else {
-            Image(systemName: item.symbol).font(.system(size: 27, weight: .medium)).foregroundStyle(Self.tint(item))
+            Image(systemName: item.symbol).font(.system(size: 27, weight: style.isDrawn ? (style == .white ? .light : .regular) : .medium)).foregroundStyle(tint)
         }
     }
 }
@@ -4277,25 +5112,38 @@ struct ConsoleHomeShortcutArt: View {
     /// The menu's state (按键点屏 on, 倍速: their icons show it).
     var state = ConsoleHomeState()
     private var on: Bool { shortcut == .keyTaps ? state.keyTaps : shortcut == .speed ? state.speed > 1 : false }
+    /// Round 33: in one of the looks no tile under it; chosen, it stands a
+    /// little larger on the look's plate.
+    @ScreenStyle private var style
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         ZStack {
-            shape.fill(SystemMenuStyle.tile).shadow(color: SystemMenuStyle.ink.opacity(0.22), radius: 0, y: 1.5)
-            shape.strokeBorder(SystemMenuStyle.tileEdge.opacity(0.55), lineWidth: 1)
+            if style.isDrawn {
+                if selected { MenuChoicePlate(style: style, corner: 9) }
+            } else {
+                shape.fill(SystemMenuStyle.tile).shadow(color: SystemMenuStyle.ink.opacity(0.22), radius: 0, y: 1.5)
+                shape.strokeBorder(SystemMenuStyle.tileEdge.opacity(0.55), lineWidth: 1)
+            }
             VStack(spacing: 2) {
                 Image(systemName: shortcut.symbol(in: state)).font(.system(size: 13, weight: .semibold)).frame(height: 15)
                 Text(shortcut == .speed && state.speed > 1 ? String(localized: "倍速 \(Int(state.speed))×") : shortcut == .slots ? shortcut.title(in: state) : shortcut.title)
                     .font(.system(size: 9, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.7)
+                    // DC-17: chosen in 彩铅, the stroke of yellow under its
+                    // name, as under a tile's. (The room for it only there:
+                    // the other looks keep the name's whole width, as before.)
+                    .padding(.horizontal, style == .pencil ? 2 : 0)
+                    .background { if selected, style == .pencil { PencilMarker().padding(.vertical, -1) } }
             }
             .foregroundStyle(SystemMenuStyle.ink)
             .padding(.horizontal, 3)
         }
         .overlay {
-            if selected {
+            if selected, !style.isDrawn {
                 shape.strokeBorder(SystemMenuStyle.accent, lineWidth: 3).padding(-3.5)
                     .shadow(color: SystemMenuStyle.accent.opacity(0.5), radius: 3)
             }
         }
+        .scaleEffect(selected && style.isDrawn ? 1.08 : 1)
         // 按键点屏 on, 倍速 above 1×: a small green light in the corner;
         // 倍速 without Pro: a small lock there.
         .overlay(alignment: .topTrailing) {
@@ -4320,12 +5168,24 @@ struct ConsoleHomeShortcutArt: View {
 struct GameCardFace: View {
     var card: GameCardInfo
     var s: Double
+    /// Round 33: the look it is drawn in (nil: the look where it is); in
+    /// one of the looks it is GameCardDrawnFace.
+    var style: AppStyle? = nil
+    @CurrentStyle private var current
+    var body: some View {
+        let look = style ?? current
+        if look.isDrawn {
+            GameCardDrawnFace(card: card, style: look)
+        } else {
+            firstDrawing
+        }
+    }
     /// The card seen flat from the front, drawn after the solid (round 28,
     /// CardModel3D after CardLayout: 187 × 176, the paper label in its
     /// recess, the fine grip along the top, the arrow). Used small on the
     /// console's menu, for the solid's reflection and on the Mac preview's
     /// shelf.
-    var body: some View {
+    private var firstDrawing: some View {
         GeometryReader { proxy in
             let w = proxy.size.width, h = proxy.size.height
             let W = CardLayout.width, H = CardLayout.length

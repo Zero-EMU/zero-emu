@@ -34,6 +34,12 @@ struct ControllerModeView: View {
     /// screens alone on black (immersiveLayout); PlayView keeps 手柄模式 up
     /// while there is none.
     var immersive = false
+    /// 掌机模式 on an iPhone with no hinge, held upright: the console drawn
+    /// for a phone (PhoneConsoleLayout) — its lid's glass, the hinge, both
+    /// screens across the display and the keys under them — instead of the
+    /// folding console's two halves pressed onto one tall display. Its own
+    /// keys stay with a controller connected too (the mode is the user's).
+    var console = false
     /// The render tool's crease (a Mac reports no fold), and its controller
     /// (none is connected there).
     var previewFold: CGRect? = nil
@@ -54,6 +60,19 @@ struct ControllerModeView: View {
     /// drawn with (it has none).
     var previewBook = false
     var previewInsets: EdgeInsets? = nil
+    /// 12-02 放大: the way of holding this is drawn 放大 for — the screens
+    /// as large as they go, the keys round them (DuoBigLayout,
+    /// CoverPlayLayout.big, PhoneBigLayout); nil: the console as it is drawn.
+    var big: BigScreens? = nil
+    /// (For the whole numbers of pixels 放大 draws the screens at.)
+    @Environment(\.displayScale) private var displayScale
+    /// The 放大 host's (ScreenZoomHost): handed on only to the layouts that
+    /// have a 放大 (coverPlay, phonePlay, duoBig), so a touch on the upper
+    /// screen of any other brings up no key.
+    @Environment(\.screenZoomReveal) private var zoomReveal
+    /// And the key's own state and press, for the layouts that draw it
+    /// (coverPlay, phonePlay: ScreenZoomKeySlot).
+    @Environment(\.screenZoomControl) private var zoomControl
     /// 11-07: held
     /// across on the iPhone Duo and half folded like a book, BookPlayLayout;
     /// flat, the layout before (level now: AcrossPlayLayout, GamepadRows).
@@ -62,6 +81,11 @@ struct ControllerModeView: View {
     @ObservedObject private var hingePosture = HingePosture.shared
     @State private var halfFolded = false
     @State private var halfFoldSet = false
+    /// Round 33: the look in use. Its ink and print are the casing's; the
+    /// first drawing keeps the shell's own.
+    @CurrentStyle private var style
+    private var ink: Color { style.ink ?? finish.ink }
+    private var legend: Color { style.legend ?? finish.ink }
 
     var body: some View {
         // The casing runs edge to edge; the controls keep out of the system's
@@ -79,14 +103,15 @@ struct ControllerModeView: View {
                     }
                     if showsImmersive {
                         EmptyView()
+                    } else if big == .duoHand, let fold = previewFold ?? DeviceFoldRegions.read(proxy)?.division, fold.width > fold.height {
+                        duoBig(DuoBigLayout.calculate(size: size, fold: fold, top: insets.top, bottom: insets.bottom,
+                                                      leading: insets.leading, trailing: insets.trailing, displayScale: displayScale))
+                    } else if console, size.height > size.width * 1.1 {
+                        phonePlay(size: size, insets: insets)
                     } else if let name = pads.padName, previewSkin == nil {
                         padLayout(size: size, insets: insets, name: name, fold: previewFold ?? DeviceFoldRegions.read(proxy)?.division)
                     } else if cover {
-                        switch skin(.cover) {
-                        case .classic: coverLayout(size: size, insets: insets, cameras: DeviceFoldRegions.occlusions(proxy))
-                        case .handheld: coverLayout(size: size, insets: insets, cameras: DeviceFoldRegions.occlusions(proxy), keys: CoverPlayLayout.largerKeys)
-                        case .soft: coverLayout(size: size, insets: insets, cameras: DeviceFoldRegions.occlusions(proxy)).environment(\.controlLook, .soft(finish))
-                        }
+                        coverPlay(size: size, insets: insets, cameras: DeviceFoldRegions.occlusions(proxy))
                     } else if size.width > size.height * 1.1 {
                         across(size: size, insets: insets, fold: previewFold ?? DeviceFoldRegions.read(proxy)?.division)
                     } else {
@@ -97,11 +122,19 @@ struct ControllerModeView: View {
                         }
                     }
                 }
+                .environment(\.screenZoomReveal, nil)
+                .environment(\.screenZoomControl, nil)
                 .frame(width: size.width, height: size.height)
                 // Which way the controller is laid, for VoiceOver and the UI
                 // tests (11-07: the style button that said it is gone).
                 .overlay(alignment: .topLeading) {
-                    if !showsImmersive && previewSkin == nil {
+                    if console, !showsImmersive, size.height > size.width * 1.1 {
+                        // (掌机模式's own mark: not 手柄模式's, which says how the controller is laid.)
+                        Color.clear.frame(width: 2, height: 2)
+                            .accessibilityElement()
+                            .accessibilityLabel("掌机模式")
+                            .accessibilityIdentifier("phone-console")
+                    } else if !showsImmersive && previewSkin == nil && big != .duoHand {
                         Color.clear.frame(width: 2, height: 2)
                             .accessibilityElement()
                             .accessibilityLabel("手柄模式")
@@ -112,7 +145,7 @@ struct ControllerModeView: View {
             }
             .ignoresSafeArea()
         }
-        .foregroundStyle(finish.ink)
+        .foregroundStyle(ink)
         .environment(\.layoutDirection, .leftToRight)
         .task(id: hingePosture.status == .partiallyOpen) {
             // At once when the view appears; after that once the hinge has
@@ -157,9 +190,11 @@ struct ControllerModeView: View {
                     startKey(width: middle)
                     selectKey(width: middle)
                     homeButton.padding(.top, 6)
+                    // (HOME just over them: touched downward, where the
+                    // column ends above the taller one beside it.)
                     HStack(spacing: 6) {
-                        MicHole(ink: finish.ink, haptics: haptics, blowing: session.micBlowing) { session.setMicBlowing($0) }
-                        powerButton
+                        MicHole(ink: finish.ink, haptics: haptics, blowing: session.micBlowing, touchAbove: 0, touchBelow: 14) { session.setMicBlowing($0) }
+                        powerKey(above: 0, below: 10)
                     }
                 }.frame(width: middle)
                 VStack(spacing: 8) {
@@ -171,6 +206,79 @@ struct ControllerModeView: View {
         }
         .padding(.top, insets.top + 6).padding(.bottom, insets.bottom + 10)
         .padding(.leading, insets.leading).padding(.trailing, insets.trailing)
+    }
+
+    /// 掌机模式 on an iPhone with no hinge, upright (PhoneConsoleLayout): one
+    /// tall handheld on the whole display. The lid's glass from the display's
+    /// top down to the hinge, the camera housing in it where a console has
+    /// its camera, the upper screen across it; the hinge; the casing below
+    /// with the touch screen, the sliders either side of it, and the keys
+    /// where the thumbs are. The display's own corners round it off.
+    private func phoneConsole(_ p: PhoneConsoleLayout) -> some View {
+        ZStack(alignment: .topLeading) {
+            Group {
+                if style.isDrawn {
+                    // Round 33: one body from the display's top to its
+                    // foot, a line where the console folds.
+                    StyleFoldLine(style: style)
+                        .frame(width: p.hinge.width, height: p.hinge.height)
+                        .position(x: p.hinge.midX, y: p.hinge.midY)
+                        .allowsHitTesting(false)
+                } else {
+                    FullScreenShellSurface(finish: finish, upper: true)
+                        .frame(width: p.lid.width, height: p.lid.height)
+                        .clipped()
+                        .position(x: p.lid.midX, y: p.lid.midY)
+                    // The hinge's barrel in the casing's outer colour, a shadow
+                    // line where the lid and the casing meet it.
+                    ZStack {
+                        HingeBarrel(finish: outer ?? finish)
+                        VStack(spacing: 0) {
+                            Rectangle().fill(.black.opacity(0.5)).frame(height: 1)
+                            Spacer(minLength: 0)
+                            Rectangle().fill(.black.opacity(0.6)).frame(height: 1)
+                        }
+                    }
+                    .frame(width: p.hinge.width, height: p.hinge.height)
+                    .position(x: p.hinge.midX, y: p.hinge.midY)
+                    .allowsHitTesting(false)
+                }
+                upperScreen(width: p.upper.width).position(x: p.upper.midX, y: p.upper.midY)
+                lowerScreen(width: p.lower.width).position(x: p.lower.midX, y: p.lower.midY)
+                VolumeSlider(ink: finish.ink, haptics: haptics)
+                    .scaleEffect(0.82).position(x: p.volume.midX, y: p.volume.midY)
+                DepthSlider(depth: Binding(get: { session.depth3D }, set: { session.setDepth3D($0) }), ink: finish.ink, haptics: haptics)
+                    .scaleEffect(0.82).position(x: p.depth.midX, y: p.depth.midY)
+            }
+            Group {
+                ShoulderControl(key: .l, haptics: haptics, press: session.press, width: p.l.width, height: p.l.height).position(x: p.l.midX, y: p.l.midY)
+                ShoulderControl(key: .zl, haptics: haptics, press: session.press, width: p.zl.width, height: p.zl.height).position(x: p.zl.midX, y: p.zl.midY)
+                ShoulderControl(key: .zr, haptics: haptics, press: session.press, width: p.zr.width, height: p.zr.height).position(x: p.zr.midX, y: p.zr.midY)
+                ShoulderControl(key: .r, haptics: haptics, press: session.press, width: p.r.width, height: p.r.height).position(x: p.r.midX, y: p.r.midY)
+                ConsoleName(style: style, ink: finish.ink)
+                    .frame(width: p.logo.width, height: p.logo.height)
+                    .position(x: p.logo.midX, y: p.logo.midY)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+                circlePad(p.pad.width).position(x: p.pad.midX, y: p.pad.midY)
+                DirectionPad(changed: session.setDirections, haptics: haptics).frame(width: p.cross.width, height: p.cross.height)
+                    .position(x: p.cross.midX, y: p.cross.midY)
+            }
+            Group {
+                startKey(width: p.start.width).position(x: p.start.midX, y: p.start.midY)
+                selectKey(width: p.select.width).position(x: p.select.midX, y: p.select.midY)
+                cStick.position(x: p.cStick.midX, y: p.cStick.midY)
+                homeKey(width: p.home.width).position(x: p.home.midX, y: p.home.midY)
+                abxy(key: p.key).position(x: p.abxy.midX, y: p.abxy.midY)
+                MicHole(ink: finish.ink, haptics: haptics, blowing: session.micBlowing) { session.setMicBlowing($0) }
+                    .position(x: p.mic.midX, y: p.mic.midY)
+                powerButton.position(x: p.power.midX, y: p.power.midY)
+                PhoneConsoleLights(paused: session.paused)
+                    .position(x: p.lights.midX, y: p.lights.midY)
+            }
+        }
+        .frame(width: p.size.width, height: p.size.height)
+        .preference(key: LowerScreenWidthKey.self, value: p.lower.width)
+        .preference(key: PhoneConsoleScreensKey.self, value: true)
     }
 
     /// 经典 held across: the screens in the middle, the keys either side —
@@ -233,7 +341,8 @@ struct ControllerModeView: View {
                     VStack(spacing: 2) { startKey(width: 112); selectKey(width: 112) }
                     homeButton
                 }
-                HStack(spacing: 14) { MicHole(ink: finish.ink, haptics: haptics, blowing: session.micBlowing) { session.setMicBlowing($0) }; powerButton }
+                // (SELECT's touch comes down to 4 over the microphone.)
+                HStack(spacing: 14) { MicHole(ink: finish.ink, haptics: haptics, blowing: session.micBlowing, touchAbove: 3, touchBelow: 11) { session.setMicBlowing($0) }; powerButton }
             }
         }
         .padding(.horizontal, 16)
@@ -282,7 +391,8 @@ struct ControllerModeView: View {
                     .position(x: b.cross.midX, y: b.cross.midY)
                 cStick.position(x: b.cStick.midX, y: b.cStick.midY)
                 abxy(key: b.key).position(x: b.abxy.midX, y: b.abxy.midY)
-                VStack(spacing: 2) { startKey(width: b.startSelect.width); selectKey(width: b.startSelect.width) }
+                // (B's foot about 6 over START.)
+                VStack(spacing: 2) { startKey(width: b.startSelect.width, above: 6); selectKey(width: b.startSelect.width) }
                     .position(x: b.startSelect.midX, y: b.startSelect.midY)
                 MicHole(ink: finish.ink, haptics: haptics, blowing: session.micBlowing) { session.setMicBlowing($0) }
                     .position(x: b.mic.midX, y: b.mic.midY)
@@ -346,7 +456,8 @@ struct ControllerModeView: View {
                     cStick.frame(width: cluster, alignment: .leading)
                     abxy(key: key)
                     VStack(alignment: .leading, spacing: 0) {
-                        startKey(width: 96)
+                        // (B is 4 over it.)
+                        startKey(width: 96, above: 4)
                         selectKey(width: 96)
                     }
                     .frame(width: cluster, alignment: .trailing)
@@ -358,7 +469,8 @@ struct ControllerModeView: View {
                 Spacer(minLength: 0)
                 homeButton
                 Spacer(minLength: 0)
-                powerButton
+                // (SELECT's touch can come down to just over it.)
+                powerKey(above: 2, below: 8)
             }
             .frame(height: foot)
             .padding(.horizontal, 14)
@@ -425,7 +537,8 @@ struct ControllerModeView: View {
             .frame(height: foot)
             .padding(.horizontal, 16)
             .overlay(alignment: .topLeading) {
-                MicHole(ink: finish.ink, haptics: haptics, blowing: session.micBlowing) { session.setMicBlowing($0) }
+                // (Over HOME's corner already: no more touch round it.)
+                MicHole(ink: finish.ink, haptics: haptics, blowing: session.micBlowing, touchAbove: 0, touchBelow: 0) { session.setMicBlowing($0) }
                     .scaleEffect(0.9).offset(x: 6, y: -24)
             }
         }
@@ -442,9 +555,9 @@ struct ControllerModeView: View {
         let usable = CGSize(width: size.width - insets.leading - insets.trailing, height: size.height - insets.top - insets.bottom)
         let onTV = tv && tvOutput.display != nil
         let column = min(usable.width * 0.27, usable.height * 0.95)
-        let key = min(68, usable.height * 0.17, column / 3.1)
-        let pad = min(126, usable.height * 0.32, column * 0.78)
-        let cross = min(144, usable.height * 0.36, column * 0.86)
+        var key = min(68, usable.height * 0.17, column / 3.1)
+        var pad = min(126, usable.height * 0.32, column * 0.78)
+        var cross = min(144, usable.height * 0.36, column * 0.86)
         let row = 46.0
         let middle = usable.width - 2 * column - 32
         let screensHeight = usable.height - row - 22
@@ -453,6 +566,17 @@ struct ControllerModeView: View {
         let lowerWidth = onTV ? min(middle, screensHeight / 0.75) : min(middle * 0.8, screensHeight / 1.2 * 0.8)
         // 11-07: the Circle Pad level with A B X Y where there is room.
         let rows = GamepadRows.calculate(height: usable.height - 12, pad: pad, cross: cross, cluster: key * 3.05)
+        if rows == nil {
+            // Stacked instead: each column no taller than the height there
+            // is. (On a 6.1-inch iPhone held across the left one — shoulder
+            // keys, Circle Pad, cross, microphone, five gaps of 10 — was 16
+            // taller, and the shoulder keys ran over the display's top edge.)
+            let room = usable.height - 12
+            let left = room - (GamepadRows.shoulders + 30 + 4 + 50)
+            if pad + cross > left { let k = max(0.6, left / (pad + cross)); pad *= k; cross *= k }
+            let right = room - (GamepadRows.shoulders + 40 + 34 + 4 + 50)
+            if key * 3.05 > right { key = max(key * 0.6, right / 3.05) }
+        }
         return HStack(alignment: .center, spacing: 16) {
             gamepadLeft(column: column, pad: pad, cross: cross, rows: rows)
             VStack(spacing: 6) {
@@ -475,7 +599,7 @@ struct ControllerModeView: View {
                     selectKey(width: 90)
                     if soft { softHomeKey } else { homeButton }
                     startKey(width: 84)
-                    if onTV, chooseTV != nil { chooseTVButton }
+                    if onTV, chooseTV != nil { chooseTVButton(overScreen: false) }
                 }
                 .frame(height: row)
             }
@@ -563,18 +687,23 @@ struct ControllerModeView: View {
             }
     }
 
-    /// 圆润's HOME: a small round key of the casing's plastic, named.
-    private var softHomeKey: some View {
-        Button(action: showHome) {
-            HStack(spacing: 7) {
-                SoftKeyFace(shape: Circle(), finish: finish, held: false).frame(width: 28, height: 28)
-                    .overlay(Image(systemName: "house.fill").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.white.opacity(finish.isLight ? 0.95 : 0.7)))
-                SoftLetters(text: "HOME", finish: finish, size: 12)
+    /// 圆润's HOME: a small round key of the casing's plastic, named
+    /// (round 33: in one of the looks, that look's HOME).
+    @ViewBuilder private var softHomeKey: some View {
+        if style.isDrawn {
+            homeKey()
+        } else {
+            Button(action: showHome) {
+                HStack(spacing: 7) {
+                    SoftKeyFace(shape: Circle(), finish: finish, held: false).frame(width: 28, height: 28)
+                        .overlay(Image(systemName: "house.fill").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.white.opacity(finish.isLight ? 0.95 : 0.7)))
+                    SoftLetters(text: "HOME", finish: finish, size: 12)
+                }
+                .frame(minWidth: 80, minHeight: 44).contentShape(Rectangle())
             }
-            .frame(minWidth: 80, minHeight: 44).contentShape(Rectangle())
+            .buttonStyle(HardwareButtonStyle(part: .homeButton, haptics: haptics))
+            .accessibilityLabel(session.homeKeyLabel)
         }
-        .buttonStyle(HardwareButtonStyle(part: .homeButton, haptics: haptics))
-        .accessibilityLabel(session.homeKeyLabel)
     }
 
     // MARK: 沉浸模式 (11-07)
@@ -699,7 +828,7 @@ struct ControllerModeView: View {
             Label(name, systemImage: "gamecontroller.fill")
                 .font(.system(size: 12, weight: .semibold, design: .rounded)).lineLimit(1)
                 .padding(.horizontal, 12).frame(height: 30)
-                .background(.black.opacity(finish.isLight ? 0.08 : 0.22), in: Capsule())
+                .background(.black.opacity(style.isDrawn || finish.isLight ? 0.08 : 0.22), in: Capsule())
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("手柄已接上：\(name)")
                 .accessibilityIdentifier("pad-connected")
@@ -712,9 +841,8 @@ struct ControllerModeView: View {
     /// iPhone Duo's cover — the screens as large as fit under the camera,
     /// the shoulder keys and START / SELECT beside the touch screen, the
     /// Circle Pad, the cross, HOME and A B X Y in a band at the foot.
-    private func coverLayout(size: CGSize, insets: EdgeInsets, cameras: [CGRect], keys: Double = 1) -> some View {
-        let l = CoverPlayLayout.calculate(size: size, bottom: insets.bottom, cameras: cameras, keys: keys)
-        return ZStack(alignment: .topLeading) {
+    private func coverDrawn(_ l: CoverPlayLayout, size: CGSize) -> some View {
+        ZStack(alignment: .topLeading) {
             upperScreen(width: l.upper.width)
                 .position(x: l.upper.midX, y: l.upper.midY)
             lowerScreen(width: l.lower.width)
@@ -723,8 +851,10 @@ struct ControllerModeView: View {
                 shoulder(.l)
                 shoulder(.zl)
                 Spacer(minLength: 4)
-                selectKey(width: l.leftColumn.width)
-                MicHole(ink: finish.ink, haptics: haptics, blowing: session.micBlowing) { session.setMicBlowing($0) }
+                // (SELECT over the microphone: SELECT touched upward, the
+                // microphone downward, toward the band.)
+                selectKey(width: l.leftColumn.width, above: 8, below: 0)
+                MicHole(ink: finish.ink, haptics: haptics, blowing: session.micBlowing, touchAbove: 2, touchBelow: 12) { session.setMicBlowing($0) }
             }
             .frame(width: l.leftColumn.width, height: l.leftColumn.height)
             .position(x: l.leftColumn.midX, y: l.leftColumn.midY)
@@ -749,7 +879,8 @@ struct ControllerModeView: View {
                 .position(x: crossRight - l.cross / 2, y: l.band.midY)
             VStack(spacing: 4) {
                 homeKey(width: min(90, max(44, clusterLeft - crossRight - 4)))
-                powerButton
+                // (HOME 4 over it.)
+                powerKey(above: 4, below: 6)
             }
             .frame(width: max(0, clusterLeft - crossRight - 4))
             .position(x: (crossRight + clusterLeft) / 2, y: l.band.midY)
@@ -758,7 +889,118 @@ struct ControllerModeView: View {
         }
         .frame(width: size.width, height: size.height)
         .preference(key: LowerScreenWidthKey.self, value: l.lower.width)
+        // The whole as one container named for the UI tests: put on the
+        // views themselves, the name replaced every element's own inside it.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("cover-play")
+    }
+
+    // MARK: 放大 (12-02)
+
+    /// A game on the cover: the screens as CoverPlayLayout has them, or 放大
+    /// (the upper screen beside the camera); the key drawn here where 放大
+    /// can be had.
+    @ViewBuilder private func coverPlay(size: CGSize, insets: EdgeInsets, cameras: [CGRect]) -> some View {
+        let look = skin(.cover)
+        let keys = look == .handheld ? CoverPlayLayout.largerKeys : 1
+        let usual = CoverPlayLayout.calculate(size: size, bottom: insets.bottom, cameras: cameras, keys: keys)
+        let large = CoverPlayLayout.big(size: size, bottom: insets.bottom, cameras: cameras, keys: keys)
+        Group {
+            if big == .cover, let large { coverDrawn(large, size: size) } else { coverDrawn(usual, size: size) }
+        }
+        .environment(\.controlLook, look == .soft ? .soft(finish) : .hardware)
+        .environment(\.screenZoomReveal, large == nil ? nil : zoomReveal)
+        .overlay(alignment: .topLeading) {
+            if let large, let zoomControl { ScreenZoomKeySlot(place: BigScreens.keyPlace(usual.upper, large.upper), control: zoomControl) }
+        }
+    }
+
+    /// 掌机模式 on a phone, upright: the console laid out for a phone, or
+    /// 放大 (PhoneBigLayout) where it fits, its key drawn here.
+    @ViewBuilder private func phonePlay(size: CGSize, insets: EdgeInsets) -> some View {
+        let usual = PhoneConsoleLayout.calculate(size: size, top: insets.top, bottom: insets.bottom)
+        let large = PhoneBigLayout.calculate(size: size, top: insets.top, bottom: insets.bottom, displayScale: displayScale)
+        Group {
+            if big == .phone, large.fits { phoneBig(large) } else { phoneConsole(usual) }
+        }
+        .environment(\.screenZoomReveal, large.fits ? zoomReveal : nil)
+        .overlay(alignment: .topLeading) {
+            if large.fits, let zoomControl { ScreenZoomKeySlot(place: BigScreens.keyPlace(usual.upper, large.upper), control: zoomControl) }
+        }
+    }
+
+    /// 放大's upper screen: the picture alone, edge to edge, a line of the
+    /// look's ink over and under it.
+    private func bigUpper(_ r: CGRect) -> some View {
+        upperScreen(width: r.width, bare: true)
+            .overlay(alignment: .top) { MenuHairline(style: style).offset(y: -3) }
+            .overlay(alignment: .bottom) { MenuHairline(style: style).offset(y: 3) }
+            .position(x: r.midX, y: r.midY)
+    }
+
+    /// 放大 on the iPhone Duo held as a handheld (DuoBigLayout).
+    private func duoBig(_ d: DuoBigLayout) -> some View {
+        ZStack(alignment: .topLeading) {
+            Group {
+                bigUpper(d.upper)
+                lowerScreen(width: d.lower.width).position(x: d.lower.midX, y: d.lower.midY)
+                ShoulderControl(key: .l, haptics: haptics, press: session.press, width: d.l.width, height: d.l.height).position(x: d.l.midX, y: d.l.midY)
+                ShoulderControl(key: .zl, haptics: haptics, press: session.press, width: d.zl.width, height: d.zl.height).position(x: d.zl.midX, y: d.zl.midY)
+                ShoulderControl(key: .r, haptics: haptics, press: session.press, width: d.r.width, height: d.r.height).position(x: d.r.midX, y: d.r.midY)
+                ShoulderControl(key: .zr, haptics: haptics, press: session.press, width: d.zr.width, height: d.zr.height).position(x: d.zr.midX, y: d.zr.midY)
+            }
+            Group {
+                circlePad(d.pad.width).position(x: d.pad.midX, y: d.pad.midY)
+                DirectionPad(changed: session.setDirections, haptics: haptics).frame(width: d.cross.width, height: d.cross.height)
+                    .position(x: d.cross.midX, y: d.cross.midY)
+                cStick.position(x: d.cStick.midX, y: d.cStick.midY)
+                abxy(key: d.key, touch: 44).position(x: d.abxy.midX, y: d.abxy.midY)
+            }
+            Group {
+                selectKey(width: d.select.width).position(x: d.select.midX, y: d.select.midY)
+                startKey(width: d.start.width).position(x: d.start.midX, y: d.start.midY)
+                homeKey(width: d.home.width).position(x: d.home.midX, y: d.home.midY)
+                MicHole(ink: finish.ink, haptics: haptics, blowing: session.micBlowing) { session.setMicBlowing($0) }
+                    .position(x: d.mic.midX, y: d.mic.midY)
+                powerButton.position(x: d.power.midX, y: d.power.midY)
+            }
+        }
+        .frame(width: d.size.width, height: d.size.height)
+        .preference(key: LowerScreenWidthKey.self, value: d.lower.width)
+        .environment(\.screenZoomReveal, zoomReveal)
+    }
+
+    /// 放大 on a phone, upright (PhoneBigLayout). Like the phone's console,
+    /// its pages and programs take the whole display (PhoneConsoleScreensKey).
+    private func phoneBig(_ p: PhoneBigLayout) -> some View {
+        ZStack(alignment: .topLeading) {
+            Group {
+                bigUpper(p.upper)
+                lowerScreen(width: p.lower.width).position(x: p.lower.midX, y: p.lower.midY)
+                ShoulderControl(key: .l, haptics: haptics, press: session.press, width: p.l.width, height: p.l.height).position(x: p.l.midX, y: p.l.midY)
+                ShoulderControl(key: .zl, haptics: haptics, press: session.press, width: p.zl.width, height: p.zl.height).position(x: p.zl.midX, y: p.zl.midY)
+                ShoulderControl(key: .zr, haptics: haptics, press: session.press, width: p.zr.width, height: p.zr.height).position(x: p.zr.midX, y: p.zr.midY)
+                ShoulderControl(key: .r, haptics: haptics, press: session.press, width: p.r.width, height: p.r.height).position(x: p.r.midX, y: p.r.midY)
+            }
+            Group {
+                circlePad(p.pad.width).position(x: p.pad.midX, y: p.pad.midY)
+                DirectionPad(changed: session.setDirections, haptics: haptics).frame(width: p.cross.width, height: p.cross.height)
+                    .position(x: p.cross.midX, y: p.cross.midY)
+                startKey(width: p.start.width).position(x: p.start.midX, y: p.start.midY)
+                selectKey(width: p.select.width).position(x: p.select.midX, y: p.select.midY)
+                cStick.position(x: p.cStick.midX, y: p.cStick.midY)
+            }
+            Group {
+                homeKey(width: p.home.width).position(x: p.home.midX, y: p.home.midY)
+                abxy(key: p.key).position(x: p.abxy.midX, y: p.abxy.midY)
+                MicHole(ink: finish.ink, haptics: haptics, blowing: session.micBlowing) { session.setMicBlowing($0) }
+                    .position(x: p.mic.midX, y: p.mic.midY)
+                powerButton.position(x: p.power.midX, y: p.power.midY)
+            }
+        }
+        .frame(width: p.size.width, height: p.size.height)
+        .preference(key: LowerScreenWidthKey.self, value: p.lower.width)
+        .preference(key: PhoneConsoleScreensKey.self, value: true)
     }
 
     // MARK: Parts
@@ -792,6 +1034,7 @@ struct ControllerModeView: View {
                     TVLinkedScreen(display: display, layout: tvOutput.layout, set: tvOutput.set, look: tvOutput.look, choose: chooseTV)
                 }
                 else if let core = session.core { CoreTopScreen(session: core) }
+                else if let wait = session.coreWait { CoreWaitScreen(wait: wait) }
                 else { StarField(state: session.state, squareCorners: true, depth: session.depth3D).screenFilter(native: ScreenPixels.upper) }
             }
             .overlay(Color.black.opacity(1 - brightness).allowsHitTesting(false))
@@ -800,12 +1043,14 @@ struct ControllerModeView: View {
                 if tv, tvOutput.display == nil, screenOverlay == nil {
                     VStack(spacing: 5) {
                         noTVBadge
-                        chooseTVButton
+                        chooseTVButton(overScreen: true)
                     }
                     .padding(.top, 6)
                 }
             }
         }
+        // 12-02: a touch on it brings up the 放大 key where there is one.
+        .modifier(ScreenZoomRevealTap())
         .frame(width: width, height: width * 0.6)
     }
 
@@ -815,6 +1060,7 @@ struct ControllerModeView: View {
             Group {
                 if let overlay = screenOverlay { overlay.bottom }
                 else if let core = session.core { CoreTouchScreen(session: core).disabled(session.paused) }
+                else if let wait = session.coreWait { CoreWaitScreen(wait: wait, says: false) }
                 else { TouchMap(state: session.state, touch: session.touch, squareCorners: true, showCoordinates: session.showTouchCoordinates).screenFilter(native: ScreenPixels.lower) }
             }
             .overlay(Color.black.opacity(1 - brightness).allowsHitTesting(false))
@@ -847,29 +1093,40 @@ struct ControllerModeView: View {
             .frame(width: size, height: size)
     }
 
+    /// (Drawn 40 across; a touch 2 points round its rim still takes it.)
     private var cStick: some View {
-        AnalogPad(isCStick: true, haptics: haptics, demo: session.core == nil, changed: session.setCamera)
+        AnalogPad(isCStick: true, haptics: haptics, demo: session.core == nil, touchOutset: 2, changed: session.setCamera)
             .frame(width: 40, height: 40)
     }
 
-    private func abxy(key: Double) -> some View {
+    /// `touch`: a finger's width for a key drawn smaller than it (放大 on the
+    /// iPhone Duo held as a handheld: 36 points between the touch screen
+    /// and the display's edge) — each key takes a touch that far across,
+    /// never as far as its neighbour's.
+    private func abxy(key: Double, touch: Double = 0) -> some View {
         let gap = key * 1.02
+        let outset = min(max(0, (touch - key) / 2), key * 0.22)
         return ZStack {
-            HardwareKey(key: .x, color: RetroHardwareInk.blue, haptics: haptics, press: session.press).frame(width: key, height: key).offset(y: -gap)
-            HardwareKey(key: .a, color: RetroHardwareInk.red, haptics: haptics, press: session.press).frame(width: key, height: key).offset(x: gap)
-            HardwareKey(key: .b, color: RetroHardwareInk.yellow, haptics: haptics, press: session.press).frame(width: key, height: key).offset(y: gap)
-            HardwareKey(key: .y, color: RetroHardwareInk.green, haptics: haptics, press: session.press).frame(width: key, height: key).offset(x: -gap)
+            HardwareKey(key: .x, color: RetroHardwareInk.blue, haptics: haptics, touchOutset: outset, press: session.press).frame(width: key, height: key).offset(y: -gap)
+            HardwareKey(key: .a, color: RetroHardwareInk.red, haptics: haptics, touchOutset: outset, press: session.press).frame(width: key, height: key).offset(x: gap)
+            HardwareKey(key: .b, color: RetroHardwareInk.yellow, haptics: haptics, touchOutset: outset, press: session.press).frame(width: key, height: key).offset(y: gap)
+            HardwareKey(key: .y, color: RetroHardwareInk.green, haptics: haptics, touchOutset: outset, press: session.press).frame(width: key, height: key).offset(x: -gap)
         }
         .frame(width: key * 3.05, height: key * 3.05)
     }
 
-    private func startKey(width: Double) -> some View {
+    /// START and SELECT are drawn 36 high; touched a finger's 44, the room
+    /// coming from where the other one is not: START, over SELECT, upward,
+    /// SELECT downward. A layout with a key that close says otherwise.
+    private func startKey(width: Double, above: Double = 8, below: Double = 0) -> some View {
         SmallKey(title: "START", ink: finish.ink, isLight: finish.isLight, haptics: haptics,
-                 accessibility: session.core != nil ? "START" : String(localized: "START 暂停或继续"), width: min(112, width)) { session.press(.start, down: $0) }
+                 accessibility: session.core != nil ? "START" : String(localized: "START 暂停或继续"), width: min(112, width),
+                 touchAbove: above, touchBelow: below) { session.press(.start, down: $0) }
     }
-    private func selectKey(width: Double) -> some View {
+    private func selectKey(width: Double, above: Double = 0, below: Double = 8) -> some View {
         SmallKey(title: "SELECT", ink: finish.ink, isLight: finish.isLight, haptics: haptics,
-                 accessibility: session.core != nil ? "SELECT" : String(localized: "SELECT 游戏按键，切换地图坐标"), width: min(112, width)) { session.press(.select, down: $0) }
+                 accessibility: session.core != nil ? "SELECT" : String(localized: "SELECT 游戏按键，切换地图坐标"), width: min(112, width),
+                 touchAbove: above, touchBelow: below) { session.press(.select, down: $0) }
     }
 
     private var homeButton: some View { homeKey() }
@@ -879,9 +1136,9 @@ struct ControllerModeView: View {
             VStack(spacing: 5) {
                 Image(systemName: "house").font(.system(size: 15, weight: .medium))
                     .frame(width: min(66, max(40, width - 8)), height: 30)
-                    .background(LinearGradient(colors: [finish.dark.opacity(0.55), finish.light.opacity(0.25)], startPoint: .top, endPoint: .bottom), in: Capsule())
-                    .recessed(Capsule(), depth: 1.6, light: finish.isLight ? 0.6 : 0.2, dark: 0.55)
-                Text("HOME").font(.system(size: 9, weight: .medium)).tracking(1)
+                    .modifier(ConsolePill(style: style, finish: finish, depth: 1.6))
+                Text("HOME").font(.system(size: 9, weight: style.isDrawn ? .semibold : .medium)).tracking(style.isDrawn ? 1.5 : 1)
+                    .foregroundStyle(legend)
             }
             .frame(width: width, height: 56).contentShape(Rectangle())
         }
@@ -889,13 +1146,15 @@ struct ControllerModeView: View {
         .accessibilityLabel(session.homeKeyLabel)
     }
 
-    private var powerButton: some View {
+    private var powerButton: some View { powerKey() }
+    /// POWER: drawn 40 × 22 in a 48 × 34 place, touched a finger's 44 high —
+    /// `above` and `below` its place, as the keys round it leave the room.
+    private func powerKey(above: Double = 5, below: Double = 5) -> some View {
         Button(action: showPower) {
             Image(systemName: "power").font(.system(size: 12))
                 .frame(width: 40, height: 22)
-                .background(LinearGradient(colors: [finish.dark.opacity(0.55), finish.light.opacity(0.25)], startPoint: .top, endPoint: .bottom), in: Capsule())
-                .recessed(Capsule(), depth: 1.4, light: finish.isLight ? 0.6 : 0.2, dark: 0.55)
-                .frame(width: 48, height: 34).contentShape(Rectangle())
+                .modifier(ConsolePill(style: style, finish: finish, depth: 1.4))
+                .frame(width: 48, height: 34).contentShape(TallerTouch(above: above, below: below))
         }
         .buttonStyle(HardwareButtonStyle(part: .powerButton, haptics: haptics))
         .accessibilityLabel(session.powerKeyLabel)
@@ -903,7 +1162,8 @@ struct ControllerModeView: View {
 
     /// b41: 选电视 before a TV is connected — the TV the TV will show, and
     /// the way to change it.
-    @ViewBuilder private var chooseTVButton: some View {
+    /// `overScreen`: on the upper screen's picture (no TV yet), not on the casing.
+    @ViewBuilder private func chooseTVButton(overScreen: Bool) -> some View {
         if let chooseTV {
             Button(action: chooseTV) {
                 HStack(spacing: 6) {
@@ -912,11 +1172,12 @@ struct ControllerModeView: View {
                     } else {
                         TVArtCanvas(set: tvOutput.set).frame(width: 22, height: 17)
                     }
-                    Text("选电视 · \(tvOutput.set.title)").font(.system(size: 10.5, weight: .bold, design: .rounded))
+                    Text("选电视 · \(tvOutput.set.title)").font(.system(size: 10.5, weight: .bold, design: style.isDrawn ? .default : .rounded))
                     Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold))
                 }
-                .foregroundStyle(.white).padding(.horizontal, 11).padding(.vertical, 5)
-                .background(SystemMenuStyle.accent.opacity(0.92), in: Capsule())
+                .foregroundStyle(style.isDrawn ? StyleMenuButtonFace.ink(style, primary: true) : Color.white)
+                .padding(.horizontal, 11).padding(.vertical, 5)
+                .background(TVButtonGround(style: style, overScreen: overScreen))
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -935,9 +1196,27 @@ struct ControllerModeView: View {
     }
 
     private var pausedBadge: some View {
-        Label("PAUSED", systemImage: "pause.fill").font(.system(size: 12, weight: .bold, design: .monospaced))
+        // (The first look keeps the word as it always was, in every language.)
+        Label(style.isDrawn ? String(localized: "PAUSED") : "PAUSED", systemImage: "pause.fill").font(.system(size: 12, weight: .bold, design: .monospaced))
             .foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 8)
             .background(.black.opacity(0.7), in: Capsule())
+    }
+}
+
+/// The phone console's two lights, as on the folding console's lower half:
+/// the power light (orange while the software is paused) and the charge
+/// light, which follows the iPhone's charging.
+private struct PhoneConsoleLights: View {
+    var paused: Bool
+    @ObservedObject private var battery = BatteryLight.shared
+    var body: some View {
+        HStack(spacing: 9) {
+            LED(color: paused ? .orange : .cyan)
+            LED(color: .orange, lit: battery.charging)
+                .animation(.easeInOut(duration: 0.45), value: battery.charging)
+                .accessibilityElement().accessibilityLabel(battery.charging ? "充电指示灯：正在充电" : (battery.pluggedIn ? "充电指示灯：已充满" : "充电指示灯：未充电"))
+        }
+        .allowsHitTesting(false)
     }
 }
 
@@ -950,40 +1229,347 @@ struct TVLinkedScreen: View {
     var set: TVSet = .modern
     var look: TVLook = .best
     var choose: (() -> Void)? = nil
+    /// Round 33: in one of the looks this page is printed on the look's
+    /// paper in its ink, as the screens' menus are (the first look: dark).
+    @ScreenStyle private var style
     var body: some View {
         GeometryReader { proxy in
             let k = max(0.6, min(1.4, proxy.size.width / 320))
+            let palette = MenuPalette.of(style)
             VStack(spacing: 7 * k) {
                 if set == .modern {
                     Image(systemName: "tv.fill").font(.system(size: 30 * k, weight: .medium))
                 } else {
                     TVArtCanvas(set: set).frame(width: 66 * k, height: 48 * k)
                 }
-                Text("画面在电视上").font(.system(size: 16 * k, weight: .bold, design: .rounded))
+                Text("画面在电视上").font(titleFont(k))
                 Text("\(display.name) · \(detail)").font(.system(size: 10.5 * k, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.65)).lineLimit(1).minimumScaleFactor(0.7)
+                    .foregroundStyle(palette?.inkSoft ?? .white.opacity(0.65)).lineLimit(1).minimumScaleFactor(0.7)
                 if let choose {
                     Button(action: choose) {
                         Label("换电视", systemImage: "arrow.left.arrow.right")
-                            .font(.system(size: 10.5 * k, weight: .bold, design: .rounded))
+                            .font(.system(size: 10.5 * k, weight: .bold, design: style.isDrawn ? .default : .rounded))
+                            .foregroundStyle(style.isDrawn ? StyleMenuButtonFace.ink(style, primary: true) : Color.white)
                             .padding(.horizontal, 12 * k).padding(.vertical, 5 * k)
-                            .background(SystemMenuStyle.accent.opacity(0.92), in: Capsule())
+                            .background(TVButtonGround(style: style))
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("换电视（现在是\(set.title)）")
                     .accessibilityIdentifier("tv-choose")
                 } else {
-                    Text("下面的触摸屏照常用").font(.system(size: 10 * k, weight: .medium)).foregroundStyle(.white.opacity(0.5))
+                    Text("下面的触摸屏照常用").font(.system(size: 10 * k, weight: .medium)).foregroundStyle(palette?.inkSoft ?? .white.opacity(0.5))
                 }
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(palette?.ink ?? .white)
             .frame(width: proxy.size.width, height: proxy.size.height)
-            .background(LinearGradient(colors: [Color(white: 0.13), Color(white: 0.04)], startPoint: .top, endPoint: .bottom))
+            .background {
+                if style.isDrawn {
+                    SystemMenuBackdrop()
+                } else {
+                    LinearGradient(colors: [Color(white: 0.13), Color(white: 0.04)], startPoint: .top, endPoint: .bottom)
+                }
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("画面在电视上：\(set == .modern ? String(localized: "现代电视") : set.title)")
         .accessibilityIdentifier("tv-mode-linked")
     }
     private var detail: String { self.set == .modern ? String(localized: "现代电视 · \(layout.title)") : "\(self.set.title) · \(look.title)" }
+    /// 白 sets its titles in a serif (as its clock and its settings' values).
+    private func titleFont(_ k: Double) -> Font {
+        switch style {
+        case .retro: return .system(size: 16 * k, weight: .bold, design: .rounded)
+        case .pencil, .glass: return .system(size: 16 * k, weight: .semibold)
+        case .white: return .system(size: 17 * k, design: .serif)
+        }
+    }
 }
+
+/// Round 33: what 选电视 and 换电视 stand on — the first look's accent
+/// capsule, or the look's main button; 彩铅's on a sheet of its paper, so
+/// that it reads over a game's picture as well as on the casing.
+struct TVButtonGround: View {
+    var style: AppStyle
+    /// On a game's picture: 白's black button gets a pale hairline, or its
+    /// edge is lost on a dark screen.
+    var overScreen = false
+    var body: some View {
+        switch style {
+        case .retro:
+            Capsule().fill(SystemMenuStyle.accent.opacity(0.92))
+        case .pencil:
+            GeometryReader { proxy in
+                SketchShape.rounded(Double(proxy.size.height) / 2).fill(StylePaint.paper).padding(0.75)
+            }
+            .overlay(StyleMenuButtonFace(style: style, primary: true))
+        case .glass:
+            StyleMenuButtonFace(style: style, primary: true)
+        case .white:
+            StyleMenuButtonFace(style: style, primary: true)
+                .overlay { if overScreen { Capsule().strokeBorder(Color.white.opacity(0.55), lineWidth: 1) } }
+        }
+    }
+}
+
+// MARK: - 放大's key (12-02)
+
+/// Tells a touch on the upper screen to bring up the 放大 key (ScreenZoomHost).
+struct ScreenZoomReveal {
+    var action: () -> Void
+    /// The game's picture came on the upper screen: the key shows itself
+    /// once (ScreenZoomHost), so that it is found without being told of.
+    var introduce: () -> Void = {}
+}
+private struct ScreenZoomRevealKey: EnvironmentKey {
+    static let defaultValue: ScreenZoomReveal? = nil
+}
+extension EnvironmentValues {
+    /// Set by ScreenZoomHost where the way of holding has 放大: a touch on
+    /// the upper screen (ScreenZoomRevealTap) brings its key up.
+    var screenZoomReveal: ScreenZoomReveal? {
+        get { self[ScreenZoomRevealKey.self] }
+        set { self[ScreenZoomRevealKey.self] = newValue }
+    }
+}
+
+/// On the upper screen: a tap brings up the 放大 key — only where the way
+/// of holding has 放大 and nothing of the console's own is on the screen
+/// (HOME, a program). The console's upper screen takes no touch, and the
+/// game's touch screen is the other one; a drag, a long press or two
+/// fingers are not a tap. What is on the screen keeps its own gestures.
+struct ScreenZoomRevealTap: ViewModifier {
+    @Environment(\.screenZoomReveal) private var reveal
+    @Environment(\.screenOverlay) private var overlay
+    func body(content: Content) -> some View {
+        let on = reveal != nil && overlay == nil
+        content
+            .simultaneousGesture(TapGesture().onEnded { reveal?.action() }, including: on ? .all : .subviews)
+            // The screen's clear parts (the picture is centred at whole pixels)
+            // take the touch too, but only while the key can come up: off, a
+            // touch goes through them as before (沉浸模式's black under them).
+            .background {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { reveal?.action() }
+                    .allowsHitTesting(on)
+                    .accessibilityHidden(true)
+            }
+            // The game's picture up, with 放大 to be had: the key shows
+            // itself once (the host counts).
+            .onAppear { if on { reveal?.introduce() } }
+            .onChange(of: on) { _, now in if now { reveal?.introduce() } }
+    }
+}
+
+/// What a layout needs to draw the 放大 key where it stands: whether 放大
+/// is on, whether the key is up, what a press does (ScreenZoomHost).
+struct ScreenZoomControl {
+    var big: Bool
+    /// Up: a touch on the upper screen a moment ago, a press, or VoiceOver
+    /// or Switch Control on (for them it is always there).
+    var shown: Bool
+    var press: () -> Void
+}
+private struct ScreenZoomControlKey: EnvironmentKey {
+    static let defaultValue: ScreenZoomControl? = nil
+}
+extension EnvironmentValues {
+    /// Set by ScreenZoomHost where the way of holding has 放大 and the
+    /// layouts draw its key themselves (ScreenZoomKeySlot).
+    var screenZoomControl: ScreenZoomControl? {
+        get { self[ScreenZoomControlKey.self] }
+        set { self[ScreenZoomControlKey.self] = newValue }
+    }
+}
+
+/// The 放大 key at `place`, in the space of the layout that draws it — the
+/// console's own keys' space, where a touch and VoiceOver find it where it is
+/// drawn — and the mark that says whether 放大 is on (VoiceOver, the UI
+/// tests). Out of sight it is not there at all: no touch, and nothing for
+/// VoiceOver, Voice Control or the UI tests to find. (Drawn at opacity 0 and
+/// hidden from accessibility, it still stood in the tree the UI tests read.)
+struct ScreenZoomKeySlot: View {
+    var place: CGPoint
+    var control: ScreenZoomControl
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if control.shown {
+                ScreenZoomKey(big: control.big, action: control.press)
+                    .modifier(ScreenZoomKeyTrace())
+                    .position(place)
+                    .transition(.opacity)
+            }
+            Color.clear.frame(width: 2, height: 2)
+                .accessibilityElement()
+                .accessibilityLabel(String(localized: "放大"))
+                .accessibilityValue(control.big ? String(localized: "开") : String(localized: "关"))
+                .accessibilityIdentifier("screen-zoom-state")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .animation(.easeOut(duration: 0.2), value: control.shown)
+    }
+}
+
+/// A debug build says where the 放大 key is drawn when it comes up, and
+/// where it moves to while up (in the window's points, as TouchProbeWindow
+/// says where a finger came down), and when it goes.
+struct ScreenZoomKeyTrace: ViewModifier {
+    #if DEBUG
+    @State private var drawn = CGRect.null
+    #endif
+    func body(content: Content) -> some View {
+        #if DEBUG
+        content
+            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frame in
+                if drawn.isNull {
+                    NSLog("[zoom] the key up, drawn at (%.0f, %.0f, %.0f, %.0f)", frame.minX, frame.minY, frame.width, frame.height)
+                } else {
+                    NSLog("[zoom] the key moved to (%.0f, %.0f, %.0f, %.0f)", frame.minX, frame.minY, frame.width, frame.height)
+                }
+                drawn = frame
+            }
+            .onDisappear { NSLog("[zoom] the key gone") }
+        #else
+        content
+        #endif
+    }
+}
+
+/// The 放大 key: two arrows pointing out (放大: the screens as large as they
+/// go) or in (还原: the console as it is drawn), on a small round plate
+/// drawn the look's way; no words. 40 points across, a 48-point round
+/// touch. (With a square one XCUITest counted it as not hittable, over the
+/// upper screen's own element.)
+struct ScreenZoomKey: View {
+    var big: Bool
+    var action: () -> Void
+    @CurrentStyle private var style
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                plate
+                Image(systemName: big ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                    .font(.system(size: 15, weight: style == .white ? .regular : .semibold))
+                    .foregroundStyle(ink)
+            }
+            .frame(width: 40, height: 40)
+            .frame(width: 48, height: 48)
+            .contentShape(Circle())
+        }
+        .buttonStyle(MenuPressStyle())
+        .accessibilityLabel(big ? String(localized: "还原上屏") : String(localized: "放大上屏"))
+        .accessibilityIdentifier("screen-zoom")
+    }
+    @ViewBuilder private var plate: some View {
+        switch style {
+        case .retro:
+            Circle().fill(Color.black.opacity(0.55))
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.24), lineWidth: 0.7))
+        case .pencil:
+            ZStack {
+                Circle().fill(Color.white.opacity(0.88))
+                SketchShape.round.stroke(StylePaint.graphite, lineWidth: 1.4)
+            }
+        case .glass:
+            Circle().fill(.ultraThinMaterial)
+                .overlay(Circle().fill(Color.white.opacity(0.4)))
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.85), lineWidth: 0.8))
+                .shadow(color: StylePaint.navy.opacity(0.12), radius: 3, y: 1)
+        case .white:
+            Circle().fill(Color.white.opacity(0.94))
+                .overlay(Circle().strokeBorder(Color.black.opacity(0.33), lineWidth: 0.5))
+        }
+    }
+    private var ink: Color {
+        switch style {
+        case .retro: return .white
+        case .pencil: return StylePaint.graphite
+        case .glass: return StylePaint.navy
+        case .white: return .black
+        }
+    }
+}
+
+/// How long the 放大 key stays up after a touch: 3 seconds. A debug build
+/// takes another from its launch arguments (`--foldarc-zoom-key-seconds=N`):
+/// on a slow Simulator a UI test's next tap can come after 3 seconds.
+enum ScreenZoomTiming {
+    static let keySeconds: Double = {
+        #if DEBUG
+        let prefix = "--foldarc-zoom-key-seconds="
+        if let argument = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix(prefix) }),
+           let seconds = Double(argument.dropFirst(prefix.count)), seconds > 0 {
+            return seconds
+        }
+        #endif
+        return 3
+    }()
+}
+
+/// Where the way of holding has 放大: its key for 3 seconds after a touch on
+/// the upper screen (all the time while VoiceOver or Switch Control is on);
+/// pressed, it switches and stays a moment, turned the other way. The
+/// layouts in `content` draw the key where they stand it (ScreenZoomKeySlot,
+/// ScreenZoomControl), or the host draws it at `place` in its own space (the
+/// iPhone Duo held as a handheld, where two views are drawn by turns).
+struct ScreenZoomHost<Content: View>: View {
+    var big: Bool
+    var enabled: Bool
+    var place: ((CGSize) -> CGPoint)? = nil
+    var toggle: () -> Void
+    @ViewBuilder var content: () -> Content
+    @State private var shown = false
+    @State private var hide: Task<Void, Never>?
+    /// The key has shown itself (once for each time the game comes up in
+    /// this way of holding).
+    @State private var introduced = false
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
+
+    var body: some View {
+        let control = ScreenZoomControl(big: big, shown: shown || voiceOver || switchControl, press: press)
+        content()
+            .environment(\.screenZoomReveal, enabled ? ScreenZoomReveal(action: reveal, introduce: introduce) : nil)
+            .environment(\.screenZoomControl, enabled && place == nil ? control : nil)
+            .overlay {
+                if enabled, let place {
+                    GeometryReader { proxy in
+                        ScreenZoomKeySlot(place: place(proxy.size), control: control)
+                    }
+                }
+            }
+            .onChange(of: enabled) { _, on in
+                if !on { hide?.cancel(); shown = false }
+            }
+            .onDisappear { hide?.cancel() }
+    }
+    private func reveal() {
+        shown = true
+        hide?.cancel()
+        hide = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(ScreenZoomTiming.keySeconds))
+            guard !Task.isCancelled else { return }
+            shown = false
+        }
+    }
+    /// As the game's picture comes up the key shows itself for its moment,
+    /// once: nobody touches the upper screen (it takes no touch) to find
+    /// out that it is there. After that a touch brings it, as before.
+    private func introduce() {
+        guard !introduced else { return }
+        introduced = true
+        #if DEBUG
+        NSLog("[zoom] the key shows itself (the game's picture came up)")
+        #endif
+        reveal()
+    }
+    private func press() {
+        #if DEBUG
+        NSLog("[zoom] the key pressed (放大 %@)", big ? "on, to go off" : "off, to go on")
+        #endif
+        toggle()
+        reveal()
+    }
+}
+

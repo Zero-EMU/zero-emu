@@ -43,9 +43,18 @@ import UIKit
 @MainActor final class CameraThumbnails: ObservableObject {
     @Published private(set) var images: [URL: CGImage] = [:]
     private var loading: Set<URL> = []
+    /// The ones read, oldest first: past `kept` the oldest go (a long album
+    /// leafed through is not held whole; a picture asked for again is read again).
+    private var order: [URL] = []
+    static let kept = 240
+    /// Each name's reading so far (one begun before `forget` is not kept).
+    private var generation: [URL: Int] = [:]
     func request(_ url: URL) {
+        // (One shown again is the newest again.)
+        if images[url] != nil, order.last != url { order.removeAll { $0 == url }; order.append(url) }
         guard images[url] == nil, !loading.contains(url) else { return }
         loading.insert(url)
+        let made = generation[url] ?? 0
         Task { [weak self] in
             // 录像: a video's first picture.
             let image: CGImage?
@@ -56,10 +65,23 @@ import UIKit
             }
             guard let self else { return }
             self.loading.remove(url)
-            if let image { self.images[url] = image }
+            guard let image, (self.generation[url] ?? 0) == made else { return }
+            self.images[url] = image
+            self.order.removeAll { $0 == url }
+            self.order.append(url)
+            if self.order.count > Self.kept {
+                let gone = self.order.prefix(self.order.count - Self.kept)
+                for old in gone { self.images[old] = nil }
+                self.order.removeFirst(gone.count)
+            }
         }
     }
-    func forget(_ url: URL) { images[url] = nil }
+    func forget(_ url: URL) {
+        generation[url, default: 0] += 1
+        images[url] = nil
+        order.removeAll { $0 == url }
+        loading.remove(url)
+    }
 }
 
 /// The newest frame from the camera's queue, handed to the main thread at
@@ -88,6 +110,27 @@ final class CameraFrameBox: @unchecked Sendable {
 }
 
 struct CameraFailure: Error, Sendable { var message: String }
+
+/// The time the system gives an app leaving the foreground, asked for while
+/// a video is finished, moved onto the card and put into Photos (ended then,
+/// or when the system's time is up).
+@MainActor final class CameraBackgroundTime {
+    #if os(iOS)
+    private var task: UIBackgroundTaskIdentifier = .invalid
+    #endif
+    init(_ name: String) {
+        #if os(iOS)
+        task = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in self?.end() }
+        #endif
+    }
+    func end() {
+        #if os(iOS)
+        guard task != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(task)
+        task = .invalid
+        #endif
+    }
+}
 
 @MainActor final class CameraAppModel: ObservableObject {
     enum Phase: Equatable { case closed, starting, live, album, denied, failed(String) }
@@ -154,6 +197,11 @@ struct CameraFailure: Error, Sendable { var message: String }
     /// to taking pictures.
     private var doodleFromCamera = false
     private var doodleLoading = false
+    /// Round 33: edits left unfinished when the program closed (HOME, POWER, the cover's way out, the program going
+    /// with its view): what was drawn, by the picture it was drawn on, the newest last. Editing that picture again
+    /// goes on from them (the album opens on it and says so); 不保存 or 完成 there ends them. In memory, the
+    /// library's camera and a game's alike (B asks first, as before: these keys and ways out did not).
+    private static var unfinished: [(url: URL, marks: [DoodleMark])] = []
     private var justTakenStamp = 0
     /// 11-06: pictures or a video (拍照 / 录像).
     enum CaptureMode: String, Sendable { case photo, video }
@@ -232,6 +280,9 @@ struct CameraFailure: Error, Sendable { var message: String }
     let thumbnails = CameraThumbnails()
     /// HOME, POWER and 主菜单: back to the library.
     var leave: () -> Void = {}
+    /// The camera opened last: what a camera that has closed since still
+    /// has to say of a picture or a video it kept is said there (report).
+    private static weak var lastOpened: CameraAppModel?
     /// Round 32: the album opened as a program of
     /// its own (主菜单 › 相册): no camera runs under it, and leaving the
     /// album leaves the program. The album is the camera's own page,
@@ -241,8 +292,17 @@ struct CameraFailure: Error, Sendable { var message: String }
     weak var session: DemoSession? { didSet { watchMic() } }
 
     static let albumColumns = 4
+    /// Rows on a console's LCD; a phone's tall screen under the picture
+    /// shows as many as fit (albumRowsShown, set by the album's grid).
     static let albumRows = 3
-    static var albumPageSize: Int { albumColumns * albumRows }
+    @Published private(set) var albumRowsShown = CameraAppModel.albumRows
+    var albumPageSize: Int { Self.albumColumns * albumRowsShown }
+    /// The grid tells how many rows it has room for (at least a console's three).
+    func fitAlbumRows(_ room: Int) {
+        let rows = max(Self.albumRows, min(8, room))
+        guard rows != albumRowsShown else { return }
+        albumRowsShown = rows
+    }
 
     private let feed = CameraFeed()
     private let box = CameraFrameBox()
@@ -253,6 +313,14 @@ struct CameraFailure: Error, Sendable { var message: String }
     /// shut over the library it goes on as the cover's control deck.
     static weak var stageCamera: CameraAppModel?
     private var awake = true
+    /// A sleep asked for while FoldArc stays in the foreground (the window
+    /// moving between the Duo's displays): it waits `sleepGrace` for the
+    /// camera's screen to come back, the camera going on meanwhile.
+    private var sleepTask: Task<Void, Never>?
+    static let sleepGrace = 2.5
+    /// The film back and the instant back as they were when the picture
+    /// was taken (not when it came, or was kept).
+    private var shotOnFilm = false
     private var mergeFirst: CameraMergePart?
     /// 两联, 四连拍: the pictures taken so far for the sheet being made
     /// (`sheetShots`: how many, for the screen).
@@ -323,8 +391,8 @@ struct CameraFailure: Error, Sendable { var message: String }
     }
     /// The shape the cover's pictures have now.
     var shape: CameraAspect { canShape ? coverAspect : .full }
-    var albumPage: Int { albumIndex / Self.albumPageSize }
-    var albumPages: Int { max(1, (photos.count + Self.albumPageSize - 1) / Self.albumPageSize) }
+    var albumPage: Int { albumIndex / albumPageSize }
+    var albumPages: Int { max(1, (photos.count + albumPageSize - 1) / albumPageSize) }
     var canShoot: Bool { phase == .live && !busy && countdown == nil && interruption == nil && screen.image != nil }
 
     // MARK: Opening and closing
@@ -333,16 +401,21 @@ struct CameraFailure: Error, Sendable { var message: String }
     func open(albumOnly: Bool = false) {
         guard !opened else { return }
         opened = true
+        Self.lastOpened = self
         self.albumOnly = albumOnly
+        // The roll as it is kept now (another camera may have put a frame on it).
+        rollFrames = UserDefaults.standard.stringArray(forKey: Self.rollKey) ?? []
         if albumOnly {
             // 相册 by itself: the pictures, no feed, no lens.
             manualOpen = false
             phase = .album
+            takeCarriedDarkroom()
             albumIndex = 0
             screen.face = nil
             screen.image = nil
-            refreshPhotos()
+            refreshPhotos(select: Self.unfinished.last?.url)
             loadAlbumImage()
+            sayUnfinished()
             NSLog("[camera] open: the album by itself")
             return
         }
@@ -359,6 +432,12 @@ struct CameraFailure: Error, Sendable { var message: String }
         }
         feed.onEvent = { [weak self] event in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.heard(event) } }
+        }
+        // (A recording the camera found still going as it stopped: onto the
+        // card all the same, into Photos, and said.)
+        feed.onOrphanVideo = { [weak self] result in
+            let (outcome, stranded) = Self.keepVideo(result)
+            Task { @MainActor in self?.videoSaved(outcome, note: String(localized: "相机停了 · "), stranded: stranded) }
         }
         // The body as stored now (ProStore puts one only Pro has aside when
         // Pro ends, and back when it returns).
@@ -466,43 +545,134 @@ struct CameraFailure: Error, Sendable { var message: String }
         proPage = nil
         opened = false
         albumOnly = false
+        sleepTask?.cancel(); sleepTask = nil
         feed.stop()
         startWatch?.cancel(); startWatch = nil
         _ = box.take()
         stopLevel()
         countdownTask?.cancel(); countdownTask = nil; countdown = nil
         micWatch = nil
-        // An unfinished edit goes with the program (the picture stays as it was).
+        // An unfinished edit: the picture stays as it was, and (round 33) what was drawn is kept for the next time
+        // the picture is edited — HOME and POWER had thrown it away without a word (B asks first).
+        if let doodle, doodle.touched, !doodle.saving {
+            Self.unfinished.removeAll { $0.url == doodle.photo.url }
+            Self.unfinished.append((url: doodle.photo.url, marks: doodle.marks))
+            if Self.unfinished.count > 4 { Self.unfinished.removeFirst(Self.unfinished.count - 4) }
+            NSLog("[camera] edit: unfinished, %d marks kept for the next time", doodle.marks.count)
+        }
         doodle = nil
         darkroom = nil
         importLoading = false
         doodleFromCamera = false
         justTaken = nil
+        confirmingDelete = false
+        playing = nil
+        deckAlbumGrid = nil
+        // Nothing of this time is shown as live the next time the camera
+        // opens: its last picture, a face found, what was said over it.
+        screen.image = nil
+        screen.face = nil
+        screen.frames = 0
+        interruption = nil
+        blankNotice = nil
+        // A sheet or a 合体 begun goes with it (the next opening starts them afresh).
+        sheetPictures = []
+        sheetShots = 0
+        if lens == .merge { mergeFirst = nil; mergeStep = .first; side = .outer }
+        // The direction map was this display's: the next opening goes by the
+        // cameras' positions until its own view's map has come.
+        CameraDirections.shared.update(forward: [], backward: [])
         phase = .closed
         NSLog("[camera] closed")
     }
+
+    // MARK: On the cover, the editor or 冲洗 waiting inside
+
+    /// On the cover: the grid the body's own album shows now (VCD, MP4, the
+    /// digital camera: three across, nine to a page), set by that album; nil:
+    /// one picture at a time. A controller's ↑↓ and L R go by it there.
+    var deckAlbumGrid: (columns: Int, page: Int)?
+    /// The album's steps for ↑↓ and L R: inside, the grid of four across;
+    /// on the cover, the body's own grid, or one picture.
+    private var albumStep: (columns: Int, page: Int) {
+        deck == .screens ? (columns: Self.albumColumns, page: albumPageSize) : (deckAlbumGrid ?? (columns: 1, page: 1))
+    }
+
+    /// The album's editor, or 冲洗, is open inside: on the cover the ways
+    /// back to taking pictures wait, and say where it is.
+    var busyInside: Bool { doodle != nil || darkroom != nil }
+    var busyInsideWhy: String {
+        doodle == nil && darkroom != nil ? String(localized: "正在冲洗 · 打开 Duo，在下屏选机型、保存") : String(localized: "正在编辑 · 打开 Duo，在下屏接着画")
+    }
+
+    // MARK: The lid shut over the library's camera
+
+    /// 冲洗 open in the library camera's album as the lid shut over it: it
+    /// goes on in the album of the camera the cover opens in its place
+    /// (FoldArcApp). (A drawing left unfinished is kept by close() for the
+    /// next 编辑 of its picture, whichever camera that is.)
+    private static var carriedDarkroom: Darkroom?
+    /// The library's camera is about to close for the cover's: a video is
+    /// ended and kept (and said on the cover), 冲洗 goes with the lid.
+    func handOver() {
+        guard opened else { return }
+        if recording { stopRecording(note: String(localized: "合上了 Duo，录像停了 · ")) }
+        Self.carriedDarkroom = phase == .album && darkroom?.saving == false ? darkroom : nil
+        if Self.carriedDarkroom != nil { NSLog("[camera] lid shut over the library's camera: 冲洗 goes on on the cover") }
+    }
+    /// The album open: 冲洗 the library's camera handed over, taken up (once).
+    private func takeCarriedDarkroom() {
+        guard let room = Self.carriedDarkroom, phase == .album, darkroom == nil, doodle == nil else { return }
+        Self.carriedDarkroom = nil
+        darkroom = room
+        NSLog("[camera] album: the library camera's 冲洗 taken up")
+    }
     /// FoldArc in the background, the lid closed, the cover showing: the
     /// camera stops (and starts again when the console is back).
-    func setAwake(_ value: Bool) {
+    /// `brief`: FoldArc stays in the foreground — the window is only moving
+    /// between the Duo's displays, and the camera's screen comes back in a
+    /// moment: the camera goes on meanwhile (a video, a self-timer with it),
+    /// and stops only if that screen has not come back after `sleepGrace`.
+    func setAwake(_ value: Bool, brief: Bool = false) {
+        if !value, brief {
+            guard awake, sleepTask == nil else { return }
+            sleepTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(Self.sleepGrace))
+                guard let self, !Task.isCancelled else { return }
+                self.sleepTask = nil
+                NSLog("[camera] its screen did not come back: asleep")
+                self.setAwake(false)
+            }
+            return
+        }
+        sleepTask?.cancel(); sleepTask = nil
         guard awake != value else { return }
         awake = value
         guard opened else { return }
         if value {
             if phase != .album && phase != .denied { start() }
+            // (Access given in 设置 while FoldArc was away: the camera starts.)
+            #if os(iOS)
+            if phase == .denied, !CameraFeed.usesTestPicture, AVCaptureDevice.authorizationStatus(for: .video) == .authorized { start() }
+            #endif
             if leveler { startLevel() }
         } else {
             if recording { stopRecording(note: String(localized: "相机停了 · ")) }
             feed.stop()
             startWatch?.cancel(); startWatch = nil
             stopLevel()
-            if countdown != nil { cancelCountdown(quietly: true) }
+            if countdown != nil { cancelCountdown(said: String(localized: "相机停了，自拍定时取消了")) }
         }
         NSLog("[camera] %@", value ? "awake" : "asleep")
     }
 
     private func start() {
         guard opened, awake else { return }
-        if phase != .album { phase = screen.image == nil ? .starting : .live }
+        // Live again only with this time's first picture: the last one of
+        // the time before stays under 正在打开 (dimmed), and the start-up
+        // watch counts from now.
+        if phase != .album { phase = .starting }
+        screen.frames = 0
         #if os(iOS)
         if !CameraFeed.usesTestPicture {
             switch AVCaptureDevice.authorizationStatus(for: .video) {
@@ -540,11 +710,17 @@ struct CameraFailure: Error, Sendable { var message: String }
             for attempt in 1...2 {
                 try? await Task.sleep(for: .seconds(6))
                 guard let self, !Task.isCancelled, self.opened, self.awake, self.phase == .starting else { return }
+                // Stopped by the system (another app has it, the heat, Split
+                // View…): that is what is said, not a failure; its end starts
+                // the watch again (heard(.resumed)).
+                guard self.interruption == nil else { NSLog("[camera] no picture yet: the camera is interrupted"); return }
                 if attempt == 1 {
                     NSLog("[camera] no picture 6 s after the %@ camera started: starting it again", self.side.rawValue)
                     #if os(iOS)
                     OrientationTrace.shared.event("camera: no picture 6 s after starting, started again")
                     #endif
+                    // (A video still being written is kept before the camera is started again.)
+                    if self.recording { self.stopRecording(note: String(localized: "相机重新启动 · ")) }
                     self.feed.stop()
                     self.feed.configure(self.settings)
                     self.feed.start(side: self.side)
@@ -595,6 +771,8 @@ struct CameraFailure: Error, Sendable { var message: String }
             interruption = message
         case .resumed:
             interruption = nil
+            // (Still waiting for a picture: the start-up watch begins again.)
+            if phase == .starting { watchStart() }
         case .blank(let message):
             // A camera that sends no picture says so (CameraFeed.checkBlank);
             // the shutter still works (a dark scene can be wanted). With a
@@ -608,9 +786,16 @@ struct CameraFailure: Error, Sendable { var message: String }
             // Round 32 (相机控制): the Camera Control's menu chose a lens.
             guard CameraLens.allCases.indices.contains(index) else { return }
             choose(CameraLens.allCases[index])
+            // (One that cannot be had now: the menu goes back to the lens in use.)
+            #if os(iOS)
+            feed.syncControls(lens: lens)
+            #endif
         case .bodyPicked(let index):
             guard CameraBody.allCases.indices.contains(index) else { return }
-            chooseBody(CameraBody.allCases[index])
+            // (The menu's action comes with each card passed under the finger:
+            // one only Pro has is said, and the menu goes back; Pro's page is
+            // not brought up from here.)
+            chooseBody(CameraBody.allCases[index], fromControl: true)
         case .controls(let active, let fullscreen):
             controlsShown = active && fullscreen
             if controlsShown { lensBanner = nil }
@@ -618,15 +803,22 @@ struct CameraFailure: Error, Sendable { var message: String }
             ultraWide = wide
             if zoom < minZoom { setZoom(minZoom) }
         case .zoomed(let value):
-            // The system's zoom slider moved a camera that zooms itself.
+            // The system's zoom slider moved a camera that zooms itself (the
+            // feed does not report the zoom it set itself): taken as it is,
+            // not set on the camera again.
             let next = (min(4, max(minZoom, value)) * 10).rounded() / 10
-            if abs(next - zoom) > 0.04 { zoom = next; feed.configure(settings) }
+            if abs(next - zoom) > 0.04 { zoom = next; feed.configure(settings, applyZoom: false) }
         case .switching:
             // Another camera faces that way now (the Duo opened or shut):
             // the picture of the one before is taken off, and the shutter
             // waits for the new one's first.
             guard phase == .live || phase == .starting else { return }
             NSLog("[camera] another camera faces the %@ way now: waiting for its first picture", side.rawValue)
+            // A video does not go on through another camera (its picture
+            // would turn and stop): it is kept as far as it went, and said;
+            // a self-timer counting for the camera before stops too.
+            if recording { stopRecording(note: String(localized: "换了镜头，录像停了 · ")) }
+            if countdown != nil { cancelCountdown(said: String(localized: "换了镜头，自拍定时取消了")) }
             screen.image = nil
             screen.face = nil
             if phase == .live { phase = .starting }
@@ -692,13 +884,15 @@ struct CameraFailure: Error, Sendable { var message: String }
     /// L, R, A or 拍照 (录像: starts or ends the video).
     func shutter() {
         guard !previewingLocked else { refusePreviewShot(); return }
+        // Pressed again while the self-timer counts: it stops (as B does,
+        // and a touch in the tent) — on every screen, the keys too.
+        if countdown != nil { cancelCountdown(); return }
         if mode == .video { toggleRecording(); return }
         if onFilm, rollLeft == 0 {
             ConsoleHaptics.shared.play(.sliderStop, .press)
             say(String(localized: "这一卷拍完了 · 先冲洗"))
             return
         }
-        shotOnInstant = instantBackWorn
         guard canShoot else {
             if phase == .live, countdown == nil, !busy { ConsoleHaptics.shared.play(.sliderStop, .press) }
             return
@@ -711,9 +905,17 @@ struct CameraFailure: Error, Sendable { var message: String }
     private var arrived = 0
 
     private func take() {
-        guard opened, phase == .live, !previewingLocked else { return }
+        guard opened, phase == .live, !previewingLocked else {
+            // (A self-timer that ran out while the camera was changing: said, not lost in silence.)
+            if opened, !previewingLocked { say(String(localized: "相机还没准备好，没拍：再按一次")) }
+            return
+        }
         busy = true
         flash += 1
+        // Whether it goes onto the film's roll, or out as an instant print:
+        // the backs worn now, as the shutter goes.
+        shotOnFilm = onFilm
+        shotOnInstant = instantBackWorn
         ConsoleSounds.shared.play(body.shutterSound, atLeast: 0.3)
         let request: CameraFeed.Request
         if lens == .merge, mergeStep == .second, let first = mergeFirst {
@@ -737,7 +939,11 @@ struct CameraFailure: Error, Sendable { var message: String }
     }
 
     private func received(_ result: CameraFeed.Result) {
-        guard opened else { return }
+        // A finished picture is kept even when the camera has closed since
+        // its shutter went (HOME, the lid); the rest is a camera's that is open.
+        var keptAnyway = false
+        if case .photo = result { keptAnyway = lens.sheetCount <= 1 }
+        guard opened || keptAnyway else { return }
         switch result {
         case .failed(let message):
             busy = false
@@ -778,24 +984,27 @@ struct CameraFailure: Error, Sendable { var message: String }
             }
             // (A frame on a film camera's roll is not shown: there is nothing
             // to look at before the roll is developed.)
-            review = onFilm ? nil : image
+            let film = shotOnFilm, instant = shotOnInstant
+            if opened { review = film ? nil : image }
             let side = self.side, lens = self.lens, date = Date()
             // The handheld's own body saves its pictures lightly compressed (the
             // JPEG blocks show in them); the other bodies develop their own.
             let quality = body == .native ? 0.7 : 0.82
-            Task { [weak self] in
+            // (The model is held until the picture is kept: one that closes
+            // meanwhile still puts it into Photos, and it is said.)
+            Task {
                 let outcome = await Task.detached(priority: .userInitiated) { () -> Result<URL, CameraFailure> in
                     guard let data = CameraRoll.jpeg(image, side: side, lens: lens, note: note, date: date, quality: quality) else {
                         return .failure(CameraFailure(message: String(localized: "没能编码成 JPEG")))
                     }
                     do { return .success(try CameraRoll.save(data)) } catch { return .failure(CameraFailure(message: error.localizedDescription)) }
                 }.value
-                self?.saved(outcome, note: note)
+                self.saved(outcome, note: note, film: film, instant: instant)
             }
         }
     }
 
-    private func saved(_ outcome: Result<URL, CameraFailure>, note: String?) {
+    private func saved(_ outcome: Result<URL, CameraFailure>, note: String?, film: Bool, instant: Bool) {
         switch outcome {
         case .success(let url):
             NSLog("[camera] saved %@/%@", url.deletingLastPathComponent().lastPathComponent, url.lastPathComponent)
@@ -804,37 +1013,40 @@ struct CameraFailure: Error, Sendable { var message: String }
             let window = CoverHoldMonitor.sceneInterfaceRotation().map { String(Int($0)) } ?? "?"
             OrientationTrace.shared.event("camera shot \(url.lastPathComponent): \(side.rawValue), deck \(deck.rawValue), device \(UIDevice.current.orientation.rawValue), window \(window), cover hold \(CoverHoldMonitor.shared.hold.rawValue), angle \(settings.angle.map { String(Int($0)) } ?? "the system's")")
             #endif
+            // A till's slip printed under this name before (the name freed
+            // by a delete) is not the one shown for it.
+            RegisterSlips.shared.forget(url)
             // Film: the frame stays on the roll, out of sight (and out of
             // the iPhone's Photos) until the roll is developed.
-            let onRoll = keepOnRoll(url)
-            if shotOnInstant { pendingPrint = url; pendingPrintAt = Date() }
+            let onRoll = film && keepOnRoll(url)
+            if instant { pendingPrint = url; pendingPrintAt = Date() }
             refreshPhotos()
             let said = onRoll ? String(localized: "第 \(rollFrames.count) 格 · 冲洗之后才看得到")
                 : (note.map { String(localized: "不可思议：变成了「\($0)」 · ") } ?? "") + String(localized: "已保存 \(url.lastPathComponent)")
-            say(said)
+            report(said, kept: true)
             // 编辑这张, for a few seconds.
-            if !onRoll { offerEdit(url) }
+            if !onRoll, opened { offerEdit(url) }
             // And into the iPhone's Photos.
-            Task { [weak self] in
+            Task {
                 let outcome: SystemPhotos.Outcome
                 if onRoll { outcome = .off } else { outcome = await SystemPhotos.add(url) }
                 switch outcome {
                 case .added:
                     NSLog("[camera] %@ also in Photos", url.lastPathComponent)
-                    self?.say(said + String(localized: " · 也存到了「照片」"))
+                    self.report(said + String(localized: " · 也存到了「照片」"))
                 case .notAllowed:
                     NSLog("[camera] Photos: not allowed")
-                    self?.say(String(localized: "已存到 SD 卡；「照片」没让存：设置 › Zero EMU › 照片"))
+                    self.report(String(localized: "已存到 SD 卡；「照片」没让存：设置 › Zero EMU › 照片"))
                 case .failed(let message):
                     NSLog("[camera] Photos: not added (%@)", message)
-                    self?.say(String(localized: "已存到 SD 卡；存到「照片」时出错"))
+                    self.report(String(localized: "已存到 SD 卡；存到「照片」时出错"))
                 case .off:
                     break
                 }
             }
         case .failure(let failure):
             NSLog("[camera] not saved: %@", failure.message)
-            say(String(localized: "没能保存：\(failure.message)"))
+            report(String(localized: "没能保存：\(failure.message)"))
         }
         // What was taken stays on the upper screen a moment, as a handheld
         // camera shows it.
@@ -843,12 +1055,23 @@ struct CameraFailure: Error, Sendable { var message: String }
             guard let self else { return }
             withAnimation(.easeOut(duration: 0.2)) { self.review = nil }
             self.busy = false
-            if self.lens == .merge {
+            if self.lens == .merge, self.opened {
                 self.mergeFirst = nil
                 self.mergeStep = .first
                 self.setSide(.outer)
             }
         }
+    }
+
+    /// What is said of a picture or a video kept: on this camera; once it
+    /// has closed (the lid shut over the library's camera, 主菜单 while a
+    /// video was being finished), on the camera open now — whose album is
+    /// read again for what was kept (`kept`).
+    private func report(_ text: String, kept: Bool = false) {
+        if opened { say(text); return }
+        guard let other = Self.lastOpened, other !== self, other.opened else { return }
+        other.say(text)
+        if kept { other.refreshPhotos() }
     }
 
     // MARK: The self-timer
@@ -875,10 +1098,13 @@ struct CameraFailure: Error, Sendable { var message: String }
             }
         }
     }
-    private func cancelCountdown(quietly: Bool = false) {
+    /// The self-timer stopped, and always said (`said`: why, when it was
+    /// not the person who stopped it).
+    private func cancelCountdown(said: String? = nil) {
         countdownTask?.cancel(); countdownTask = nil
         countdown = nil
-        if !quietly { ConsoleSounds.shared.play(.back); say(String(localized: "自拍定时取消了")) }
+        ConsoleSounds.shared.play(.back)
+        say(said ?? String(localized: "自拍定时取消了"))
     }
 
     // MARK: 录像 (11-06)
@@ -917,7 +1143,9 @@ struct CameraFailure: Error, Sendable { var message: String }
             case .denied: beginRecording(sound: false)
             default:
                 AVAudioApplication.requestRecordPermission { granted in
-                    Task { @MainActor [weak self] in self?.beginRecording(sound: granted) }
+                    // (`= self`, written out: the answer's closure holds the model until it comes, as
+                    // before; said so, the compiler no longer remarks on it.)
+                    Task { @MainActor [weak self = self] in self?.beginRecording(sound: granted) }
                 }
             }
             return
@@ -968,18 +1196,31 @@ struct CameraFailure: Error, Sendable { var message: String }
         savingVideo = true
         listenForBreath()
         ConsoleSounds.shared.play(.shutter, atLeast: 0.3)
-        feed.stopRecording { [weak self] result in
-            let outcome: Result<URL, CameraFailure>
-            switch result {
-            case .success(let file):
-                do { outcome = .success(try CameraRoll.saveVideo(from: file)) } catch { outcome = .failure(CameraFailure(message: error.localizedDescription)) }
-            case .failure(let failure):
-                outcome = .failure(failure)
-            }
-            Task { @MainActor in self?.videoSaved(outcome, note: note) }
+        // Finished, onto the card and into Photos even when FoldArc is
+        // leaving the foreground as it stops (the system's time for that).
+        let time = CameraBackgroundTime("FoldArc.camera.video")
+        // The model is held until the video is kept and said: a camera
+        // closed meanwhile (the lid shut over the library's camera, 主菜单)
+        // still puts it into Photos, and the camera open then says so.
+        feed.stopRecording { result in
+            let (outcome, stranded) = Self.keepVideo(result)
+            Task { @MainActor in self.videoSaved(outcome, note: note, stranded: stranded, time: time) }
         }
     }
-    private func videoSaved(_ outcome: Result<URL, CameraFailure>, note: String) {
+    /// A finished recording moved from the temporary folder onto the SD
+    /// card (on any queue); `stranded`: the file left where it was written
+    /// when it could not be moved.
+    nonisolated static func keepVideo(_ result: Swift.Result<URL, CameraFailure>) -> (Result<URL, CameraFailure>, URL?) {
+        switch result {
+        case .success(let file):
+            do { return (.success(try CameraRoll.saveVideo(from: file)), nil) } catch {
+                return (.failure(CameraFailure(message: error.localizedDescription)), FileManager.default.fileExists(atPath: file.path) ? file : nil)
+            }
+        case .failure(let failure):
+            return (.failure(failure), nil)
+        }
+    }
+    private func videoSaved(_ outcome: Result<URL, CameraFailure>, note: String, stranded: URL? = nil, time: CameraBackgroundTime? = nil) {
         savingVideo = false
         listenForBreath()
         switch outcome {
@@ -987,24 +1228,43 @@ struct CameraFailure: Error, Sendable { var message: String }
             NSLog("[camera] video saved %@/%@", url.deletingLastPathComponent().lastPathComponent, url.lastPathComponent)
             refreshPhotos()
             let said = note + String(localized: "已保存 \(url.lastPathComponent)")
-            say(said)
-            Task { [weak self] in
+            report(said, kept: true)
+            Task {
                 switch await SystemPhotos.add(url, video: true) {
                 case .added:
                     NSLog("[camera] %@ also in Photos", url.lastPathComponent)
-                    self?.say(said + String(localized: " · 也存到了「照片」"))
+                    self.report(said + String(localized: " · 也存到了「照片」"))
                 case .notAllowed:
-                    self?.say(String(localized: "已存到 SD 卡；「照片」没让存：设置 › Zero EMU › 照片"))
+                    self.report(String(localized: "已存到 SD 卡；「照片」没让存：设置 › Zero EMU › 照片"))
                 case .failed(let message):
                     NSLog("[camera] Photos: video not added (%@)", message)
-                    self?.say(String(localized: "已存到 SD 卡；存到「照片」时出错"))
+                    self.report(String(localized: "已存到 SD 卡；存到「照片」时出错"))
                 case .off:
                     break
                 }
+                time?.end()
             }
         case .failure(let failure):
             NSLog("[camera] video not saved: %@", failure.message)
-            say(String(localized: "录像没保存下来：\(failure.message)"))
+            guard let stranded else {
+                report(String(localized: "录像没保存下来：\(failure.message)"))
+                time?.end()
+                return
+            }
+            // Written, but not onto the card (its numbers used up, …): it
+            // goes into Photos instead, and is said; kept where it is otherwise.
+            Task {
+                let outcome = await SystemPhotos.add(stranded, video: true)
+                if case .added = outcome {
+                    try? FileManager.default.removeItem(at: stranded)
+                    NSLog("[camera] video: not onto the card (%@), into Photos", failure.message)
+                    self.report(note + String(localized: "SD 卡没存上（\(failure.message)），这段录像存进了「照片」"))
+                } else {
+                    NSLog("[camera] video: not onto the card (%@), not into Photos either; left at %@", failure.message, stranded.lastPathComponent)
+                    self.report(String(localized: "录像没保存下来：\(failure.message)"))
+                }
+                time?.end()
+            }
         }
     }
 
@@ -1016,6 +1276,14 @@ struct CameraFailure: Error, Sendable { var message: String }
         // Pro's page over the camera has the keys while it is up.
         if let proPage { return proPage.handle(key, down: down) }
         guard down else { return true }
+        // On the cover the album's editor, its question and 冲洗 wait for the
+        // touch screen inside (the cover says so): their keys, and 删除 (whose
+        // question is drawn inside only), are not taken there.
+        if deck != .screens, phase == .album, busyInside || key == .x {
+            ConsoleHaptics.shared.play(.sliderStop, .press)
+            say(busyInside ? busyInsideWhy : String(localized: "删除照片要打开 Duo，在下屏删"))
+            return true
+        }
         if confirmingDelete {
             switch key {
             case .a: deleteChosen()
@@ -1071,11 +1339,14 @@ struct CameraFailure: Error, Sendable { var message: String }
             switch key {
             case .left: moveInAlbum(-1)
             case .right: moveInAlbum(1)
-            case .up: moveInAlbum(-Self.albumColumns)
-            case .down: moveInAlbum(Self.albumColumns)
-            case .l: turnAlbumPage(-1)
-            case .r: turnAlbumPage(1)
-            case .a: if albumPhoto?.isVideo == true { togglePlay() } else { startDoodle() }
+            case .up: moveInAlbum(-albumStep.columns)
+            case .down: moveInAlbum(albumStep.columns)
+            case .l: if deck == .screens { turnAlbumPage(-1) } else { moveInAlbum(-albumStep.page) }
+            case .r: if deck == .screens { turnAlbumPage(1) } else { moveInAlbum(albumStep.page) }
+            case .a:
+                if albumPhoto?.isVideo == true { togglePlay() }
+                else if deck == .screens { startDoodle() }
+                else { say(String(localized: "编辑照片要打开 Duo，在下屏画")) }
             case .x: askDelete()
             case .b: closeAlbum()
             default: break
@@ -1108,7 +1379,7 @@ struct CameraFailure: Error, Sendable { var message: String }
             case .up, .down, .left, .right: toggleLeveler()
             case .y: openBodies()    // Round 32 (机型): Y opens the picker (the pill does too).
             case .b:
-                if countdown != nil { cancelCountdown() } else if mergeStep == .second { restartMerge() } else if sheetShots > 0 { restartSheet() }
+                if countdown != nil { cancelCountdown() } else if canRestart { restart() }
             default: break
             }
         case .denied, .failed, .closed:
@@ -1128,6 +1399,14 @@ struct CameraFailure: Error, Sendable { var message: String }
         manualOpen = false
         proPage = nil
         if bodiesOpen { closeBodies() }
+        // A question asked on the touch screen inside is not left standing
+        // where it is not drawn (the cover would take a key for it unseen).
+        if next != .screens {
+            confirmingDelete = false
+            doodle?.askingDiscard = false
+        } else {
+            deckAlbumGrid = nil
+        }
         NSLog("[camera] deck: %@", next.rawValue)
         #if os(iOS)
         OrientationTrace.shared.event("camera deck \(before.rawValue) -> \(next.rawValue)")
@@ -1196,7 +1475,12 @@ struct CameraFailure: Error, Sendable { var message: String }
     }
     func toggleDateStamp() {
         let next = !shooting.dateStamp
-        setShooting(next ? String(localized: "日期：印在照片右下角") : String(localized: "日期：不印")) { $0.dateStamp = next }
+        // A body that prints its own date (or its slip's) keeps printing it:
+        // said, so that the key does not look as if it did nothing.
+        let own = shownBody.hasDateStamp
+        let said = own ? String(localized: "「\(shownBody.title)」自己印日期，这个开关管别的机型")
+            : (next ? String(localized: "日期：印在照片右下角") : String(localized: "日期：不印"))
+        setShooting(said) { $0.dateStamp = next }
     }
     func resetShooting() {
         setShooting(String(localized: "相机设置还原了")) { $0 = CameraShooting() }
@@ -1263,6 +1547,10 @@ struct CameraFailure: Error, Sendable { var message: String }
     }
     private func setSide(_ next: CameraSide, store: Bool = true) {
         guard next != side else { return }
+        // The camera changed for the person (the tent turning it round): a
+        // video is kept as far as it went, a self-timer stops — both said.
+        if recording { stopRecording(note: String(localized: "换了镜头，录像停了 · ")) }
+        if countdown != nil { cancelCountdown(said: String(localized: "换了镜头，自拍定时取消了")) }
         side = next
         if store, lens != .merge { UserDefaults.standard.set(next.rawValue, forKey: Self.sideKey) }
         // The other camera may have no ultra wide: it says so when it starts.
@@ -1295,8 +1583,10 @@ struct CameraFailure: Error, Sendable { var message: String }
     private func refreshBodySamples() {
         samplesRound += 1
         let round = samplesRound
+        // (Each card at its body's own 浓淡, as it takes pictures now.)
+        let strengths: [CameraBody: Double] = Dictionary(uniqueKeysWithValues: CameraBody.allCases.filter { $0 != .native }.map { ($0, CameraBodyStrength.value(strengthStep(of: $0))) })
         feed.sample { [weak self] plain in
-            CameraBodySamples.make(from: plain) { body, picture in
+            CameraBodySamples.make(from: plain, strengths: strengths) { body, picture in
                 DispatchQueue.main.async { MainActor.assumeIsolated {
                     guard let self, self.samplesRound == round else { return }
                     self.bodySamples[body] = picture
@@ -1327,6 +1617,7 @@ struct CameraFailure: Error, Sendable { var message: String }
     /// 浓淡 a step lighter or stronger, for the body shown (kept for it).
     func stepBodyStrength(_ delta: Int) {
         guard phase == .live || phase == .starting, !busy, countdown == nil else { return }
+        guard !recording else { refuseWhileRecording(); return }
         let target = shownBody
         guard target != .native else {
             ConsoleHaptics.shared.play(.sliderStop, .press)
@@ -1345,11 +1636,22 @@ struct CameraFailure: Error, Sendable { var message: String }
         NSLog("[camera] body strength: %@ %d", target.rawValue, next)
     }
     /// The body in use (the lens row's pinned chips and the picker's cards).
-    func chooseBody(_ next: CameraBody) {
-        guard phase == .live || phase == .starting, !busy, countdown == nil else { return }
-        guard next.isOpen else { lockedBody(next); return }
+    /// `fromControl`: from the Camera Control's menu (each card passed under
+    /// the finger, not only the one let go on).
+    func chooseBody(_ next: CameraBody, fromControl: Bool = false) {
+        guard phase == .live || phase == .starting, !busy, countdown == nil else {
+            #if os(iOS)
+            if fromControl { feed.syncControls(body: body) }
+            #endif
+            return
+        }
+        // 录像 (05-2: recording, the picture's look is not changed).
+        guard !recording else { refuseWhileRecording(); return }
+        guard next.isOpen else { lockedBody(next, fromControl: fromControl); return }
         bodyCursor = next
         guard next != body else { if bodiesOpen { say(String(localized: "机型：\(next.title)")) }; return }
+        // (A till prints one slip: a sheet begun with the lens of several goes, 普通 again.)
+        if next.recipe.thermal != nil, lens.sheetCount > 1 { choose(.normal) }
         body = next
         UserDefaults.standard.set(next.rawValue, forKey: CameraBody.defaultsKey)
         feed.configure(settings)
@@ -1365,8 +1667,8 @@ struct CameraFailure: Error, Sendable { var message: String }
     /// Chosen again, or from anywhere else, Pro's page comes up over the
     /// camera's two screens; on the cover, where it cannot, the words say
     /// where it is.
-    private func lockedBody(_ next: CameraBody) {
-        if bodiesOpen, bodyCursor != next {
+    private func lockedBody(_ next: CameraBody, fromControl: Bool = false) {
+        if bodiesOpen, bodyCursor != next, !fromControl {
             bodyCursor = next
             feed.configure(settings)
             ConsoleSounds.shared.play(.move)
@@ -1377,6 +1679,12 @@ struct CameraFailure: Error, Sendable { var message: String }
         // (The Camera Control's menu goes back to the body in use.)
         feed.syncControls(body: body)
         #endif
+        // From the Camera Control's menu (a finger sliding along it): said,
+        // not Pro's page over everything.
+        if fromControl {
+            say(String(localized: "「\(next.title)」是典藏卡带的机型：在「系统设置 › 典藏卡带」里开通"))
+            return
+        }
         if showPro() { return }
         ConsoleHaptics.shared.play(.sliderStop, .press)
         say(String(localized: "「\(next.title)」是典藏卡带的机型：打开掌机，在「系统设置 › 典藏卡带」里开通"))
@@ -1426,6 +1734,13 @@ struct CameraFailure: Error, Sendable { var message: String }
         guard phase == .live || phase == .starting, !busy, countdown == nil else { return }
         guard mode == .photo || next.records else { say(String(localized: "「\(next.title)」只能拍照：先切回「拍照」")); return }
         guard next != lens else { showBanner(next); return }
+        guard !recording else { refuseWhileRecording(); return }
+        // A till prints one slip of one picture: no sheet of several there.
+        guard next.sheetCount <= 1 || body.recipe.thermal == nil else {
+            ConsoleHaptics.shared.play(.sliderStop, .press)
+            say(String(localized: "「\(body.title)」这台只出单张：\(next.title)用不了"))
+            return
+        }
         lens = next
         UserDefaults.standard.set(next.rawValue, forKey: Self.lensKey)
         ConsoleSounds.shared.play(.move)
@@ -1445,6 +1760,21 @@ struct CameraFailure: Error, Sendable { var message: String }
         #endif
         showBanner(next)
         NSLog("[camera] lens %@", next.rawValue)
+    }
+    /// 录像: the lens, the body and its 浓淡 stay as they are while a video
+    /// is written (05-2: the tools go grey while recording) — said, with a
+    /// bump, wherever one is pressed.
+    private func refuseWhileRecording() {
+        ConsoleHaptics.shared.play(.sliderStop, .press)
+        say(String(localized: "录像中不能换：先停下"))
+    }
+    /// A sheet (两联, 四连拍) or 合体 begun can be begun again: B, or 重来.
+    var canRestart: Bool { (lens == .merge && mergeStep == .second) || (lens.sheetCount > 1 && sheetShots > 0) }
+    /// 重来 (the touch screen's, the cover's): what was taken of the sheet,
+    /// or 合体's first picture, is let go.
+    func restart() {
+        guard phase == .live || phase == .starting, !busy, countdown == nil else { return }
+        if lens == .merge, mergeStep == .second { restartMerge() } else if sheetShots > 0 { restartSheet() }
     }
     /// B with a sheet begun: its pictures are let go.
     private func restartSheet() {
@@ -1537,7 +1867,7 @@ struct CameraFailure: Error, Sendable { var message: String }
         #if os(iOS)
         if level.available {
             screen.levelDemo = false
-            level.start { [weak self] roll in self?.screen.roll = roll }
+            level.start(orientation: { [weak self] in self?.levelOrientation() ?? CameraLevel.windowOrientation() }) { [weak self] roll in self?.screen.roll = roll }
             return
         }
         #endif
@@ -1553,6 +1883,35 @@ struct CameraFailure: Error, Sendable { var message: String }
             }
         }
     }
+    #if os(iOS)
+    /// The way the picture stands against the iPhone's motion sensor, for
+    /// the level, as an iPhone's interface would be turned for it. On the
+    /// cover's deck (and the tent): by how the shut console is held — the
+    /// deck turns with the hold, the window stays upright. On the Duo's inner
+    /// display: the window's interface is a quarter on from the device's
+    /// (FoldArcApp's innerInterface(held:): the handheld's pose is the
+    /// device's landscapeRight, its interface portraitUpsideDown), so the
+    /// device's way is read back from it. Elsewhere: the window's.
+    private func levelOrientation() -> UIInterfaceOrientation {
+        if deck != .screens {
+            switch coverHold {
+            case .portrait: return .portrait
+            case .clockwise: return .landscapeLeft
+            case .counterclockwise: return .landscapeRight
+            case .upsideDown: return .portraitUpsideDown
+            }
+        }
+        let window = CameraLevel.windowOrientation()
+        guard DeviceShape.hasHinge, DisplayRoleMonitor.shared.isOuter == false else { return window }
+        switch window {
+        case .portraitUpsideDown: return .landscapeLeft
+        case .portrait: return .landscapeRight
+        case .landscapeLeft: return .portrait
+        case .landscapeRight: return .portraitUpsideDown
+        default: return window
+        }
+    }
+    #endif
     private func stopLevel() {
         #if os(iOS)
         level.stop()
@@ -1596,11 +1955,22 @@ struct CameraFailure: Error, Sendable { var message: String }
 
     // MARK: The album
 
+    private var refreshStamp = 0
+    private var refreshSelect: URL?
     /// `select`: that picture becomes the album's chosen one (a copy just
     /// made by the editor).
     func refreshPhotos(select: URL? = nil) {
-        // (The frames still on a film's roll are not among them.)
+        // (The frames still on a film's roll are not among them — the roll
+        // as kept: another camera may have put a frame on it.)
+        let kept = UserDefaults.standard.stringArray(forKey: Self.rollKey) ?? []
+        if kept != rollFrames { rollFrames = kept }
         let onRoll = Set(rollFrames)
+        // Only the newest reading counts: one begun before a delete or a
+        // save, and done after a later one, is not shown (the picture to
+        // choose waits for it).
+        refreshStamp += 1
+        let stamp = refreshStamp
+        if let select { refreshSelect = select }
         Task { [weak self] in
             let (photos, free, size, gone) = await Task.detached(priority: .utility) { () -> ([CameraPhoto], Int64?, Int64?, Set<String>) in
                 let all = CameraRoll.list()
@@ -1609,7 +1979,7 @@ struct CameraFailure: Error, Sendable { var message: String }
                 let gone = all.isEmpty ? Set<String>() : onRoll.subtracting(all.map(\.name))
                 return (photos, CameraRoll.freeBytes(), CameraRoll.averagePictureBytes(photos), gone)
             }.value
-            guard let self else { return }
+            guard let self, self.refreshStamp == stamp else { return }
             if !gone.isEmpty {
                 self.rollFrames.removeAll { gone.contains($0) }
                 UserDefaults.standard.set(self.rollFrames, forKey: Self.rollKey)
@@ -1623,7 +1993,9 @@ struct CameraFailure: Error, Sendable { var message: String }
             }
             self.pictureBytes = size
             self.remaining = CameraFileNames.remaining(count: photos.count, freeBytes: free, pictureBytes: size)
-            if let select, let index = photos.firstIndex(where: { $0.url == select }) { self.albumIndex = index }
+            let chosen = self.refreshSelect
+            self.refreshSelect = nil
+            if let chosen, let index = photos.firstIndex(where: { $0.url == chosen }) { self.albumIndex = index }
             if self.albumIndex >= photos.count { self.albumIndex = max(0, photos.count - 1) }
             if self.phase == .album { self.loadAlbumImage() }
         }
@@ -1657,17 +2029,21 @@ struct CameraFailure: Error, Sendable { var message: String }
     /// up. (Only pictures taken with the film camera's own back, on the
     /// cover; the files are on the SD card all along.)
     static let rollLength = 24
-    private static let rollKey = "camera.roll.frames"
+    private static let rollKey = CameraRoll.rollKey
     @Published private(set) var rollFrames: [String] = UserDefaults.standard.stringArray(forKey: CameraAppModel.rollKey) ?? []
     /// The film camera's own back is being worn (the cover's deck says).
     var filmBackWorn = false
     var onFilm: Bool { filmBackWorn && CameraShellSkin.worn(by: body, album: false) == .film }
     var rollLeft: Int { max(0, Self.rollLength - rollFrames.count) }
-    /// True when the picture just saved went onto the roll.
+    /// The picture just saved goes onto the roll (taken with the film back:
+    /// the caller knows, from the moment of the shutter). True.
     private func keepOnRoll(_ url: URL) -> Bool {
-        guard onFilm else { return false }
-        rollFrames.append(url.lastPathComponent)
-        UserDefaults.standard.set(rollFrames, forKey: Self.rollKey)
+        // (As kept, not as this camera last read it: another camera may
+        // have put a frame on it since.)
+        var frames = UserDefaults.standard.stringArray(forKey: Self.rollKey) ?? []
+        frames.append(url.lastPathComponent)
+        rollFrames = frames
+        UserDefaults.standard.set(frames, forKey: Self.rollKey)
         return true
     }
     /// 冲洗这一卷: its frames come onto the light table, and go into the
@@ -1689,20 +2065,34 @@ struct CameraFailure: Error, Sendable { var message: String }
     }
 
     func openAlbum() {
+        if recording || savingVideo, phase == .live || phase == .starting {
+            ConsoleHaptics.shared.play(.sliderStop, .press)
+            say(recording ? String(localized: "录像中不能看相册：先停下") : String(localized: "正在保存录像，稍等"))
+            return
+        }
         guard phase == .live || phase == .starting, !busy, countdown == nil, !recording, !savingVideo else { return }
         ConsoleSounds.shared.play(.select)
         manualOpen = false
         feed.stop()
         phase = .album
+        takeCarriedDarkroom()
         albumIndex = 0
         screen.face = nil
-        refreshPhotos()
+        refreshPhotos(select: Self.unfinished.last?.url)
         loadAlbumImage()
+        sayUnfinished()
         NSLog("[camera] album: %d photos", photos.count)
+    }
+    /// Round 33: an edit left unfinished: the album, opened on its picture, says it is still there.
+    private func sayUnfinished() {
+        guard !Self.unfinished.isEmpty else { return }
+        say(String(localized: "上次没画完的还在：点「编辑」接着画"))
     }
     func closeAlbum() {
         guard phase == .album, doodle == nil, darkroom == nil else { return }
         playing = nil
+        doodleFromCamera = false
+        deckAlbumGrid = nil
         ConsoleSounds.shared.play(.back)
         // Round 32: the album as a program of its own: out is out.
         if albumOnly { leave(); return }
@@ -1714,7 +2104,9 @@ struct CameraFailure: Error, Sendable { var message: String }
     /// (`quiet`: without the console's own sound — a body's album has its own.)
     func chooseInAlbum(_ index: Int, quiet: Bool = false) {
         guard photos.indices.contains(index), doodle == nil else { return }
-        if index != albumIndex { playing = nil }
+        // (Another picture chosen: 编辑这张's way back to the camera is over —
+        // its picture may not have opened.)
+        if index != albumIndex { playing = nil; doodleFromCamera = false }
         if index != albumIndex, !quiet { ConsoleSounds.shared.play(.move) }
         albumIndex = index
         loadAlbumImage()
@@ -1729,7 +2121,7 @@ struct CameraFailure: Error, Sendable { var message: String }
         guard !photos.isEmpty, doodle == nil else { return }
         let page = min(albumPages - 1, max(0, albumPage + delta))
         guard page != albumPage else { ConsoleHaptics.shared.play(.sliderStop, .press); return }
-        chooseInAlbum(min(photos.count - 1, page * Self.albumPageSize))
+        chooseInAlbum(min(photos.count - 1, page * albumPageSize))
     }
     private func loadAlbumImage() {
         guard photos.indices.contains(albumIndex) else { albumImage = nil; albumDuration = nil; return }
@@ -1763,6 +2155,13 @@ struct CameraFailure: Error, Sendable { var message: String }
     }
     /// The video played to its end.
     func playedToEnd() { playing = nil }
+    /// A video of the album that could not be played (CameraVideoPlayer):
+    /// said on the camera open now (its 播放 is ended by the player).
+    static func videoFailed() {
+        guard let camera = lastOpened, camera.opened else { return }
+        NSLog("[camera] album: a video could not be played")
+        camera.say(String(localized: "这段视频放不了"))
+    }
     func askDelete() {
         guard phase == .album, photos.indices.contains(albumIndex) else { return }
         ConsoleSounds.shared.play(.select)
@@ -1776,10 +2175,16 @@ struct CameraFailure: Error, Sendable { var message: String }
         do {
             try CameraRoll.delete(photo)
             thumbnails.forget(photo.url)
+            // (an edit left unfinished on it goes with it)
+            Self.unfinished.removeAll { $0.url == photo.url }
             photos.remove(at: albumIndex)
             albumIndex = min(albumIndex, max(0, photos.count - 1))
             remaining = CameraFileNames.remaining(count: photos.count, freeBytes: CameraRoll.freeBytes(), pictureBytes: pictureBytes)
             loadAlbumImage()
+            // (Read again: a reading begun before the delete is not shown;
+            // a till's slip read for the name goes — the name can come again.)
+            RegisterSlips.shared.forget(photo.url)
+            refreshPhotos()
             ConsoleSounds.shared.play(.back)
             say(String(localized: "已删除 \(photo.name)"))
             NSLog("[camera] deleted %@", photo.name)
@@ -1804,7 +2209,14 @@ struct CameraFailure: Error, Sendable { var message: String }
             self.doodleLoading = false
             guard self.phase == .album, self.doodle == nil else { return }
             guard let image else { self.say(String(localized: "这张照片打不开")); return }
-            self.doodle = PhotoDoodle(photo: photo, image: image)
+            // (round 33: what was drawn on it when the program last closed in the middle, if anything was)
+            let left = Self.unfinished.last { $0.url == photo.url }?.marks
+            Self.unfinished.removeAll { $0.url == photo.url }
+            self.doodle = PhotoDoodle(photo: photo, image: image, marks: left ?? [])
+            if let left {
+                self.say(String(localized: "接着画上次没画完的"))
+                NSLog("[camera] edit: %@ goes on from %d marks left unfinished", photo.name, left.count)
+            }
             NSLog("[camera] edit: %@ (%dx%d)", photo.name, image.width, image.height)
         }
     }
@@ -1925,11 +2337,12 @@ struct CameraFailure: Error, Sendable { var message: String }
         room.saving = true
         darkroom = room
         let name = room.body.title
-        Task { [weak self] in
+        // (Held until the picture is kept, as a picture taken is.)
+        Task {
             let outcome = await Task.detached(priority: .userInitiated) { () -> Result<URL, CameraFailure> in
                 do { return .success(try CameraRoll.save(data)) } catch { return .failure(CameraFailure(message: error.localizedDescription)) }
             }.value
-            self?.darkroomSaved(outcome, body: name)
+            self.darkroomSaved(outcome, body: name)
         }
     }
     private func darkroomSaved(_ outcome: Result<URL, CameraFailure>, body name: String) {
@@ -1938,19 +2351,20 @@ struct CameraFailure: Error, Sendable { var message: String }
             NSLog("[camera] darkroom: saved %@", url.lastPathComponent)
             darkroom = nil
             ConsoleSounds.shared.play(.star)
+            RegisterSlips.shared.forget(url)
             let said = String(localized: "用「\(name)」冲好了，存为 \(url.lastPathComponent)")
-            say(said)
+            report(said, kept: true)
             refreshPhotos(select: url)
-            Task { [weak self] in
+            Task {
                 switch await SystemPhotos.add(url) {
                 case .added:
                     NSLog("[camera] %@ also in Photos", url.lastPathComponent)
-                    self?.say(said + String(localized: " · 也存到了「照片」"))
+                    self.report(said + String(localized: " · 也存到了「照片」"))
                 case .notAllowed:
-                    self?.say(String(localized: "已存到 SD 卡；「照片」没让存：设置 › Zero EMU › 照片"))
+                    self.report(String(localized: "已存到 SD 卡；「照片」没让存：设置 › Zero EMU › 照片"))
                 case .failed(let message):
                     NSLog("[camera] Photos: not added (%@)", message)
-                    self?.say(String(localized: "已存到 SD 卡；存到「照片」时出错"))
+                    self.report(String(localized: "已存到 SD 卡；存到「照片」时出错"))
                 case .off:
                     break
                 }
@@ -1958,7 +2372,7 @@ struct CameraFailure: Error, Sendable { var message: String }
         case .failure(let failure):
             NSLog("[camera] darkroom: not saved: %@", failure.message)
             darkroom?.saving = false
-            say(String(localized: "没能保存：\(failure.message)"))
+            report(String(localized: "没能保存：\(failure.message)"))
         }
     }
 
@@ -1970,10 +2384,13 @@ struct CameraFailure: Error, Sendable { var message: String }
         openAlbum()
         guard phase == .album else { return }
         doodleFromCamera = true
+        let onRoll = Set(rollFrames)
         Task { [weak self] in
-            // The list read again (the new picture in it) before it is opened.
-            let photos = await Task.detached(priority: .utility) { CameraRoll.list() }.value
-            guard let self, self.phase == .album else { return }
+            // The list read again (the new picture in it) before it is opened
+            // (the frames still on a film's roll not among them).
+            let photos = await Task.detached(priority: .utility) { CameraRoll.list().filter { !onRoll.contains($0.name) } }.value
+            guard let self, self.phase == .album else { self?.doodleFromCamera = false; return }
+            self.refreshStamp += 1
             self.photos = photos
             self.albumIndex = photos.firstIndex { $0.url == url } ?? 0
             self.loadAlbumImage()
@@ -2015,11 +2432,12 @@ struct CameraFailure: Error, Sendable { var message: String }
             say(String(localized: "没能另存：画面没生成出来"))
             return
         }
-        Task { [weak self] in
+        // (Held until the picture is kept, as a picture taken is.)
+        Task {
             let outcome = await Task.detached(priority: .userInitiated) { () -> Result<URL, CameraFailure> in
                 do { return .success(try CameraRoll.save(data)) } catch { return .failure(CameraFailure(message: error.localizedDescription)) }
             }.value
-            self?.doodleSaved(outcome, from: original)
+            self.doodleSaved(outcome, from: original)
         }
     }
     private func doodleSaved(_ outcome: Result<URL, CameraFailure>, from original: String) {
@@ -2028,24 +2446,25 @@ struct CameraFailure: Error, Sendable { var message: String }
             NSLog("[camera] edit: saved %@ (from %@)", url.lastPathComponent, original)
             doodle = nil
             ConsoleSounds.shared.play(.star)
+            RegisterSlips.shared.forget(url)
             let said = String(localized: "另存为 \(url.lastPathComponent)，原来的 \(original) 还在")
-            say(said)
+            report(said, kept: true)
             if doodleFromCamera {
                 backToCameraAfterDoodle()
                 refreshPhotos()
             } else {
                 refreshPhotos(select: url)
             }
-            Task { [weak self] in
+            Task {
                 switch await SystemPhotos.add(url) {
                 case .added:
                     NSLog("[camera] %@ also in Photos", url.lastPathComponent)
-                    self?.say(said + String(localized: " · 也存到了「照片」"))
+                    self.report(said + String(localized: " · 也存到了「照片」"))
                 case .notAllowed:
-                    self?.say(String(localized: "已存到 SD 卡；「照片」没让存：设置 › Zero EMU › 照片"))
+                    self.report(String(localized: "已存到 SD 卡；「照片」没让存：设置 › Zero EMU › 照片"))
                 case .failed(let message):
                     NSLog("[camera] Photos: not added (%@)", message)
-                    self?.say(String(localized: "已存到 SD 卡；存到「照片」时出错"))
+                    self.report(String(localized: "已存到 SD 卡；存到「照片」时出错"))
                 case .off:
                     break
                 }
@@ -2053,7 +2472,7 @@ struct CameraFailure: Error, Sendable { var message: String }
         case .failure(let failure):
             NSLog("[camera] edit: not saved: %@", failure.message)
             doodle?.saving = false
-            say(String(localized: "没能另存：\(failure.message)"))
+            report(String(localized: "没能另存：\(failure.message)"))
         }
     }
     private func backToCameraAfterDoodle() {
@@ -2160,8 +2579,16 @@ struct CameraTopScreen: View {
                 case .album:
                     CameraAlbumTop(model: model, s: s)
                 case .denied:
-                    CameraNotice(symbol: "camera.fill", title: String(localized: "Zero EMU 没有使用相机的权限"),
-                                 detail: String(localized: "到 iPhone 的 设置 › Zero EMU 打开「相机」，或点下屏的「打开设置」。"), s: s)
+                    // (On the cover there is no touch screen with 打开设置:
+                    // the key is here, under the words.)
+                    if model.deck == .screens {
+                        CameraNotice(symbol: "camera.fill", title: String(localized: "Zero EMU 没有使用相机的权限"),
+                                     detail: String(localized: "到 iPhone 的 设置 › Zero EMU 打开「相机」，或点下屏的「打开设置」。"), s: s)
+                    } else {
+                        CameraNotice(symbol: "camera.fill", title: String(localized: "Zero EMU 没有使用相机的权限"),
+                                     detail: String(localized: "到 iPhone 的 设置 › Zero EMU 打开「相机」，或点下面的「打开设置」。"), s: s,
+                                     button: (String(localized: "打开设置"), { model.openSystemSettings() }))
+                    }
                 case .failed(let message):
                     CameraNotice(symbol: "exclamationmark.triangle.fill", title: String(localized: "相机打不开"), detail: message, s: s)
                 case .closed, .starting, .live:
@@ -2226,15 +2653,32 @@ private struct CameraNotice: View {
     var title: String
     var detail: String
     var s: Double
+    /// A key under the words (打开设置 where no touch screen inside has it:
+    /// the cover's deck, the tent).
+    var button: (title: String, action: () -> Void)? = nil
     var body: some View {
-        VStack(spacing: 8 * s) {
-            Image(systemName: symbol).font(.system(size: 28 * s, weight: .semibold)).foregroundStyle(.white.opacity(0.8))
-            Text(title).font(.system(size: 15 * s, weight: .bold, design: .rounded)).foregroundStyle(.white)
-            Text(detail).font(.system(size: 10.5 * s, weight: .medium)).foregroundStyle(.white.opacity(0.7))
-                .multilineTextAlignment(.center).padding(.horizontal, 30 * s)
+        VStack(spacing: 12 * s) {
+            VStack(spacing: 8 * s) {
+                Image(systemName: symbol).font(.system(size: 28 * s, weight: .semibold)).foregroundStyle(.white.opacity(0.8))
+                Text(title).font(.system(size: 15 * s, weight: .bold, design: .rounded)).foregroundStyle(.white)
+                Text(detail).font(.system(size: 10.5 * s, weight: .medium)).foregroundStyle(.white.opacity(0.7))
+                    .multilineTextAlignment(.center).padding(.horizontal, 30 * s)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("camera-notice")
+            if let button {
+                Button(action: button.action) {
+                    Label(button.title, systemImage: "gear")
+                        .font(.system(size: 13 * s, weight: .bold, design: .rounded)).foregroundStyle(.black)
+                        .padding(.horizontal, 16 * s)
+                        .frame(minHeight: max(44, 30 * s))
+                        .background(Capsule().fill(Color.white))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(MenuPressStyle())
+                .accessibilityIdentifier("camera-notice-settings")
+            }
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("camera-notice")
     }
 }
 
@@ -2256,12 +2700,15 @@ private struct CameraLiveTop: View {
                 if let image = screen.image {
                     Image(decorative: image, scale: 1).resizable().interpolation(.none)
                         .frame(width: w, height: h)
-                } else {
-                    VStack(spacing: 8 * s) {
-                        ProgressView().tint(.white.opacity(0.7))
-                        Text(model.phase == .closed ? "" : "正在打开\(model.side.title)…")
-                            .font(.system(size: 11 * s, weight: .semibold, design: .rounded)).foregroundStyle(.white.opacity(0.7))
+                    // The camera started again (FoldArc back, the Duo opened or
+                    // shut): the last picture of the time before is not live —
+                    // dimmed under 正在打开 until the first new one comes.
+                    if model.phase == .starting {
+                        Color.black.opacity(0.55)
+                        opening.accessibilityIdentifier("camera-opening")
                     }
+                } else {
+                    opening
                 }
                 if let review = model.review {
                     // What was taken, as the screen shows it (its middle 5:3).
@@ -2313,6 +2760,15 @@ private struct CameraLiveTop: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityValue("\(model.side.title) · \(model.lens.title) · 剩余 \(CameraFileNames.remainingText(model.remaining)) 张")
+    }
+
+    /// 正在打开外侧相机… with its wheel.
+    private var opening: some View {
+        VStack(spacing: 8 * s) {
+            ProgressView().tint(.white.opacity(0.7))
+            Text(model.phase == .closed ? "" : "正在打开\(model.side.title)…")
+                .font(.system(size: 11 * s, weight: .semibold, design: .rounded)).foregroundStyle(.white.opacity(0.7))
+        }
     }
 
     private var topStrip: some View {
@@ -2559,7 +3015,9 @@ private struct CameraAlbumTop: View {
                     }
                 } else if model.photos.isEmpty {
                     CameraNotice(symbol: "photo.on.rectangle", title: String(localized: "还没有照片"),
-                                 detail: model.albumOnly ? String(localized: "主菜单的「相机」拍一张，就会在这里。") : String(localized: "回到拍照，按 L、R 或 A 拍一张。"), s: s)
+                                 // (I-30: 导入, beside it in the bar, said too.)
+                                 detail: model.albumOnly ? String(localized: "主菜单的「相机」拍一张，或点「导入」从 iPhone 的「照片」里挑一张，就会在这里。")
+                                     : String(localized: "回到拍照拍一张，或点「导入」从 iPhone 的「照片」里挑一张，就会在这里。"), s: s)
                 } else {
                     if let image = model.albumImage {
                         Image(decorative: image, scale: 1).resizable().interpolation(.none).scaledToFit()
@@ -2626,17 +3084,23 @@ private struct CameraAlbumTop: View {
 
 struct CameraBottomScreen: View {
     @ObservedObject var model: CameraAppModel
+    /// A controller connected: its keys can be named on the whole display too.
+    @ObservedObject private var pads = GameControllerInput.shared
     var body: some View {
         GeometryReader { proxy in
             let s = max(0.45, proxy.size.width / 400)
+            // The whole of a phone's display under the picture (CameraFullScreen) is taller than wide; a console's LCD is not.
+            let tall = proxy.size.height > proxy.size.width * 1.1
+            // (Keys are named where there are keys: the console's, a controller's.)
+            let keys = !tall || pads.padName != nil
             ZStack {
-                SystemMenuBackdrop(palette: .standard)
+                SystemMenuBackdrop(palette: FixedMenuStyle.backdrop)
                 switch model.phase {
                 case .album:
                     if let doodle = model.doodle {
                         DoodleBottom(model: model, doodle: doodle, s: s)
                     } else if let room = model.darkroom {
-                        CameraDarkroomBottom(model: model, room: room, s: s)
+                        CameraDarkroomBottom(model: model, room: room, s: s, keys: keys)
                     } else {
                         CameraAlbumBottom(model: model, thumbnails: model.thumbnails, s: s)
                     }
@@ -2645,10 +3109,10 @@ struct CameraBottomScreen: View {
                 case .failed:
                     noticeBottom(text: String(localized: "相机现在打不开。回到主菜单，过一会儿再试。"), button: nil, s: s) {}
                 case .closed, .starting, .live:
-                    CameraControls(model: model, thumbnails: model.thumbnails, s: s)
+                    CameraControls(model: model, thumbnails: model.thumbnails, s: s, tall: tall)
                 }
                 if model.manualOpen { CameraManualPanel(model: model, s: s).transition(.opacity) }
-                if model.bodiesOpen { CameraBodyPanel(model: model, s: s).transition(.opacity) }
+                if model.bodiesOpen { CameraBodyPanel(model: model, s: s, keys: keys).transition(.opacity) }
                 if model.confirmingDelete { CameraDeleteDialog(model: model, s: s) }
                 // Zero EMU Pro's page over the camera (its lower screen).
                 if let page = model.proPage, let session = model.session {
@@ -2675,7 +3139,7 @@ struct CameraBottomScreen: View {
             Text(text).font(.system(size: 12 * s, weight: .semibold)).multilineTextAlignment(.center).padding(.horizontal, 24 * s)
             HStack(spacing: 10 * s) {
                 if let button {
-                    CameraPill(title: button, symbol: "gear", color: FixedMenuStyle.go, s: s, identifier: "camera-open-settings", action: action)
+                    CameraPill(title: button, symbol: "gear", color: FixedMenuStyle.go, main: true, s: s, identifier: "camera-open-settings", action: action)
                 }
                 CameraPill(title: String(localized: "camera.home.pill"), symbol: "house", color: FixedMenuStyle.inkSoft, s: s, identifier: "camera-home") { model.leave() }
             }
@@ -2688,6 +3152,9 @@ struct CameraPill: View {
     var title: String
     var symbol: String
     var color: Color
+    /// Round 33: the main one of its row (in the looks drawn as their main
+    /// button; `color` is the first drawing's fill).
+    var main = false
     var s: Double
     var identifier: String
     var enabled = true
@@ -2695,19 +3162,43 @@ struct CameraPill: View {
     var iconOnly = false
     /// How it is set, for VoiceOver (a pill that is on or off).
     var value = ""
+    /// A tool that is on (定时 set, 水平仪 on…): in the looks a small green
+    /// light at its corner, as HOME's small icons have — not the main
+    /// button's face, which is for the one thing to press (the first
+    /// drawing says it with `color`, as before).
+    var on = false
     var action: () -> Void
+    @ScreenStyle private var style
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5 * s) {
                 Image(systemName: symbol).font(.system(size: 10 * s, weight: .bold))
                 if !iconOnly {
-                    Text(title).font(.system(size: 11 * s, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.6)
+                    Text(title).font(.system(size: 11 * s, weight: style.isDrawn ? (main ? .bold : .semibold) : .bold, design: style.isDrawn ? .default : .rounded))
+                        .lineLimit(1).minimumScaleFactor(0.6)
                 }
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(style.isDrawn ? StyleMenuButtonFace.ink(style, primary: main, stop: color == FixedMenuStyle.stop) : Color.white)
             .padding(.horizontal, (iconOnly ? 11 : 12) * s)
             .frame(height: 30 * s)
-            .background(Capsule().fill(color.opacity(enabled ? 1 : 0.45)))
+            .background {
+                if style.isDrawn {
+                    StyleMenuButtonFace(style: style, primary: main)
+                } else {
+                    Capsule().fill(color.opacity(enabled ? 1 : 0.45))
+                }
+            }
+            // (A face that is only an outline: all of it takes the touch.)
+            .contentShape(Capsule())
+            .overlay(alignment: .topTrailing) {
+                if on, style.isDrawn {
+                    Circle().fill(Color(red: 0.2, green: 0.72, blue: 0.4)).frame(width: 7 * s, height: 7 * s)
+                        .overlay(Circle().stroke(Color.white.opacity(0.8), lineWidth: 1))
+                        .offset(x: 1 * s, y: -1 * s)
+                        .accessibilityHidden(true)
+                }
+            }
+            .opacity(style.isDrawn && !enabled ? 0.45 : 1)
         }
         .buttonStyle(MenuPressStyle())
         .disabled(!enabled)
@@ -2717,52 +3208,159 @@ struct CameraPill: View {
     }
 }
 
+/// Round 33: a title band across a program's screen (the camera's, the
+/// album's): the first drawing's dark band with white print; in the looks a
+/// light one, the print in the look's ink, a hairline under it (as HOME's).
+struct ProgramBand: ViewModifier {
+    var height: Double
+    var dark: Color
+    @ScreenStyle private var style
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(style.isDrawn ? FixedMenuStyle.ink : Color.white)
+            .frame(height: height)
+            .background { if !style.isDrawn { dark } }
+            .overlay(alignment: .bottom) { if style.isDrawn { MenuHairline(style: style) } }
+    }
+}
+
+/// Round 33: the band of keys along a program's foot: tinted the first
+/// drawing's way; in the looks the paper itself, a hairline over it.
+struct ProgramToolBand: ViewModifier {
+    @ScreenStyle private var style
+    func body(content: Content) -> some View {
+        content
+            .background { if !style.isDrawn { FixedMenuStyle.bar.opacity(0.12) } }
+            .overlay(alignment: .top) { if style.isDrawn { MenuHairline(style: style) } }
+    }
+}
+
+/// Round 33: a square key of the camera's touch screen (the switch, the
+/// album) in one of the looks: 彩铅 a box drawn in graphite, 玻璃 a white
+/// plate with a navy hairline, 白 white with a black line.
+struct CameraTileFace: View {
+    var style: AppStyle
+    var corner: Double
+    var body: some View {
+        switch style {
+        case .pencil:
+            SketchShape.rounded(corner).stroke(StylePaint.graphite, lineWidth: 1.5).padding(0.75)
+        case .glass:
+            RoundedRectangle(cornerRadius: corner, style: .continuous).fill(Color.white)
+                .shadow(color: StylePaint.navy.opacity(0.08), radius: 6, x: 0, y: 3)
+                .overlay(RoundedRectangle(cornerRadius: corner, style: .continuous).stroke(StylePaint.navy.opacity(0.14), lineWidth: 0.5))
+        case .white, .retro:
+            RoundedRectangle(cornerRadius: corner, style: .continuous).fill(Color.white)
+                .overlay(RoundedRectangle(cornerRadius: corner, style: .continuous).stroke(Color.black, lineWidth: 1).padding(0.5))
+        }
+    }
+}
+
 /// The camera's touch screen: 拍照 in the middle, the switch and the album
 /// either side, the lenses, the tools.
 private struct CameraControls: View {
     @ObservedObject var model: CameraAppModel
     @ObservedObject var thumbnails: CameraThumbnails
     var s: Double
+    /// The whole of a phone's display under the picture: everything low, where
+    /// the thumb is — the tools, the lenses as a grid (none cut off by the
+    /// edge), 拍照 last.
+    var tall = false
     /// Where the lens row stands (lenses). (The Mac preview is built for a
     /// macOS before this type: there the row stays where it is.)
     #if os(iOS)
     @State private var lensRow = ScrollPosition(edge: .leading)
     #endif
+    /// Round 33: the touch screen in the look in use.
+    @ScreenStyle private var style
+    /// A controller connected: its keys can be named on the whole display too.
+    @ObservedObject private var pads = GameControllerInput.shared
+    /// Keys to name in the hints: the console's drawn ones (its two
+    /// screens), or a controller's. The whole of a phone's display has none.
+    private var keysShown: Bool { !tall || pads.padName != nil }
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            HStack(alignment: .center, spacing: 0) {
-                switchButton
-                Spacer(minLength: 0)
-                shutterButton
-                Spacer(minLength: 0)
-                albumButton
-                    .overlay(alignment: .top) {
-                        // The picture just taken, straight into the editor.
-                        if model.justTaken != nil {
-                            Button { model.editJustTaken() } label: {
-                                HStack(spacing: 3 * s) {
-                                    Image(systemName: "pencil.tip").font(.system(size: 9 * s, weight: .bold))
-                                    Text("编辑这张").font(.system(size: 10 * s, weight: .heavy, design: .rounded)).lineLimit(1).fixedSize()
-                                }
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 8 * s)
-                                .frame(height: 22 * s)
-                                .background(Capsule().fill(FixedMenuStyle.accent).shadow(color: FixedMenuStyle.ink.opacity(0.3), radius: 0, y: 1.5 * s))
-                            }
-                            .buttonStyle(MenuPressStyle())
-                            .offset(y: -26 * s)
-                            .transition(.scale.combined(with: .opacity))
-                            .accessibilityLabel("编辑刚拍的这张")
-                            .accessibilityIdentifier("camera-edit-just-taken")
-                        }
-                    }
+        // Both ways the same order, top to bottom: the tools, the lenses,
+        // 拍照 last — under the thumb (05-2), and where the hand finds it
+        // again from the phone to the Duo opened.
+        if tall {
+            VStack(spacing: 0) {
+                header
+                Spacer(minLength: 8 * s)
+                tools
+                    .frame(height: 46 * s)
+                lensGrid
+                shutterRow
+                    .frame(height: 168 * s)
+                Spacer(minLength: 0).frame(maxHeight: 18 * s)
             }
-            .padding(.horizontal, 18 * s)
-            .frame(height: 124 * s)
-            lenses
-            tools
+        } else if style.isDrawn {
+            VStack(spacing: 0) {
+                header
+                tools
+                lenses
+                shutterRow
+                    .frame(height: 124 * s)
+            }
+        } else {
+            // (The first look keeps the order it always had on a console's
+            // touch screen: 拍照's row, the lenses, the tools.)
+            VStack(spacing: 0) {
+                header
+                shutterRow
+                    .frame(height: 124 * s)
+                lenses
+                tools
+            }
         }
+    }
+
+    /// A square key's face: a white tile, or the look's (CameraTileFace).
+    @ViewBuilder private func tileFace(_ corner: Double) -> some View {
+        if style.isDrawn {
+            CameraTileFace(style: style, corner: corner)
+        } else {
+            RoundedRectangle(cornerRadius: corner, style: .continuous).fill(FixedMenuStyle.tile)
+                .shadow(color: FixedMenuStyle.ink.opacity(0.22), radius: 0, y: 2 * s)
+        }
+    }
+
+    /// 拍照 in the middle, the switch and the album either side.
+    private var shutterRow: some View {
+        HStack(alignment: .center, spacing: 0) {
+            switchButton
+            Spacer(minLength: 0)
+            shutterButton
+            Spacer(minLength: 0)
+            albumButton
+                .overlay(alignment: .top) {
+                    // The picture just taken, straight into the editor.
+                    if model.justTaken != nil {
+                        Button { model.editJustTaken() } label: {
+                            HStack(spacing: 3 * s) {
+                                Image(systemName: "pencil.tip").font(.system(size: 9 * s, weight: .bold))
+                                Text("编辑这张").font(.system(size: 10 * s, weight: .heavy, design: .rounded)).lineLimit(1).fixedSize()
+                            }
+                            .foregroundStyle(style.isDrawn ? StyleMenuButtonFace.ink(style, primary: true) : Color.white)
+                            .padding(.horizontal, 8 * s)
+                            .frame(height: 22 * s)
+                            .background {
+                                if style.isDrawn {
+                                    StyleMenuButtonFace(style: style, primary: true).background { if style == .pencil { Capsule().fill(StylePaint.paper) } }
+                                } else {
+                                    Capsule().fill(FixedMenuStyle.accent).shadow(color: FixedMenuStyle.ink.opacity(0.3), radius: 0, y: 1.5 * s)
+                                }
+                            }
+                            .contentShape(Capsule())
+                        }
+                        .buttonStyle(MenuPressStyle())
+                        .offset(y: -26 * s)
+                        .transition(.scale.combined(with: .opacity))
+                        .accessibilityLabel("编辑刚拍的这张")
+                        .accessibilityIdentifier("camera-edit-just-taken")
+                    }
+                }
+        }
+        .padding(.horizontal, (tall ? 22 : 18) * s)
     }
 
     private var header: some View {
@@ -2779,26 +3377,36 @@ private struct CameraControls: View {
                 headerHint(said.text)
             }
         }
-        .foregroundStyle(.white)
         .padding(.horizontal, 10 * s)
-        .frame(height: 24 * s)
-        .background(FixedMenuStyle.status)
+        .modifier(ProgramBand(height: 24 * s, dark: FixedMenuStyle.status))
     }
     private func headerHint(_ text: String) -> some View {
         Text(text).font(.system(size: 9 * s, weight: .semibold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.6)
             .opacity(0.8)
     }
     /// What the header says, and the hint's name when it is only how to work the camera (said once).
+    /// Keys are named only where there are keys (the console's, a
+    /// controller's); on the whole of a phone's display the touch's way.
     private var hint: (text: String, once: String?) {
+        let keys = keysShown
         if model.mode == .video {
-            if model.recording { return (String(localized: "L · R · A 停止录像"), nil) }
+            if model.recording { return (keys ? String(localized: "L · R · A 停止录像") : String(localized: "点快门停止录像"), nil) }
             if model.savingVideo { return (String(localized: "正在保存录像…"), nil) }
-            return (String(localized: "L · R · A 开始录像 · 最长 10 分钟"), "camera-video-keys")
+            if keys { return (String(localized: "L · R · A 开始录像 · 最长 10 分钟"), "camera-video-keys") }
+            return (String(localized: "点快门开始录像 · 最长 10 分钟"), "camera-video-touch")
         }
-        if model.lens == .merge { return (model.mergeStep == .second ? String(localized: "合体 第 2 步 · B 重来") : String(localized: "合体 第 1 步"), nil) }
-        if model.lens.sheetCount > 1, model.sheetShots > 0 { return (String(localized: "\(model.lens.title) 第 \(model.sheetShots + 1) 张，共 \(model.lens.sheetCount) 张 · B 重来"), nil) }
-        if model.countdown != nil { return (String(localized: "B 取消定时"), nil) }
-        return (String(localized: "L · R · A 拍照  十字键 水平仪"), "camera-keys")
+        if model.lens == .merge {
+            guard model.mergeStep == .second else { return (String(localized: "合体 第 1 步"), nil) }
+            return (keys ? String(localized: "合体 第 2 步 · B 重来") : String(localized: "合体 第 2 步 · 点「重来」从头拍"), nil)
+        }
+        if model.lens.sheetCount > 1, model.sheetShots > 0 {
+            let shot = model.sheetShots + 1, count = model.lens.sheetCount
+            return (keys ? String(localized: "\(model.lens.title) 第 \(shot) 张，共 \(count) 张 · B 重来")
+                : String(localized: "\(model.lens.title) 第 \(shot) 张，共 \(count) 张 · 点「重来」从头拍"), nil)
+        }
+        if model.countdown != nil { return (keys ? String(localized: "B 或快门 取消定时") : String(localized: "点快门取消定时"), nil) }
+        if keys { return (String(localized: "L · R · A 拍照  十字键 水平仪"), "camera-keys") }
+        return (String(localized: "音量键、相机控制键也能拍"), "camera-touch-keys")
     }
 
     private var switchButton: some View {
@@ -2807,9 +3415,9 @@ private struct CameraControls: View {
                 Image(systemName: "arrow.triangle.2.circlepath.camera").font(.system(size: 22 * s, weight: .semibold))
                 Text(model.side == .inner ? "内侧" : "外侧").font(.system(size: 10 * s, weight: .bold, design: .rounded))
             }
-            .frame(width: 70 * s, height: 70 * s)
-            .background(RoundedRectangle(cornerRadius: 14 * s, style: .continuous).fill(FixedMenuStyle.tile)
-                .shadow(color: FixedMenuStyle.ink.opacity(0.22), radius: 0, y: 2 * s))
+            .frame(width: (tall ? 80 : 70) * s, height: (tall ? 80 : 70) * s)
+            .background { tileFace(14 * s) }
+            .contentShape(RoundedRectangle(cornerRadius: 14 * s, style: .continuous))
             .opacity(model.lens == .merge || model.recording ? 0.5 : 1)
         }
         .buttonStyle(MenuPressStyle())
@@ -2821,13 +3429,11 @@ private struct CameraControls: View {
     private var shutterButton: some View {
         VStack(spacing: 5 * s) {
             Button { ConsoleHaptics.shared.play(.faceButton, .press); model.shutter() } label: {
-                CameraShutterFace(model: model, d: 82 * s)
+                CameraShutterFace(model: model, d: (tall ? 100 : 82) * s)
             }
             .buttonStyle(MenuPressStyle())
-            .accessibilityLabel(model.mode == .video ? (model.recording ? "停止录像" : "开始录像") : "拍照")
-            .accessibilityValue(model.mode == .video
-                                ? (model.recording ? "录了 \(model.recordedSeconds) 秒" : (model.canShoot && !model.savingVideo ? "可以录" : "等一下"))
-                                : (model.canShoot ? "可以拍" : "等一下"))
+            .accessibilityLabel(shutterLabel)
+            .accessibilityValue(shutterValue)
             .accessibilityIdentifier("camera-shutter")
             if model.recording {
                 Text(CameraAppModel.clock(model.recordedSeconds) + " / " + CameraAppModel.videoLimitText)
@@ -2836,11 +3442,33 @@ private struct CameraControls: View {
                     .frame(height: 26 * s)
                     .accessibilityIdentifier("camera-record-time")
             } else if model.countdown != nil {
-                Text("定时中").font(.system(size: 11 * s, weight: .heavy, design: .rounded)).frame(height: 26 * s)
+                // (The shutter stops the count now: said under it.)
+                Text("再点快门取消").font(.system(size: 11 * s, weight: .heavy, design: .rounded)).frame(height: 26 * s)
+                    .accessibilityIdentifier("camera-countdown-cancel-hint")
+            } else if model.canRestart {
+                // A sheet or 合体 begun: begun again by touch too (B on the keys).
+                CameraPill(title: String(localized: "重来"), symbol: "arrow.counterclockwise", color: FixedMenuStyle.inkSoft, s: s, identifier: "camera-restart") { model.restart() }
+                    .frame(height: 26 * s)
             } else {
                 modeSwitch
             }
         }
+    }
+
+    /// What VoiceOver calls the shutter: while the self-timer counts, what a
+    /// touch on it does then (it stops the count).
+    private var shutterLabel: String {
+        if model.countdown != nil { return String(localized: "取消定时") }
+        if model.mode == .video { return model.recording ? String(localized: "停止录像") : String(localized: "开始录像") }
+        return String(localized: "拍照")
+    }
+    private var shutterValue: String {
+        if model.mode == .video {
+            if model.recording { return String(localized: "录了 \(model.recordedSeconds) 秒") }
+            return model.canShoot && !model.savingVideo ? String(localized: "可以录") : String(localized: "等一下")
+        }
+        if let left = model.countdown { return String(localized: "还有 \(left) 秒") }
+        return model.canShoot ? String(localized: "可以拍") : String(localized: "等一下")
     }
 
     /// 拍照 or 录像.
@@ -2853,10 +3481,17 @@ private struct CameraControls: View {
                         Image(systemName: m == .photo ? "camera.fill" : "video.fill").font(.system(size: 8.5 * s, weight: .bold))
                         Text(m == .photo ? "拍照" : "录像").font(.system(size: 10.5 * s, weight: .heavy, design: .rounded))
                     }
-                    .foregroundStyle(chosen ? .white : FixedMenuStyle.ink)
+                    .foregroundStyle(chosen && style != .pencil ? Color.white : FixedMenuStyle.ink)
                     .padding(.horizontal, 8 * s)
                     .frame(height: 22 * s)
-                    .background(Capsule().fill(chosen ? (m == .video ? CameraShutterFace.red : FixedMenuStyle.accent) : Color.clear))
+                    .background {
+                        if style.isDrawn {
+                            modeFace(chosen: chosen, video: m == .video)
+                        } else {
+                            Capsule().fill(chosen ? (m == .video ? CameraShutterFace.red : FixedMenuStyle.accent) : Color.clear)
+                        }
+                    }
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(MenuPressStyle())
                 .accessibilityLabel(m == .photo ? "拍照" : "录像")
@@ -2865,7 +3500,24 @@ private struct CameraControls: View {
             }
         }
         .padding(2 * s)
-        .background(Capsule().fill(FixedMenuStyle.tile).shadow(color: FixedMenuStyle.ink.opacity(0.18), radius: 0, y: 1.5 * s))
+        .background {
+            if style.isDrawn {
+                StyleMenuButtonFace(style: style, primary: false)
+            } else {
+                Capsule().fill(FixedMenuStyle.tile).shadow(color: FixedMenuStyle.ink.opacity(0.18), radius: 0, y: 1.5 * s)
+            }
+        }
+    }
+    /// 拍照 or 录像 chosen, in one of the looks: 彩铅 a stroke of coloured
+    /// pencil under it, 玻璃 and 白 their main button's fill.
+    @ViewBuilder private func modeFace(chosen: Bool, video: Bool) -> some View {
+        if chosen {
+            switch style {
+            case .pencil: PencilMarker(color: video ? StylePaint.red : StylePaint.yellow).padding(.vertical, 1 * s)
+            case .glass: Capsule().fill(video ? FixedMenuStyle.stop : StylePaint.accent)
+            case .white, .retro: Capsule().fill(video ? FixedMenuStyle.stop : Color.black)
+            }
+        }
     }
 
     private var albumButton: some View {
@@ -2885,9 +3537,9 @@ private struct CameraControls: View {
                 .onChange(of: model.photos.first?.url) { _, url in if let url { thumbnails.request(url) } }
                 Text("相册 \(model.photos.count)").font(.system(size: 10 * s, weight: .bold, design: .rounded)).lineLimit(1)
             }
-            .frame(width: 70 * s, height: 70 * s)
-            .background(RoundedRectangle(cornerRadius: 14 * s, style: .continuous).fill(FixedMenuStyle.tile)
-                .shadow(color: FixedMenuStyle.ink.opacity(0.22), radius: 0, y: 2 * s))
+            .frame(width: (tall ? 80 : 70) * s, height: (tall ? 80 : 70) * s)
+            .background { tileFace(14 * s) }
+            .contentShape(RoundedRectangle(cornerRadius: 14 * s, style: .continuous))
         }
         .buttonStyle(MenuPressStyle())
         .disabled(model.recording || model.savingVideo)
@@ -2906,44 +3558,8 @@ private struct CameraControls: View {
     private var lenses: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 4 * s) {
-                ForEach(CameraLens.allCases) { lens in
-                    let chosen = model.lens == lens
-                    Button { model.choose(lens) } label: {
-                        VStack(spacing: 3 * s) {
-                            Image(systemName: lens.symbol).font(.system(size: 13 * s, weight: .semibold))
-                            Text(lens.title).font(.system(size: 8.5 * s, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.6)
-                        }
-                        .foregroundStyle(chosen ? .white : FixedMenuStyle.ink)
-                        .frame(width: 48 * s, height: 50 * s)
-                        .background(RoundedRectangle(cornerRadius: 9 * s, style: .continuous).fill(chosen ? FixedMenuStyle.accent : FixedMenuStyle.tile)
-                            .shadow(color: FixedMenuStyle.ink.opacity(0.18), radius: 0, y: 1.5 * s))
-                    }
-                    .buttonStyle(MenuPressStyle())
-                    .accessibilityLabel("镜头：\(lens.title)")
-                    .accessibilityAddTraits(chosen ? [.isSelected] : [])
-                    .accessibilityIdentifier("camera-lens-\(lens.rawValue)")
-                }
-                ForEach(model.pinnedBodies) { pinned in
-                    let chosen = model.body == pinned
-                    Button { model.tapPinned(pinned) } label: {
-                        VStack(spacing: 3 * s) {
-                            Image(systemName: pinned.symbol).font(.system(size: 13 * s, weight: .semibold))
-                            Text(pinned.title).font(.system(size: 8.5 * s, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.6)
-                        }
-                        .foregroundStyle(chosen ? .white : FixedMenuStyle.ink)
-                        .frame(width: 48 * s, height: 50 * s)
-                        .background(RoundedRectangle(cornerRadius: 9 * s, style: .continuous).fill(chosen ? FixedMenuStyle.go : FixedMenuStyle.paper)
-                            .shadow(color: FixedMenuStyle.ink.opacity(0.18), radius: 0, y: 1.5 * s))
-                        .overlay(RoundedRectangle(cornerRadius: 9 * s, style: .continuous)
-                            .strokeBorder(style: StrokeStyle(lineWidth: 1.2 * s, dash: [3 * s, 2.5 * s]))
-                            .foregroundStyle(chosen ? Color.white.opacity(0.7) : FixedMenuStyle.go.opacity(0.8)))
-                        .overlay(alignment: .topTrailing) { if !pinned.isOpen { ProLockBadge(size: 11 * s).padding(2 * s) } }
-                    }
-                    .buttonStyle(MenuPressStyle())
-                    .accessibilityLabel("机型：\(pinned.title)")
-                    .accessibilityAddTraits(chosen ? [.isSelected] : [])
-                    .accessibilityIdentifier("camera-pinned-\(pinned.rawValue)")
-                }
+                ForEach(CameraLens.allCases) { lens in lensChip(lens, width: 48, height: 50, icon: 13, label: 8.5) }
+                ForEach(model.pinnedBodies) { pinned in pinnedChip(pinned, width: 48, height: 50, icon: 13, label: 8.5) }
             }
             .padding(.horizontal, 10 * s)
             .frame(minWidth: 400 * s, alignment: .leading)
@@ -2961,6 +3577,124 @@ private struct CameraControls: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { moveLensRow(to: CameraLens.allCases.count + at) }
         }
         .frame(height: 64 * s)
+    }
+    /// The lenses and the pinned bodies five to a row (a phone's whole display):
+    /// every one in sight, larger; past three rows the grid scrolls.
+    private var lensGrid: some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 6 * s), count: 5)
+        let rows = (CameraLens.allCases.count + model.pinnedBodies.count + 4) / 5
+        return ScrollView(.vertical, showsIndicators: false) {
+            LazyVGrid(columns: columns, spacing: 6 * s) {
+                ForEach(CameraLens.allCases) { lens in lensChip(lens, width: nil, height: 74, icon: 20, label: 10.5) }
+                ForEach(model.pinnedBodies) { pinned in pinnedChip(pinned, width: nil, height: 74, icon: 20, label: 10.5) }
+            }
+            .padding(.horizontal, 12 * s).padding(.vertical, 10 * s)
+        }
+        .scrollDisabled(rows <= 3)
+        .frame(height: (Double(min(rows, 3)) * 74 + Double(max(0, min(rows, 3) - 1)) * 6 + 20 + (rows > 3 ? 37 : 0)) * s)
+    }
+    /// A lens's chip (`width` nil: as wide as the grid's column).
+    private func lensChip(_ lens: CameraLens, width: Double?, height: Double, icon: Double, label: Double) -> some View {
+        let chosen = model.lens == lens
+        let fixed: CGFloat? = width.map { CGFloat($0 * s) }
+        let widest: CGFloat? = width == nil ? CGFloat.infinity : nil
+        return Button { model.choose(lens) } label: {
+            if style.isDrawn {
+                drawnChip(symbol: lens.symbol, title: lens.title, chosen: chosen, patch: Self.patch(CameraLens.allCases.firstIndex(of: lens) ?? 0),
+                          icon: icon, label: label)
+                    .frame(width: fixed, height: height * s)
+                    .frame(maxWidth: widest)
+                    .contentShape(Rectangle())
+            } else {
+                VStack(spacing: 3 * s) {
+                    Image(systemName: lens.symbol).font(.system(size: icon * s, weight: .semibold))
+                    Text(lens.title).font(.system(size: label * s, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.6)
+                }
+                .foregroundStyle(chosen ? .white : FixedMenuStyle.ink)
+                .frame(width: fixed, height: height * s)
+                .frame(maxWidth: widest)
+                .background(RoundedRectangle(cornerRadius: 9 * s, style: .continuous).fill(chosen ? FixedMenuStyle.accent : FixedMenuStyle.tile)
+                    .shadow(color: FixedMenuStyle.ink.opacity(0.18), radius: 0, y: 1.5 * s))
+            }
+        }
+        .buttonStyle(MenuPressStyle())
+        .zIndex(chosen ? 1 : 0)
+        // (Recording: the others wait — pressed, they say so.)
+        .opacity(model.recording && !chosen ? 0.45 : 1)
+        .accessibilityLabel("镜头：\(lens.title)")
+        .accessibilityAddTraits(chosen ? [.isSelected] : [])
+        .accessibilityIdentifier("camera-lens-\(lens.rawValue)")
+    }
+    /// A body pinned into the lenses (机型's star).
+    private func pinnedChip(_ pinned: CameraBody, width: Double?, height: Double, icon: Double, label: Double) -> some View {
+        let chosen = model.body == pinned
+        let fixed: CGFloat? = width.map { CGFloat($0 * s) }
+        let widest: CGFloat? = width == nil ? CGFloat.infinity : nil
+        return Button { model.tapPinned(pinned) } label: {
+            if style.isDrawn {
+                // (A body pinned here: a dashed line round it.)
+                drawnChip(symbol: pinned.symbol, title: pinned.title, chosen: chosen, patch: (StylePaint.graphitePatch, 8), icon: icon, label: label)
+                    .frame(width: fixed, height: height * s)
+                    .frame(maxWidth: widest)
+                    .contentShape(Rectangle())
+                    .overlay(RoundedRectangle(cornerRadius: 12 * s, style: .continuous)
+                        .strokeBorder(style: StrokeStyle(lineWidth: 1 * s, dash: [3 * s, 2.5 * s]))
+                        .foregroundStyle(FixedMenuStyle.inkSoft.opacity(chosen ? 0 : 0.6)))
+                    .overlay(alignment: .topTrailing) { if !pinned.isOpen { ProLockBadge(size: 11 * s).padding(2 * s) } }
+            } else {
+                VStack(spacing: 3 * s) {
+                    Image(systemName: pinned.symbol).font(.system(size: icon * s, weight: .semibold))
+                    Text(pinned.title).font(.system(size: label * s, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.6)
+                }
+                .foregroundStyle(chosen ? .white : FixedMenuStyle.ink)
+                .frame(width: fixed, height: height * s)
+                .frame(maxWidth: widest)
+                .background(RoundedRectangle(cornerRadius: 9 * s, style: .continuous).fill(chosen ? FixedMenuStyle.go : FixedMenuStyle.paper)
+                    .shadow(color: FixedMenuStyle.ink.opacity(0.18), radius: 0, y: 1.5 * s))
+                .overlay(RoundedRectangle(cornerRadius: 9 * s, style: .continuous)
+                    .strokeBorder(style: StrokeStyle(lineWidth: 1.2 * s, dash: [3 * s, 2.5 * s]))
+                    .foregroundStyle(chosen ? Color.white.opacity(0.7) : FixedMenuStyle.go.opacity(0.8)))
+                .overlay(alignment: .topTrailing) { if !pinned.isOpen { ProLockBadge(size: 11 * s).padding(2 * s) } }
+            }
+        }
+        .buttonStyle(MenuPressStyle())
+        .zIndex(chosen ? 1 : 0)
+        .opacity(model.recording && !chosen ? 0.45 : 1)
+        .accessibilityLabel("机型：\(pinned.title)")
+        .accessibilityAddTraits(chosen ? [.isSelected] : [])
+        .accessibilityIdentifier("camera-pinned-\(pinned.rawValue)")
+    }
+    /// Round 33: a lens (or a body pinned among them) in one of the looks,
+    /// as HOME's tiles are: no tile under it (彩铅: a patch of coloured
+    /// pencil), the icon in the look's ink; the chosen one a little larger,
+    /// on the look's plate (彩铅: a box drawn round it, a stroke of yellow
+    /// under its name).
+    private func drawnChip(symbol: String, title: String, chosen: Bool, patch: (Color, Double), icon: Double, label: Double) -> some View {
+        let corner = 12 * s
+        return ZStack {
+            if chosen, style != .pencil { MenuChoicePlate(style: style, corner: corner) }
+            VStack(spacing: 3 * s) {
+                ZStack {
+                    if style == .pencil {
+                        PencilPatch(color: patch.0, turn: patch.1).frame(width: icon * 1.9 * s, height: icon * 1.9 * s)
+                    }
+                    Image(systemName: symbol).font(.system(size: icon * s, weight: style == .white ? .light : .regular))
+                }
+                .frame(height: icon * 1.6 * s)
+                Text(title).font(.system(size: label * s, weight: chosen ? .bold : .semibold)).lineLimit(1).minimumScaleFactor(0.6)
+                    .padding(.horizontal, 2 * s)
+                    .background { if chosen, style == .pencil { PencilMarker().padding(.vertical, -1 * s) } }
+            }
+            .foregroundStyle(FixedMenuStyle.ink)
+            if chosen, style == .pencil { MenuChoicePlate(style: style, corner: corner) }
+        }
+        .scaleEffect(chosen ? 1.07 : 1)
+    }
+    /// 彩铅's pencil under a lens: as HOME's tiles have theirs, one of a box.
+    private static func patch(_ index: Int) -> (Color, Double) {
+        let pencils: [Color] = [StylePaint.blue, StylePaint.green, StylePaint.yellow, StylePaint.red,
+                                Color(shellRGB: 0x8B6FE0), Color(shellRGB: 0x2BB5A8), Color(shellRGB: 0x8FA3B8)]
+        return (pencils[index % pencils.count], Double((index * 13) % 40) - 20)
     }
     /// The row's place with its chip number `index` in the middle, as far
     /// as the row goes (the measures are the row's own: a chip 48 and 4
@@ -2982,20 +3716,21 @@ private struct CameraControls: View {
 
     private var tools: some View {
         HStack(spacing: 6 * s) {
+            // (What is on is said by a light at the corner, not the main button's face.)
             CameraPill(title: String(localized: "camera.timer.pill \(model.timer.title)"), symbol: "timer", color: model.timer == .off ? FixedMenuStyle.inkSoft : FixedMenuStyle.accent,
-                       s: s, identifier: "camera-timer", enabled: model.mode == .photo) { model.cycleTimer() }
+                       s: s, identifier: "camera-timer", enabled: model.mode == .photo, on: model.timer != .off) { model.cycleTimer() }
             CameraPill(title: String(localized: "调整"), symbol: "slider.horizontal.3", color: model.manual.isDefault ? FixedMenuStyle.inkSoft : FixedMenuStyle.accent,
-                       s: s, identifier: "camera-manual", enabled: model.lens.adjustable && !model.recording) { model.openManual() }
+                       s: s, identifier: "camera-manual", enabled: model.lens.adjustable && !model.recording, on: !model.manual.isDefault) { model.openManual() }
             CameraPill(title: String(localized: "水平仪"), symbol: model.leveler ? "level.fill" : "level", color: model.leveler ? FixedMenuStyle.accent : FixedMenuStyle.inkSoft,
-                       s: s, identifier: "camera-leveler", value: model.leveler ? String(localized: "开") : String(localized: "关")) { model.toggleLeveler() }
+                       s: s, identifier: "camera-leveler", value: model.leveler ? String(localized: "开") : String(localized: "关"), on: model.leveler) { model.toggleLeveler() }
             CameraPill(title: String(localized: "机型"), symbol: "camera.on.rectangle", color: model.body == .native ? FixedMenuStyle.inkSoft : FixedMenuStyle.accent,
-                       s: s, identifier: "camera-bodies", enabled: !model.recording) { model.openBodies() }
+                       s: s, identifier: "camera-bodies", enabled: !model.recording, on: model.body != .native) { model.openBodies() }
             Spacer(minLength: 0)
             CameraPill(title: String(localized: "camera.home.pill"), symbol: "house", color: FixedMenuStyle.bar, s: s, identifier: "camera-home") { model.leave() }
         }
         .padding(.horizontal, 10 * s)
         .frame(maxHeight: .infinity)
-        .background(FixedMenuStyle.bar.opacity(0.12))
+        .modifier(ProgramToolBand())
     }
 }
 
@@ -3005,15 +3740,21 @@ private struct CameraControls: View {
 private struct CameraBodyPanel: View {
     @ObservedObject var model: CameraAppModel
     var s: Double
+    /// The keys can be named (the console's screens, a controller).
+    var keys = true
+    /// Round 33: in one of the looks the card is the look's (its paper, its
+    /// edge), the body in use lifted or boxed, not ringed in colour.
+    @ScreenStyle private var style
     var body: some View {
         ZStack {
-            Color.black.opacity(0.35).onTapGesture { model.closeBodies() }.accessibilityHidden(true)
+            Color.black.opacity(StylePanelFace.dim(style, first: 0.35)).onTapGesture { model.closeBodies() }.accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6 * s) {
                 HStack {
                     Image(systemName: "camera.on.rectangle").font(.system(size: 11 * s, weight: .bold))
                     Text("机型").font(.system(size: 12.5 * s, weight: .heavy, design: .rounded))
                     Spacer(minLength: 0)
-                    Text("A 用这台 · X 固定 · L R 浓淡 · B 返回").font(.system(size: 9 * s, weight: .semibold, design: .rounded)).opacity(0.75)
+                    Text(keys ? String(localized: "A 用这台 · X 固定 · L R 浓淡 · B 返回") : String(localized: "点一台用它 · ★ 固定到镜头栏"))
+                        .font(.system(size: 9 * s, weight: .semibold, design: .rounded)).opacity(0.75)
                 }
                 // 11-06: sixteen bodies, four rows of four; b40: twenty, five
                 // rows — a scroll kept on the card under the cursor, and a
@@ -3030,7 +3771,7 @@ private struct CameraBodyPanel: View {
                             ForEach(Array(stride(from: 0, to: all.count, by: n)), id: \.self) { start in
                                 GridRow {
                                     ForEach(start..<min(start + n, all.count), id: \.self) { i in
-                                        CameraBodyCard(model: model, candidate: all[i], s: s, swatchHeight: 40).id(all[i])
+                                        CameraBodyCard(model: model, candidate: all[i], s: s, swatchHeight: 40, style: style).id(all[i])
                                     }
                                 }
                             }
@@ -3043,13 +3784,19 @@ private struct CameraBodyPanel: View {
                 HStack(spacing: 8 * s) {
                     Text(model.bodyCursor.blurb).font(.system(size: 9.5 * s, weight: .medium)).lineLimit(2).opacity(0.85)
                     Spacer(minLength: 0)
-                    CameraStrengthStepper(model: model, s: s, idPrefix: "camera-")
+                    CameraStrengthStepper(model: model, s: s, idPrefix: "camera-", style: style)
                     CameraPill(title: String(localized: "返回相机"), symbol: "chevron.left", color: FixedMenuStyle.bar, s: s, identifier: "camera-bodies-close") { model.closeBodies() }
                 }
             }
             .padding(10 * s)
             .frame(width: 380 * s)
-            .background(RoundedRectangle(cornerRadius: 14 * s, style: .continuous).fill(FixedMenuStyle.paper))
+            .background {
+                if style.isDrawn {
+                    StylePanelFace(style: style, corner: 14 * s)
+                } else {
+                    RoundedRectangle(cornerRadius: 14 * s, style: .continuous).fill(FixedMenuStyle.paper)
+                }
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("camera-bodies-panel")
@@ -3070,6 +3817,10 @@ struct CameraStrengthStepper: View {
     /// step does then.
     var other: CameraBody? = nil
     var change: ((Int) -> Void)? = nil
+    /// Round 33: inside in one of the looks: the look's tile and ink (the
+    /// cover's menu keeps the LCD).
+    var style = AppStyle.retro
+    private var valueInk: Color { style.isDrawn ? FixedMenuStyle.ink : CameraShootingRow.lcdInk }
     var body: some View {
         let shown = other ?? model.shownBody
         let step = model.strengthStep(of: shown)
@@ -3077,9 +3828,9 @@ struct CameraStrengthStepper: View {
         HStack(spacing: 0) {
             button("minus", -1, "strength-minus", dim: none || step <= CameraBodyStrength.range.lowerBound)
             VStack(spacing: 1 * s) {
-                Text("浓淡").font(.system(size: 8 * s, weight: .bold, design: .rounded)).foregroundStyle(CameraShootingRow.lcdLabel)
+                Text("浓淡").font(.system(size: 8 * s, weight: .bold, design: .rounded)).foregroundStyle(style.isDrawn ? FixedMenuStyle.inkSoft : CameraShootingRow.lcdLabel)
                 Text(verbatim: none ? "—" : CameraBodyStrength.title(step))
-                    .font(.system(size: 11 * s, weight: .heavy, design: .monospaced)).foregroundStyle(CameraShootingRow.lcdInk).lineLimit(1)
+                    .font(.system(size: 11 * s, weight: .heavy, design: style.isDrawn ? .rounded : .monospaced)).foregroundStyle(valueInk).lineLimit(1)
             }
             .frame(width: 42 * s)
             .accessibilityElement(children: .ignore)
@@ -3089,13 +3840,19 @@ struct CameraStrengthStepper: View {
             button("plus", 1, "strength-plus", dim: none || step >= CameraBodyStrength.range.upperBound)
         }
         .frame(height: target ?? 30 * s)
-        .background(RoundedRectangle(cornerRadius: 7 * s, style: .continuous).fill(CameraShootingRow.lcd)
-            .overlay(RoundedRectangle(cornerRadius: 7 * s, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 1)))
+        .background {
+            if style.isDrawn {
+                CameraTileFace(style: style, corner: 7 * s)
+            } else {
+                RoundedRectangle(cornerRadius: 7 * s, style: .continuous).fill(CameraShootingRow.lcd)
+                    .overlay(RoundedRectangle(cornerRadius: 7 * s, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 1))
+            }
+        }
         .fixedSize(horizontal: true, vertical: false)
     }
     private func button(_ symbol: String, _ delta: Int, _ id: String, dim: Bool) -> some View {
         Button { if let change { change(delta) } else { model.stepBodyStrength(delta) } } label: {
-            Image(systemName: symbol).font(.system(size: 9 * s, weight: .heavy)).foregroundStyle(CameraShootingRow.lcdInk.opacity(dim ? 0.35 : 1))
+            Image(systemName: symbol).font(.system(size: 9 * s, weight: .heavy)).foregroundStyle(valueInk.opacity(dim ? 0.35 : 1))
                 .frame(width: target ?? 26 * s).frame(maxHeight: .infinity).contentShape(Rectangle())
         }
         .buttonStyle(MenuPressStyle())
@@ -3108,7 +3865,7 @@ extension CameraShellSkin {
     /// The machine whose back this is, as a 机型 card says it.
     var machineTitle: String {
         switch self {
-        case .instant: return String(localized: "拍立得")
+        case .instant: return String(localized: "即显相机")
         case .phone: return String(localized: "翻盖手机")
         case .toy: return String(localized: "玩具相机")
         case .film: return String(localized: "胶片机")
@@ -3151,6 +3908,10 @@ struct CameraBodyCard: View {
     /// The sample picture's height (the inside's picker: three rows and
     /// the top of a fourth; the cover's menu held across: a strip).
     var swatchHeight: Double = 24
+    /// Round 33: inside in one of the looks (the cover's menu keeps the
+    /// first drawing): no tile under each card; the body in use boxed in
+    /// pencil or lifted, the cursor's card a faint line round it.
+    var style = AppStyle.retro
     /// The first eight are everybody's; the rest wear a small lock until
     /// Pro is open.
     @ObservedObject private var pro = ProStore.shared
@@ -3170,7 +3931,11 @@ struct CameraBodyCard: View {
                     .frame(height: swatchHeight * s)
                     .overlay {
                         if let sample = model.bodySamples[candidate] {
+                            // Filled, the picture reaches past the patch (only
+                            // its drawing is cut to it): it takes no touches,
+                            // or a card under that part would lose them.
                             Image(decorative: sample, scale: 1).resizable().interpolation(.medium).scaledToFill()
+                                .allowsHitTesting(false)
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 5 * s, style: .continuous))
@@ -3200,10 +3965,24 @@ struct CameraBodyCard: View {
             }
             .padding(5 * s)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8 * s, style: .continuous).fill(FixedMenuStyle.tile)
-                .shadow(color: FixedMenuStyle.ink.opacity(0.18), radius: 0, y: 1.5 * s))
-            .overlay(RoundedRectangle(cornerRadius: 8 * s, style: .continuous)
-                .strokeBorder(inUse ? FixedMenuStyle.accent : (underCursor ? FixedMenuStyle.inkSoft.opacity(0.6) : .clear), lineWidth: (inUse ? 2.2 : 1.4) * s))
+            .background {
+                if style.isDrawn {
+                    StyleCardGround(style: style, corner: 8 * s, chosen: inUse)
+                } else {
+                    RoundedRectangle(cornerRadius: 8 * s, style: .continuous).fill(FixedMenuStyle.tile)
+                        .shadow(color: FixedMenuStyle.ink.opacity(0.18), radius: 0, y: 1.5 * s)
+                }
+            }
+            .overlay {
+                if style.isDrawn {
+                    StyleChosenOutline(style: style, corner: 8 * s, chosen: inUse, cursor: underCursor)
+                } else {
+                    RoundedRectangle(cornerRadius: 8 * s, style: .continuous)
+                        .strokeBorder(inUse ? FixedMenuStyle.accent : (underCursor ? FixedMenuStyle.inkSoft.opacity(0.6) : .clear), lineWidth: (inUse ? 2.2 : 1.4) * s)
+                }
+            }
+            // A card is pressed in its own outline, and nowhere else.
+            .contentShape(RoundedRectangle(cornerRadius: 8 * s, style: .continuous))
         }
         .buttonStyle(MenuPressStyle())
         .accessibilityLabel(spoken)
@@ -3264,9 +4043,14 @@ struct CameraShootingRow: View {
     /// Pictures in place of the tiles' words (the cover's deck); the inside
     /// keeps its words. Names and states are still read out the same.
     var glyphs = false
+    /// Round 33: 手动调整 inside in one of the looks: the look's tiles, its
+    /// ink (the cover's deck keeps the LCD).
+    var style = AppStyle.retro
     static let lcd = Color(red: 0.11, green: 0.14, blue: 0.13)
     static let lcdInk = Color(red: 0.80, green: 0.95, blue: 0.84)
     static let lcdLabel = Color(red: 0.55, green: 0.66, blue: 0.60)
+    private var valueInk: Color { style.isDrawn ? FixedMenuStyle.ink : Self.lcdInk }
+    private var labelInk: Color { style.isDrawn ? FixedMenuStyle.inkSoft : Self.lcdLabel }
     var body: some View {
         let shooting = model.shooting
         // b37: fixed shares of the width, the exposure 1.7 tiles wide. A
@@ -3317,24 +4101,28 @@ struct CameraShootingRow: View {
             }
         }
     }
-    private func face() -> some View {
-        RoundedRectangle(cornerRadius: 7 * s, style: .continuous).fill(Self.lcd)
-            .overlay(RoundedRectangle(cornerRadius: 7 * s, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 1))
-            .shadow(color: .black.opacity(0.3), radius: 0, y: 1.5 * s)
+    @ViewBuilder private func face() -> some View {
+        if style.isDrawn {
+            CameraTileFace(style: style, corner: 7 * s)
+        } else {
+            RoundedRectangle(cornerRadius: 7 * s, style: .continuous).fill(Self.lcd)
+                .overlay(RoundedRectangle(cornerRadius: 7 * s, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 1))
+                .shadow(color: .black.opacity(0.3), radius: 0, y: 1.5 * s)
+        }
     }
     private func tile(_ label: String, _ value: String, _ symbol: String?, _ id: String, glyph: ShellGlyph? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Group {
                 if glyphs, let glyph {
-                    ShellGlyphView(glyph: glyph, size: 18 * s, ink: Self.lcdInk)
+                    ShellGlyphView(glyph: glyph, size: 18 * s, ink: valueInk)
                 } else {
                     VStack(spacing: 1 * s) {
-                        Text(label).font(.system(size: 8 * s, weight: .bold, design: .rounded)).foregroundStyle(Self.lcdLabel)
+                        Text(label).font(.system(size: 8 * s, weight: .bold, design: .rounded)).foregroundStyle(labelInk)
                         HStack(spacing: 3 * s) {
                             if let symbol { Image(systemName: symbol).font(.system(size: 9 * s, weight: .bold)) }
-                            Text(value).font(.system(size: 11 * s, weight: .heavy, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.6)
+                            Text(value).font(.system(size: 11 * s, weight: .heavy, design: style.isDrawn ? .rounded : .monospaced)).lineLimit(1).minimumScaleFactor(0.6)
                         }
-                        .foregroundStyle(Self.lcdInk)
+                        .foregroundStyle(valueInk)
                     }
                 }
             }
@@ -3351,11 +4139,11 @@ struct CameraShootingRow: View {
             evButton("minus", -1, "ev-minus")
             Group {
                 if glyphs {
-                    ShellGlyphView(glyph: .exposure(shooting.exposureTitle), size: 16 * s, ink: Self.lcdInk)
+                    ShellGlyphView(glyph: .exposure(shooting.exposureTitle), size: 16 * s, ink: valueInk)
                 } else {
                     VStack(spacing: 1 * s) {
-                        Text("曝光").font(.system(size: 8 * s, weight: .bold, design: .rounded)).foregroundStyle(Self.lcdLabel)
-                        Text(shooting.exposureTitle).font(.system(size: 11 * s, weight: .heavy, design: .monospaced)).foregroundStyle(Self.lcdInk).lineLimit(1)
+                        Text("曝光").font(.system(size: 8 * s, weight: .bold, design: .rounded)).foregroundStyle(labelInk)
+                        Text(shooting.exposureTitle).font(.system(size: 11 * s, weight: .heavy, design: style.isDrawn ? .rounded : .monospaced)).foregroundStyle(valueInk).lineLimit(1)
                     }
                 }
             }
@@ -3371,7 +4159,7 @@ struct CameraShootingRow: View {
     }
     private func evButton(_ symbol: String, _ delta: Int, _ id: String) -> some View {
         Button { model.stepExposure(delta) } label: {
-            Image(systemName: symbol).font(.system(size: 9 * s, weight: .heavy)).foregroundStyle(Self.lcdInk)
+            Image(systemName: symbol).font(.system(size: 9 * s, weight: .heavy)).foregroundStyle(valueInk)
                 .frame(width: evWidth ?? 22 * s).frame(maxHeight: .infinity).contentShape(Rectangle())
         }
         .buttonStyle(MenuPressStyle())
@@ -3384,9 +4172,12 @@ struct CameraShootingRow: View {
 private struct CameraManualPanel: View {
     @ObservedObject var model: CameraAppModel
     var s: Double
+    /// Round 33: in one of the looks the card, the chosen film, the steps
+    /// and the row of settings are the look's (no LCD, no capsule of colour).
+    @ScreenStyle private var style
     var body: some View {
         ZStack {
-            Color.black.opacity(0.35).onTapGesture { model.closeManual() }.accessibilityHidden(true)
+            Color.black.opacity(StylePanelFace.dim(style, first: 0.35)).onTapGesture { model.closeManual() }.accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 7 * s) {
                 HStack {
                     Text("手动调整 · \(model.lens.title)").font(.system(size: 12.5 * s, weight: .heavy, design: .rounded))
@@ -3397,10 +4188,19 @@ private struct CameraManualPanel: View {
                     ForEach(CameraFilm.allCases, id: \.self) { film in
                         let chosen = model.manual.film == film
                         Button { model.adjust { $0.film = film } } label: {
-                            Text(film.title).font(.system(size: 10.5 * s, weight: .bold, design: .rounded))
-                                .foregroundStyle(chosen ? .white : FixedMenuStyle.ink)
-                                .frame(maxWidth: .infinity).frame(height: 26 * s)
-                                .background(Capsule().fill(chosen ? FixedMenuStyle.accent : FixedMenuStyle.tile))
+                            if style.isDrawn {
+                                Text(film.title).font(.system(size: 10.5 * s, weight: chosen ? .bold : .semibold))
+                                    .foregroundStyle(chosen ? FixedMenuStyle.ink : FixedMenuStyle.inkSoft)
+                                    .frame(maxWidth: .infinity).frame(height: 26 * s)
+                                    .background { if chosen { StyleChoiceMark(style: style, corner: 13 * s) } }
+                                    .scaleEffect(chosen ? 1.06 : 1)
+                                    .contentShape(Capsule())
+                            } else {
+                                Text(film.title).font(.system(size: 10.5 * s, weight: .bold, design: .rounded))
+                                    .foregroundStyle(chosen ? .white : FixedMenuStyle.ink)
+                                    .frame(maxWidth: .infinity).frame(height: 26 * s)
+                                    .background(Capsule().fill(chosen ? FixedMenuStyle.accent : FixedMenuStyle.tile))
+                            }
                         }
                         .buttonStyle(MenuPressStyle())
                         .accessibilityAddTraits(chosen ? [.isSelected] : [])
@@ -3416,9 +4216,12 @@ private struct CameraManualPanel: View {
                     Text("相机设置（所有镜头）").font(.system(size: 10.5 * s, weight: .bold))
                     Spacer(minLength: 0)
                     Button { model.resetShooting() } label: {
-                        Text("还原").font(.system(size: 10 * s, weight: .bold, design: .rounded))
+                        Text("还原").font(.system(size: 10 * s, weight: .bold, design: style.isDrawn ? .default : .rounded))
                             .padding(.horizontal, 9 * s).frame(height: 20 * s)
-                            .background(Capsule().fill(FixedMenuStyle.tile))
+                            .background {
+                                if style.isDrawn { StyleMenuButtonFace(style: style, primary: false) } else { Capsule().fill(FixedMenuStyle.tile) }
+                            }
+                            .contentShape(Capsule())
                     }
                     .buttonStyle(MenuPressStyle())
                     .disabled(model.shooting.isDefault)
@@ -3426,18 +4229,24 @@ private struct CameraManualPanel: View {
                     .accessibilityIdentifier("camera-shooting-reset")
                 }
                 .padding(.top, 2 * s)
-                CameraShootingRow(model: model, s: s, idPrefix: "camera-")
+                CameraShootingRow(model: model, s: s, idPrefix: "camera-", style: style)
                     .frame(height: 40 * s)
                 HStack(spacing: 8 * s) {
                     CameraPill(title: String(localized: "重置"), symbol: "arrow.counterclockwise", color: FixedMenuStyle.inkSoft, s: s, identifier: "camera-manual-reset") { model.resetManual() }
                     Spacer(minLength: 0)
-                    CameraPill(title: String(localized: "完成"), symbol: "checkmark", color: FixedMenuStyle.go, s: s, identifier: "camera-manual-done") { model.closeManual() }
+                    CameraPill(title: String(localized: "完成"), symbol: "checkmark", color: FixedMenuStyle.go, main: true, s: s, identifier: "camera-manual-done") { model.closeManual() }
                 }
             }
             .padding(12 * s)
             .frame(maxWidth: 330 * s)
-            .background(FixedMenuStyle.paper, in: RoundedRectangle(cornerRadius: 12 * s, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12 * s, style: .continuous).strokeBorder(FixedMenuStyle.tileEdge, lineWidth: 1))
+            .background {
+                if style.isDrawn {
+                    StylePanelFace(style: style, corner: 12 * s)
+                } else {
+                    RoundedRectangle(cornerRadius: 12 * s, style: .continuous).fill(FixedMenuStyle.paper)
+                        .overlay(RoundedRectangle(cornerRadius: 12 * s, style: .continuous).strokeBorder(FixedMenuStyle.tileEdge, lineWidth: 1))
+                }
+            }
             .padding(10 * s)
             .accessibilityElement(children: .contain)
             .accessibilityAddTraits(.isModal)
@@ -3449,7 +4258,8 @@ private struct CameraManualPanel: View {
             stepButton("minus", id: "camera-\(id)-down") { change(-1) }
             HStack(spacing: 3 * s) {
                 ForEach(-2...2, id: \.self) { step in
-                    Capsule().fill(step == value ? FixedMenuStyle.accent : (step == 0 ? FixedMenuStyle.inkSoft.opacity(0.5) : FixedMenuStyle.tileEdge.opacity(0.6)))
+                    Capsule().fill(step == value ? (style.isDrawn ? FixedMenuStyle.ink : FixedMenuStyle.accent)
+                                   : (step == 0 ? FixedMenuStyle.inkSoft.opacity(0.5) : (style.isDrawn ? FixedMenuStyle.inkSoft.opacity(0.22) : FixedMenuStyle.tileEdge.opacity(0.6))))
                         .frame(width: step == value ? 18 * s : 10 * s, height: 6 * s)
                 }
             }
@@ -3463,10 +4273,18 @@ private struct CameraManualPanel: View {
     }
     private func stepButton(_ symbol: String, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 11 * s, weight: .heavy))
-                .frame(width: 30 * s, height: 24 * s)
-                .background(Capsule().fill(FixedMenuStyle.tile))
-                .overlay(Capsule().strokeBorder(FixedMenuStyle.tileEdge.opacity(0.6), lineWidth: 1))
+            if style.isDrawn {
+                Image(systemName: symbol).font(.system(size: 11 * s, weight: .heavy))
+                    .foregroundStyle(StyleMenuButtonFace.ink(style, primary: false))
+                    .frame(width: 30 * s, height: 24 * s)
+                    .background { StyleMenuButtonFace(style: style, primary: false) }
+                    .contentShape(Capsule())
+            } else {
+                Image(systemName: symbol).font(.system(size: 11 * s, weight: .heavy))
+                    .frame(width: 30 * s, height: 24 * s)
+                    .background(Capsule().fill(FixedMenuStyle.tile))
+                    .overlay(Capsule().strokeBorder(FixedMenuStyle.tileEdge.opacity(0.6), lineWidth: 1))
+            }
         }
         .buttonStyle(MenuPressStyle())
         .accessibilityLabel(symbol == "plus" ? "加" : "减")
@@ -3479,6 +4297,9 @@ private struct CameraAlbumBottom: View {
     @ObservedObject var model: CameraAppModel
     @ObservedObject var thumbnails: CameraThumbnails
     var s: Double
+    /// Round 33: in one of the looks the chosen picture stands a little
+    /// larger (彩铅: a box drawn round it; 玻璃 and 白: lifted).
+    @ScreenStyle private var style
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6 * s) {
@@ -3488,29 +4309,38 @@ private struct CameraAlbumBottom: View {
                 Spacer(minLength: 0)
                 Text("第 \(model.albumPage + 1) / \(model.albumPages) 页").font(.system(size: 9 * s, weight: .semibold, design: .rounded)).opacity(0.8)
             }
-            .foregroundStyle(.white)
             .padding(.horizontal, 10 * s)
-            .frame(height: 24 * s)
-            .background(FixedMenuStyle.status)
+            .modifier(ProgramBand(height: 24 * s, dark: FixedMenuStyle.status))
             if model.photos.isEmpty {
                 Text("还没有照片").font(.system(size: 13 * s, weight: .bold, design: .rounded))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                grid.frame(maxHeight: .infinity)
+                // As many rows as the screen has room for (a phone's tall lower
+                // half was mostly empty under three).
+                GeometryReader { proxy in
+                    let columns = Double(CameraAppModel.albumColumns)
+                    let cell = (proxy.size.width - 24 * s - (columns - 1) * 6 * s) / columns * 3 / 4
+                    let fit = Int(((proxy.size.height - 16 * s + 6 * s) / (cell + 6 * s)).rounded(.down))
+                    grid
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .onChange(of: fit, initial: true) { _, rows in model.fitAlbumRows(rows) }
+                }
+                .frame(maxHeight: .infinity)
             }
             HStack(spacing: 6 * s) {
                 if model.albumOnly {
                     CameraPill(title: String(localized: "camera.home.pill"), symbol: "house", color: FixedMenuStyle.inkSoft, s: s, identifier: "camera-home") { model.leave() }
                 } else {
+                    // (The bar's one main button is 编辑 / 播放.)
                     CameraPill(title: String(localized: "拍照"), symbol: "camera.fill", color: FixedMenuStyle.go, s: s, identifier: "camera-album-back") { model.closeAlbum() }
                 }
                 if model.albumPhoto?.isVideo == true {
                     // 录像: the video on the upper screen (A too).
                     CameraPill(title: model.playing == nil ? String(localized: "播放") : String(localized: "停止"), symbol: model.playing == nil ? "play.fill" : "stop.fill",
-                               color: FixedMenuStyle.accent, s: s, identifier: "camera-album-play") { model.togglePlay() }
+                               color: FixedMenuStyle.accent, main: true, s: s, identifier: "camera-album-play") { model.togglePlay() }
                 } else {
                     // The picture chosen, drawn on here (A too).
-                    CameraPill(title: String(localized: "编辑"), symbol: "pencil.tip", color: FixedMenuStyle.accent, s: s, identifier: "camera-album-edit",
+                    CameraPill(title: String(localized: "编辑"), symbol: "pencil.tip", color: FixedMenuStyle.accent, main: true, s: s, identifier: "camera-album-edit",
                                enabled: !model.photos.isEmpty) { model.startDoodle() }
                 }
                 // 冲洗: a picture from the iPhone's Photos, through a body.
@@ -3525,15 +4355,15 @@ private struct CameraAlbumBottom: View {
             }
             .padding(.horizontal, 10 * s)
             .frame(height: 44 * s)
-            .background(FixedMenuStyle.bar.opacity(0.12))
+            .modifier(ProgramToolBand())
         }
     }
 
     private var grid: some View {
-        let start = model.albumPage * CameraAppModel.albumPageSize
+        let start = model.albumPage * model.albumPageSize
         let columns = CameraAppModel.albumColumns
         return VStack(spacing: 6 * s) {
-            ForEach(0..<CameraAppModel.albumRows, id: \.self) { row in
+            ForEach(0..<model.albumRowsShown, id: \.self) { row in
                 HStack(spacing: 6 * s) {
                     ForEach(0..<columns, id: \.self) { column in
                         let index = start + row * columns + column
@@ -3552,33 +4382,77 @@ private struct CameraAlbumBottom: View {
     private func cell(_ index: Int) -> some View {
         let photo = model.photos[index]
         let chosen = index == model.albumIndex
+        let image = thumbnails.images[photo.url]
+        // A picture taller than the tile's 4:3 (a receipt's print, a picture
+        // taken upright) is shown whole inside the tile; the others fill it.
+        let tall = image.map { Double($0.width) / Double(max(1, $0.height)) < 4.0 / 3.0 - 0.02 } ?? false
         return Button { model.chooseInAlbum(index) } label: {
-            ZStack {
-                Rectangle().fill(FixedMenuStyle.tile)
-                if let image = thumbnails.images[photo.url] {
-                    Image(decorative: image, scale: 1).resizable().scaledToFill()
-                }
-                if photo.isVideo {
-                    Image(systemName: "video.fill").font(.system(size: 8 * s, weight: .bold)).foregroundStyle(.white)
-                        .padding(.horizontal, 4 * s).padding(.vertical, 2 * s)
-                        .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 3 * s))
-                        .padding(3 * s)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .aspectRatio(4 / 3, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 4 * s))
-            .overlay {
-                if chosen { RoundedRectangle(cornerRadius: 5 * s).strokeBorder(FixedMenuStyle.accent, lineWidth: 3 * s).padding(-2 * s) }
-            }
-            .shadow(color: FixedMenuStyle.ink.opacity(0.25), radius: 0, y: 1.5 * s)
+            // The tile is 4:3 whatever the picture's shape, the picture laid
+            // over it. (As the tile's own content a tall print made the tile,
+            // and its row, as tall as itself: the page stood over the band
+            // above and under the buttons below.)
+            Color.clear
+                .frame(maxWidth: .infinity)
+                .aspectRatio(4 / 3, contentMode: .fit)
+                .overlay { picture(image, video: photo.isVideo, tall: tall, chosen: chosen) }
+                .contentShape(Rectangle())
         }
         .buttonStyle(MenuPressStyle())
+        .zIndex(chosen ? 1 : 0)
         .onAppear { thumbnails.request(photo.url) }
         .accessibilityLabel(photo.name)
         .accessibilityAddTraits(chosen ? [.isSelected] : [])
         .accessibilityIdentifier("camera-photo-\(index)")
+    }
+
+    /// A small picture in its tile: filling it, or (a tall one) whole at the
+    /// tile's height; 录像's mark, and the chosen one's mark (the first
+    /// drawing's frame; 彩铅 a box drawn round it, 玻璃 and 白 lifted, a
+    /// little larger).
+    @ViewBuilder private func picture(_ image: CGImage?, video: Bool, tall: Bool, chosen: Bool) -> some View {
+        Group {
+            if tall, let image {
+                Image(decorative: image, scale: 1).resizable().scaledToFit()
+            } else {
+                ZStack {
+                    Rectangle().fill(FixedMenuStyle.tile)
+                    if let image {
+                        Image(decorative: image, scale: 1).resizable().scaledToFill()
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .overlay(alignment: .bottomLeading) {
+            if video {
+                Image(systemName: "video.fill").font(.system(size: 8 * s, weight: .bold)).foregroundStyle(.white)
+                    .padding(.horizontal, 4 * s).padding(.vertical, 2 * s)
+                    .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 3 * s))
+                    .padding(3 * s)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 4 * s))
+        .overlay {
+            if chosen {
+                if style == .pencil {
+                    SketchShape.rounded(6 * s).stroke(StylePaint.graphite, lineWidth: 1.5).padding(-3.5 * s)
+                } else if !style.isDrawn {
+                    RoundedRectangle(cornerRadius: 5 * s).strokeBorder(FixedMenuStyle.accent, lineWidth: 3 * s).padding(-2 * s)
+                }
+            }
+        }
+        .shadow(color: cellShadow(chosen).color, radius: cellShadow(chosen).radius, y: cellShadow(chosen).y)
+        .scaleEffect(style.isDrawn && chosen ? 1.06 : 1)
+    }
+    /// The shadow under a picture: the first drawing's hard one; 玻璃 and 白
+    /// lift the chosen one on a soft one.
+    private func cellShadow(_ chosen: Bool) -> (color: Color, radius: Double, y: Double) {
+        switch style {
+        case .retro: return (FixedMenuStyle.ink.opacity(0.25), 0, 1.5 * s)
+        case .pencil: return (Color.clear, 0, 0)
+        case .glass: return chosen ? (StylePaint.navy.opacity(0.20), 6 * s, 4 * s) : (StylePaint.navy.opacity(0.06), 1.5 * s, 1 * s)
+        case .white: return chosen ? (Color.black.opacity(0.18), 6 * s, 4 * s) : (Color.clear, 0, 0)
+        }
     }
 }
 
@@ -3591,23 +4465,37 @@ private struct CameraImportPill: View {
     #if os(iOS)
     @State private var item: PhotosPickerItem?
     #endif
+    /// Round 33: in one of the looks the look's quiet button, as CameraPill's.
+    @ScreenStyle private var style
     var body: some View {
         #if os(iOS)
+        // (Read here, on the main actor: the picker's label is not the main
+        // actor's to the compiler.)
+        let loading = model.importLoading
         if CameraAppModel.importTest != nil {
             CameraPill(title: String(localized: "导入"), symbol: "square.and.arrow.down", color: FixedMenuStyle.inkSoft, s: s, identifier: "camera-album-import") { model.importTestPicture() }
         } else {
             PhotosPicker(selection: $item, matching: .images, photoLibrary: .shared()) {
                 HStack(spacing: 5 * s) {
                     Image(systemName: "square.and.arrow.down").font(.system(size: 10 * s, weight: .bold))
-                    Text("导入").font(.system(size: 11 * s, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.6)
+                    Text("导入").font(.system(size: 11 * s, weight: style.isDrawn ? .semibold : .bold, design: style.isDrawn ? .default : .rounded))
+                        .lineLimit(1).minimumScaleFactor(0.6)
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(style.isDrawn ? StyleMenuButtonFace.ink(style, primary: false) : Color.white)
                 .padding(.horizontal, 12 * s)
                 .frame(height: 30 * s)
-                .background(Capsule().fill(FixedMenuStyle.inkSoft.opacity(model.importLoading ? 0.45 : 1)))
+                .background {
+                    if style.isDrawn {
+                        StyleMenuButtonFace(style: style, primary: false)
+                    } else {
+                        Capsule().fill(FixedMenuStyle.inkSoft.opacity(loading ? 0.45 : 1))
+                    }
+                }
+                .contentShape(Capsule())
+                .opacity(style.isDrawn && loading ? 0.45 : 1)
             }
             .buttonStyle(MenuPressStyle())
-            .disabled(model.importLoading)
+            .disabled(loading)
             .accessibilityLabel("导入")
             .accessibilityIdentifier("camera-album-import")
             .onChange(of: item) { _, chosen in
@@ -3632,19 +4520,23 @@ private struct CameraDarkroomBottom: View {
     @ObservedObject var model: CameraAppModel
     var room: CameraAppModel.Darkroom
     var s: Double
+    /// The keys can be named (the console's screens, a controller).
+    var keys = true
     @ObservedObject private var pro = ProStore.shared
+    /// Round 33: in one of the looks the cells as 机型's cards (no tile, the
+    /// chosen boxed or lifted), 浓淡 on the look's tile.
+    @ScreenStyle private var style
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6 * s) {
                 Image(systemName: "wand.and.stars").font(.system(size: 10 * s, weight: .bold))
                 Text("冲洗 · 选一台机型").font(.system(size: 11 * s, weight: .heavy, design: .rounded))
                 Spacer(minLength: 0)
-                Text("A 保存 · L R 浓淡 · B 不保存").font(.system(size: 9 * s, weight: .semibold, design: .rounded)).opacity(0.8)
+                Text(keys ? String(localized: "A 保存 · L R 浓淡 · B 不保存") : String(localized: "点一台机型看效果，再点「保存」"))
+                    .font(.system(size: 9 * s, weight: .semibold, design: .rounded)).opacity(0.8)
             }
-            .foregroundStyle(.white)
             .padding(.horizontal, 10 * s)
-            .frame(height: 24 * s)
-            .background(FixedMenuStyle.status)
+            .modifier(ProgramBand(height: 24 * s, dark: FixedMenuStyle.status))
             let all = CameraBody.allCases
             let n = CameraAppModel.bodyColumns
             ScrollViewReader { reader in
@@ -3660,6 +4552,8 @@ private struct CameraDarkroomBottom: View {
                     }
                     .padding(.horizontal, 10 * s).padding(.vertical, 6 * s)
                 }
+                // (H-05: in one of the looks, more bodies under the band said at its foot.)
+                .modifier(ScrollMoreFade(on: style.isDrawn, s: s))
                 .frame(maxHeight: .infinity)
                 .onChange(of: room.body) { _, chosen in withAnimation(.easeOut(duration: 0.15)) { reader.scrollTo(chosen) } }
                 .onAppear { reader.scrollTo(room.body) }
@@ -3668,14 +4562,14 @@ private struct CameraDarkroomBottom: View {
                 CameraPill(title: String(localized: "不保存"), symbol: "xmark", color: FixedMenuStyle.inkSoft, s: s, identifier: "camera-darkroom-cancel",
                            enabled: !room.saving) { model.cancelDarkroom() }
                 Spacer(minLength: 0)
-                CameraStrengthStepper(model: model, s: s, idPrefix: "camera-darkroom-", other: room.body) { model.stepDarkroomStrength($0) }
+                CameraStrengthStepper(model: model, s: s, idPrefix: "camera-darkroom-", other: room.body, change: { model.stepDarkroomStrength($0) }, style: style)
                 Spacer(minLength: 0)
-                CameraPill(title: room.saving ? String(localized: "正在保存") : String(localized: "保存"), symbol: "square.and.arrow.down.fill", color: FixedMenuStyle.go, s: s,
+                CameraPill(title: room.saving ? String(localized: "正在保存") : String(localized: "保存"), symbol: "square.and.arrow.down.fill", color: FixedMenuStyle.go, main: true, s: s,
                            identifier: "camera-darkroom-save", enabled: room.picture != nil && !room.saving) { model.saveDarkroom() }
             }
             .padding(.horizontal, 10 * s)
             .frame(height: 44 * s)
-            .background(FixedMenuStyle.bar.opacity(0.12))
+            .modifier(ProgramToolBand())
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("camera-darkroom")
@@ -3697,11 +4591,25 @@ private struct CameraDarkroomBottom: View {
             }
             .padding(5 * s)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8 * s, style: .continuous).fill(FixedMenuStyle.tile)
-                .shadow(color: FixedMenuStyle.ink.opacity(0.18), radius: 0, y: 1.5 * s))
-            .overlay(RoundedRectangle(cornerRadius: 8 * s, style: .continuous)
-                .strokeBorder(chosen ? FixedMenuStyle.accent : .clear, lineWidth: 2.2 * s))
-            .scaleEffect(chosen ? 1.04 : 1)
+            .background {
+                if style.isDrawn {
+                    StyleCardGround(style: style, corner: 8 * s, chosen: chosen)
+                } else {
+                    RoundedRectangle(cornerRadius: 8 * s, style: .continuous).fill(FixedMenuStyle.tile)
+                        .shadow(color: FixedMenuStyle.ink.opacity(0.18), radius: 0, y: 1.5 * s)
+                }
+            }
+            .overlay {
+                if style.isDrawn {
+                    StyleChosenOutline(style: style, corner: 8 * s, chosen: chosen)
+                } else {
+                    RoundedRectangle(cornerRadius: 8 * s, style: .continuous)
+                        .strokeBorder(chosen ? FixedMenuStyle.accent : .clear, lineWidth: 2.2 * s)
+                }
+            }
+            .scaleEffect(chosen ? (style.isDrawn ? 1.06 : 1.04) : 1)
+            .zIndex(chosen ? 1 : 0)
+            .contentShape(RoundedRectangle(cornerRadius: 8 * s, style: .continuous))
         }
         .buttonStyle(MenuPressStyle())
         .accessibilityLabel("机型：\(candidate.title)")
@@ -3715,9 +4623,11 @@ private struct CameraDarkroomBottom: View {
 private struct CameraDeleteDialog: View {
     @ObservedObject var model: CameraAppModel
     var s: Double
+    /// Round 33: the card the look's.
+    @ScreenStyle private var style
     var body: some View {
         ZStack {
-            Color.black.opacity(0.45).onTapGesture { model.confirmingDelete = false }.accessibilityHidden(true)
+            Color.black.opacity(StylePanelFace.dim(style, first: 0.45)).onTapGesture { model.confirmingDelete = false }.accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 8 * s) {
                 Text("删除这张照片？").font(.system(size: 13 * s, weight: .bold, design: .rounded))
                 Text((model.photos.indices.contains(model.albumIndex) ? model.photos[model.albumIndex].name + " " : "") + String(localized: "删除后不能恢复。"))
@@ -3729,8 +4639,14 @@ private struct CameraDeleteDialog: View {
             }
             .padding(14 * s)
             .frame(maxWidth: 280 * s, alignment: .leading)
-            .background(FixedMenuStyle.paper, in: RoundedRectangle(cornerRadius: 12 * s, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12 * s, style: .continuous).strokeBorder(FixedMenuStyle.tileEdge, lineWidth: 1))
+            .background {
+                if style.isDrawn {
+                    StylePanelFace(style: style, corner: 12 * s)
+                } else {
+                    RoundedRectangle(cornerRadius: 12 * s, style: .continuous).fill(FixedMenuStyle.paper)
+                        .overlay(RoundedRectangle(cornerRadius: 12 * s, style: .continuous).strokeBorder(FixedMenuStyle.tileEdge, lineWidth: 1))
+                }
+            }
             .accessibilityElement(children: .contain)
             .accessibilityAddTraits(.isModal)
         }
@@ -3741,19 +4657,24 @@ private struct CameraDeleteDialog: View {
 /// phone's 掌机模式 and 桌面模式), as 系统设置 does.
 struct CameraFullScreen: View {
     @ObservedObject var model: CameraAppModel
+    @ScreenStyle private var style
     var body: some View {
         GeometryReader { proxy in
             let insets = proxy.safeAreaInsets
             let topHeight = min(proxy.size.height * 0.42, proxy.size.width * 0.6)
             VStack(spacing: 0) {
+                // (The display's width, not the safe area's: see GameNotesFullScreen.)
                 CameraTopScreen(model: model)
-                    .frame(width: proxy.size.width, height: topHeight)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: topHeight)
                     .padding(.top, insets.top)
                     .background(Color.black)
-                Rectangle().fill(FixedMenuStyle.bar).frame(height: 4)
+                if style.isDrawn { MenuHairline(style: style) } else { Rectangle().fill(FixedMenuStyle.bar).frame(height: 4) }
+                // (Under the controls to the display's foot: their own paper, not
+                // a dark band.)
                 CameraBottomScreen(model: model)
                     .padding(.bottom, insets.bottom)
-                    .background(FixedMenuStyle.bar)
+                    .background { SystemMenuBackdrop(palette: FixedMenuStyle.backdrop) }
             }
             .ignoresSafeArea()
         }
@@ -3922,10 +4843,9 @@ struct CameraCoverDeck: View {
                     model.filmBackWorn = now == .film
                     model.instantBackWorn = now == .instant
                 }
-                .onDisappear {
-                    model.filmBackWorn = false
-                    model.instantBackWorn = false
-                }
+                // (Not taken off as this hold's face goes: a new hold's face
+                // has come up already, and set them — the old one fades out
+                // after it. The deck going takes them off, below.)
                 .onChange(of: decided) { _, now in CameraCoverDeck.trace(now) }
                 .onChange(of: placement) { _, next in logGeometry(placement: next, insets: windowSafe, reported: reported, dropped: raw.count - reported.count) }
                 // The regions settle after the window does (954): logged too.
@@ -3944,7 +4864,12 @@ struct CameraCoverDeck: View {
         .defersSystemGestures(on: .bottom)
         #endif
         .onAppear { holds.start() }
-        .onDisappear { holds.stop() }
+        .onDisappear {
+            holds.stop()
+            // The cover's deck gone (the Duo opened): no body's own back is worn.
+            model.filmBackWorn = false
+            model.instantBackWorn = false
+        }
         // 11-15: the picture turns with the deck (CameraAppModel.outerAngle).
         .onChange(of: hold, initial: true) { _, next in model.setCoverHold(next) }
         .accessibilityElement(children: .contain)
@@ -4493,9 +5418,9 @@ private struct CameraDeckFace: View {
     // 相册 on the cover: the picture shows the photo, these go along them.
     private var albumRow: some View {
         HStack(spacing: 8) {
-            if model.doodle != nil {
-                // The editor needs the touch screen: it waits there.
-                Text("正在编辑 · 打开 Duo，在下屏接着画")
+            if model.busyInside {
+                // The editor (and 冲洗) needs the touch screen: it waits there.
+                Text(model.busyInsideWhy)
                     .font(.system(size: 12, weight: .heavy, design: .rounded)).foregroundStyle(.white)
                     .lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
@@ -4540,11 +5465,22 @@ private struct CameraDeckFace: View {
                     ShellGlyphView(glyph: .home, size: 19, ink: Color.white)
                 }
                 if model.phase == .album {
-                    if model.doodle == nil {
+                    if !model.busyInside {
                         let back = String(localized: "回去拍照")
                         deckGlyphPill(back, "camera.fill", FixedMenuStyle.accent, "camera-deck-album-close", label: back, action: { model.closeAlbum() }) {
                             ShellGlyphLabel(glyph: .returnToShooting, words: back, size: 15, wordSize: 12, ink: Color.white)
                         }
+                    }
+                } else if model.canRestart {
+                    // A sheet or 合体 begun: 重来 where 拍照 / 录像 was (it
+                    // would end them too) — begun again by touch (B on the keys).
+                    let again = String(localized: "重来")
+                    deckGlyphPill(again, "arrow.counterclockwise", FixedMenuStyle.accent, "camera-deck-restart", label: again, action: { model.restart() }) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.counterclockwise").font(.system(size: 14, weight: .heavy))
+                            Text(again).font(.system(size: 12, weight: .bold, design: .rounded)).lineLimit(1)
+                        }
+                        .foregroundStyle(Color.white)
                     }
                 } else {
                     // 拍照 / 录像: a camera and a video camera, the one in use filled.
@@ -4666,7 +5602,7 @@ private struct CameraDeckFace: View {
     }
     private var albumTile: some View {
         tile(identifier: "camera-deck-album", label: String(localized: "相册"), value: String(localized: "\(model.photos.count) 张"),
-             action: { model.phase == .album ? model.closeAlbum() : model.openAlbum() }) {
+             action: { if model.phase == .album { if model.busyInside { model.say(model.busyInsideWhy) } else { model.closeAlbum() } } else { model.openAlbum() } }) {
             VStack(spacing: 3) {
                 if let latest = model.photos.first, let image = thumbnails.images[latest.url] {
                     Image(decorative: image, scale: 1).resizable().scaledToFill()
@@ -4706,9 +5642,14 @@ private struct CameraDeckFace: View {
                         .foregroundStyle(.white)
                     } else {
                         Circle().fill(model.canShoot ? FixedMenuStyle.stop : FixedMenuStyle.inkSoft.opacity(0.5)).padding(d * 0.11)
-                        // A camera; the stopwatch while the self-timer is set (its seconds at its corner).
-                        let mark: ShellGlyph = model.timer == .off ? .photo(true) : .timer(model.timer)
-                        ShellGlyphView(glyph: mark, size: d * 0.34, ink: Color.white)
+                        // A camera; the stopwatch while the self-timer is set (its seconds at its corner);
+                        // an × while it counts (a touch stops it).
+                        if model.countdown != nil {
+                            Image(systemName: "xmark").font(.system(size: d * 0.3, weight: .heavy)).foregroundStyle(Color.white)
+                        } else {
+                            let mark: ShellGlyph = model.timer == .off ? .photo(true) : .timer(model.timer)
+                            ShellGlyphView(glyph: mark, size: d * 0.34, ink: Color.white)
+                        }
                     }
                 }
                 .frame(width: d, height: d)
@@ -4718,15 +5659,21 @@ private struct CameraDeckFace: View {
         .buttonStyle(MenuPressStyle())
         .disabled(model.phase == .album)
         .opacity(model.phase == .album ? 0.4 : 1)
-        .accessibilityLabel(model.mode == .video ? (model.recording ? "停止录像" : "开始录像") : "拍照")
+        .accessibilityLabel(deckShutterLabel)
         .accessibilityValue(model.canShoot ? (model.mode == .video ? "可以录" : "可以拍") : "等一下")
         .accessibilityIdentifier("camera-deck-shutter")
+    }
+    /// What VoiceOver calls the deck's shutter (while the self-timer counts: what a touch does then).
+    private var deckShutterLabel: String {
+        if model.countdown != nil { return String(localized: "取消定时") }
+        if model.mode == .video { return model.recording ? String(localized: "停止录像") : String(localized: "开始录像") }
+        return String(localized: "拍照")
     }
     /// (11-23: that the iPhone's keys take pictures too, only on a new console the first time; the timer's line
     /// always)
     @ViewBuilder private var hintText: some View {
         if model.countdown != nil {
-            deckHint("再点一次拍照键不会重来")
+            deckHint("再点拍照键取消定时")
         } else {
             OnceHintView("camera-deck-keys") { deckHint("音量键、相机控制键也能拍") }
         }
@@ -4806,7 +5753,7 @@ private struct CameraTentFace: View {
             HStack(spacing: 6) {
                 Image(systemName: "triangle").font(.system(size: 11, weight: .heavy))
                 Text("帐篷模式").font(.system(size: 12, weight: .heavy, design: .rounded))
-                Text(model.countdown != nil ? "看镜头！再点一下取消" : "点画面或「倒数拍照」，倒数 \(max(3, model.timer.rawValue)) 秒后拍")
+                Text(tentLine)
                     .font(.system(size: 11.5, weight: .semibold, design: .rounded)).opacity(0.85)
                 Spacer(minLength: 0)
                 Text(model.side == .inner ? "朝着大家的相机" : "背面的相机")
@@ -4823,7 +5770,7 @@ private struct CameraTentFace: View {
                 // its own element (the 17e merged it away, 918).
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("camera-tent-picture")
-                .accessibilityAction(named: "倒数拍照") { model.tentShutter() }
+                .accessibilityAction(named: Text(shutterWord)) { model.tentShutter() }
                 .deckPlaced(l.picture)
             bar.deckPlaced(l.bar)
             if model.countdown != nil, model.side == .inner, let camera = l.camera {
@@ -4833,15 +5780,36 @@ private struct CameraTentFace: View {
         .frame(width: l.canvas.width, height: l.canvas.height, alignment: .topLeading)
         .clipped()
     }
+    /// The line along the top: what a touch does now (拍照 counts down
+    /// first; 录像 starts or stops at once).
+    private var tentLine: String {
+        if model.mode == .video {
+            return model.recording ? String(localized: "录像中 · 点画面或「停止录像」停下") : String(localized: "点画面或「开始录像」，马上开始录")
+        }
+        return model.countdown != nil ? String(localized: "看镜头！再点一下取消")
+            : String(localized: "点画面或「倒数拍照」，倒数 \(max(3, model.timer.rawValue)) 秒后拍")
+    }
+    /// The prominent key's word (and VoiceOver's action on the picture).
+    private var shutterWord: String {
+        if model.mode == .video { return model.recording ? String(localized: "停止录像") : String(localized: "开始录像") }
+        return model.countdown != nil ? String(localized: "取消") : String(localized: "倒数拍照")
+    }
     private var bar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 button(String(localized: "‹ 镜头"), "camera-tent-lens-previous") { model.stepLens(-1) }
                 button(model.lens.title, "camera-tent-lens") { model.stepLens(1) }
                 button(String(localized: "镜头 ›"), "camera-tent-lens-next") { model.stepLens(1) }
-                button(String(localized: "倒数 \(max(3, model.timer.rawValue)) 秒"), "camera-tent-timer") { model.cycleTimer() }
+                // (A video has no count: no seconds to set then.)
+                if model.mode == .photo {
+                    button(String(localized: "倒数 \(max(3, model.timer.rawValue)) 秒"), "camera-tent-timer") { model.cycleTimer() }
+                }
                 button(model.side == .inner ? String(localized: "内侧") : String(localized: "外侧"), "camera-tent-switch") { model.switchSide() }
-                button(model.countdown != nil ? String(localized: "取消") : String(localized: "倒数拍照"), "camera-tent-shutter", prominent: true) { model.tentShutter() }
+                // 拍照 / 录像 from the tent too (it had no way to change it).
+                button(model.mode == .video ? String(localized: "改成拍照") : String(localized: "改成录像"), "camera-tent-mode") {
+                    model.setMode(model.mode == .video ? .photo : .video)
+                }
+                button(shutterWord, "camera-tent-shutter", prominent: true) { model.tentShutter() }
             }
             .padding(.horizontal, 2)
             .frame(maxHeight: .infinity)
@@ -4872,7 +5840,53 @@ struct CameraShutterFace: View {
     @ObservedObject var model: CameraAppModel
     var d: Double
     static let red = Color(red: 0.90, green: 0.16, blue: 0.20)
+    /// Round 33: in one of the looks (彩铅: a circle drawn round a patch of
+    /// red pencil; 玻璃: a white plate, its one colour inside; 白: a black
+    /// ring and a black disc).
+    @ScreenStyle private var style
     var body: some View {
+        if style.isDrawn { drawn } else { first }
+    }
+    private var drawn: some View {
+        let video = model.mode == .video
+        let ready = video ? (model.canShoot && !model.savingVideo) : model.canShoot
+        return ZStack {
+            switch style {
+            case .pencil:
+                SketchShape.round.fill(StylePaint.paper)
+                SketchShape.round.stroke(StylePaint.graphite, lineWidth: max(1.5, d * 0.022)).padding(d * 0.011)
+            case .glass:
+                Circle().fill(Color.white).shadow(color: StylePaint.navy.opacity(0.14), radius: d * 0.08, x: 0, y: d * 0.05)
+                Circle().stroke(StylePaint.navy.opacity(0.14), lineWidth: 0.5)
+            case .white, .retro:
+                Circle().fill(Color.white)
+                Circle().stroke(Color.black, lineWidth: max(1, d * 0.016)).padding(d * 0.008)
+            }
+            if video && model.recording {
+                if style == .pencil {
+                    SketchShape.rounded(d * 0.07).fill(StylePaint.red).frame(width: d * 0.34, height: d * 0.34)
+                    SketchShape.rounded(d * 0.07).stroke(StylePaint.graphite, lineWidth: 1.2).frame(width: d * 0.34, height: d * 0.34)
+                } else {
+                    RoundedRectangle(cornerRadius: d * 0.07, style: .continuous).fill(FixedMenuStyle.stop).frame(width: d * 0.34, height: d * 0.34)
+                }
+            } else {
+                switch style {
+                case .pencil:
+                    PencilPatch(color: ready ? StylePaint.red : StylePaint.graphitePatch, turn: video ? -14 : 12).padding(d * 0.1)
+                case .glass:
+                    Circle().fill(ready ? (video ? FixedMenuStyle.stop : StylePaint.accent) : FixedMenuStyle.inkSoft.opacity(0.35)).padding(d * 0.11)
+                case .white, .retro:
+                    Circle().fill(ready ? (video ? FixedMenuStyle.stop : Color.black) : FixedMenuStyle.inkSoft.opacity(0.35)).padding(d * 0.11)
+                }
+                // (While the self-timer counts, a touch stops it: an ×.)
+                Image(systemName: video ? "video.fill" : (model.countdown != nil ? "xmark" : (model.timer == .off ? "camera.fill" : "timer")))
+                    .font(.system(size: d * (video ? 0.26 : 0.29), weight: style == .white ? .regular : .semibold))
+                    .foregroundStyle(style == .pencil ? StylePaint.graphite : Color.white)
+            }
+        }
+        .frame(width: d, height: d)
+    }
+    private var first: some View {
         ZStack {
             Circle().fill(Color.white).shadow(color: FixedMenuStyle.ink.opacity(0.3), radius: 0, y: d * 0.03)
             Circle().strokeBorder(FixedMenuStyle.tileEdge, lineWidth: d * 0.025)
@@ -4886,7 +5900,7 @@ struct CameraShutterFace: View {
                 }
             } else {
                 Circle().fill(model.canShoot ? FixedMenuStyle.stop : FixedMenuStyle.inkSoft.opacity(0.5)).padding(d * 0.11)
-                Image(systemName: model.timer == .off ? "camera.fill" : "timer").font(.system(size: d * 0.29, weight: .bold)).foregroundStyle(.white)
+                Image(systemName: model.countdown != nil ? "xmark" : (model.timer == .off ? "camera.fill" : "timer")).font(.system(size: d * 0.29, weight: .bold)).foregroundStyle(.white)
             }
         }
         .frame(width: d, height: d)
@@ -4903,6 +5917,10 @@ struct CameraVideoPlayer: UIViewRepresentable {
         var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
         var url: URL?
         var watch: NSObjectProtocol?
+        /// A video that cannot be played (not written to its end, a kind
+        /// not read here): said, and its 播放 ended.
+        var failWatch: NSObjectProtocol?
+        var statusWatch: NSKeyValueObservation?
     }
     func makeUIView(context: Context) -> PlayerView {
         let view = PlayerView()
@@ -4918,10 +5936,15 @@ struct CameraVideoPlayer: UIViewRepresentable {
         view.playerLayer.player?.pause()
         if let watch = view.watch { NotificationCenter.default.removeObserver(watch) }
         view.watch = nil
+        if let watch = view.failWatch { NotificationCenter.default.removeObserver(watch) }
+        view.failWatch = nil
+        view.statusWatch = nil
     }
     private func load(into view: PlayerView) {
         view.playerLayer.player?.pause()
         if let watch = view.watch { NotificationCenter.default.removeObserver(watch) }
+        if let watch = view.failWatch { NotificationCenter.default.removeObserver(watch) }
+        view.statusWatch = nil
         let item = AVPlayerItem(url: url)
         let player = AVPlayer(playerItem: item)
         // 11-07: muted in a silent test run (`--foldarc-silent`).
@@ -4931,6 +5954,13 @@ struct CameraVideoPlayer: UIViewRepresentable {
         let ended = self.ended
         view.watch = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { _ in
             MainActor.assumeIsolated { ended() }
+        }
+        view.failWatch = NotificationCenter.default.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, queue: .main) { _ in
+            MainActor.assumeIsolated { ended(); CameraAppModel.videoFailed() }
+        }
+        view.statusWatch = item.observe(\.status, options: [.new]) { item, _ in
+            guard item.status == .failed else { return }
+            DispatchQueue.main.async { MainActor.assumeIsolated { ended(); CameraAppModel.videoFailed() } }
         }
         player.play()
     }
@@ -8552,6 +9582,9 @@ private struct ClamGallery: View {
             sideKey(paint)
             tintKey
         }
+        // (Made again for a new hold while a video plays: it is shown whole
+        // again, not the page under a 播放 still lit.)
+        .onAppear { if model.playing != nil { whole = true } }
     }
 
     /// What the phone's screen shows: the page of twelve, or one picture whole.
@@ -11876,8 +12909,8 @@ private struct DigiPlayback: View {
     private var waiting: String { String(localized: "回放里用不了，回去拍照再用") }
     private var video: Bool { !many && model.albumPhoto?.isVideo == true }
     /// While a picture is being drawn on inside, 回去拍照 waits (and says where it is).
-    private var drawing: Bool { model.doodle != nil }
-    private var drawingWhy: String { String(localized: "正在编辑 · 打开 Duo，在下屏接着画") }
+    private var drawing: Bool { model.busyInside }
+    private var drawingWhy: String { model.busyInsideWhy }
     private func backToCamera() {
         if drawing { model.say(drawingWhy) } else { model.closeAlbum() }
     }
@@ -11953,6 +12986,8 @@ private struct DigiPlayback: View {
             shutter(paint)
             DigiColourKeys(model: model, digi: digi)
         }
+        // (A controller's ↑↓ and L R go by the nine while they are shown.)
+        .onChange(of: many, initial: true) { _, nine in model.deckAlbumGrid = nine ? (columns: 3, page: Self.page) : nil }
     }
 
     /// What the LCD shows: one picture whole (a video plays there; a push to
@@ -11969,8 +13004,8 @@ private struct DigiPlayback: View {
             } else if photos.indices.contains(at) {
                 picture(photos[at])
             }
-            if model.doodle != nil {
-                Text("正在编辑 · 打开 Duo，在下屏接着画").font(.system(size: 12, weight: .heavy, design: .rounded)).foregroundStyle(Color.white)
+            if model.busyInside {
+                Text(model.busyInsideWhy).font(.system(size: 12, weight: .heavy, design: .rounded)).foregroundStyle(Color.white)
                     .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7)
                     .padding(.horizontal, 12).padding(.vertical, 6)
                     .background(Capsule().fill(Color.black.opacity(0.62)))
@@ -12267,7 +13302,7 @@ struct InstantPrintOut: View {
         .ignoresSafeArea()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(String(localized: "相片"))
-        .accessibilityValue(out >= 1 ? "out" : "coming")
+        .accessibilityValue(out >= 1 ? String(localized: "已经出来了") : String(localized: "正在出来"))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { if out >= 1 { model.printIsOut() } }
         .accessibilityIdentifier("camera-print-out")
@@ -13365,8 +14400,8 @@ private struct RetroDisk: View {
 
     private var waiting: String { String(localized: "图片盘里用不了，回去拍照再用") }
     /// While a picture is being drawn on inside, the ways back wait (and say where it is).
-    private var drawing: Bool { model.doodle != nil }
-    private var drawingWhy: String { String(localized: "正在编辑 · 打开 Duo，在下屏接着画") }
+    private var drawing: Bool { model.busyInside }
+    private var drawingWhy: String { model.busyInsideWhy }
     private var video: Bool { open && model.albumPhoto?.isVideo == true }
 
     /// A picture's name on the disk: the name it is kept under on the card
@@ -13941,7 +14976,7 @@ extension CameraDeckFace {
         while lenses.indices.contains(next), model.mode == .video, !lenses[next].records { next += delta }
         if lenses.indices.contains(next) {
             model.choose(lenses[next])
-        } else if delta > 0, let pinned = model.pinnedBodies.first(where: { $0 != model.body }) {
+        } else if delta > 0, let pinned = model.pinnedBodies.first(where: { $0 != model.body && $0.isOpen }) {
             model.tapPinned(pinned)
         } else {
             ConsoleHaptics.shared.play(.sliderStop, .press)
@@ -15998,8 +17033,8 @@ private struct SodaAlbumView: View {
 
     private var waiting: String { String(localized: "相册里用不了，回去拍照再用") }
     /// While a picture is being drawn on inside, 回去拍照 waits (and says where it is).
-    private var drawing: Bool { model.doodle != nil }
-    private var drawingWhy: String { String(localized: "正在编辑 · 打开 Duo，在下屏接着画") }
+    private var drawing: Bool { model.busyInside }
+    private var drawingWhy: String { model.busyInsideWhy }
     private func backToCamera() {
         if drawing { model.say(drawingWhy) } else { model.closeAlbum() }
     }
@@ -16092,8 +17127,8 @@ private struct SodaAlbumView: View {
             } else if photos.indices.contains(at) {
                 doorPrint(photos[at], index: at, count: photos.count)
             }
-            if model.doodle != nil {
-                Text("正在编辑 · 打开 Duo，在下屏接着画").font(.system(size: 12, weight: .heavy, design: .rounded)).foregroundStyle(Color.white)
+            if model.busyInside {
+                Text(model.busyInsideWhy).font(.system(size: 12, weight: .heavy, design: .rounded)).foregroundStyle(Color.white)
                     .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7)
                     .padding(.horizontal, 12).padding(.vertical, 6)
                     .background(Capsule().fill(Color.black.opacity(0.62)))
@@ -19171,8 +20206,8 @@ private struct BoothAlbum: View {
     private var waiting: String { String(localized: "相册里用不了，回去拍照再用") }
     private var video: Bool { model.albumPhoto?.isVideo == true }
     /// While a picture is being drawn on inside, 回去拍照 waits (and says where it is).
-    private var drawing: Bool { model.doodle != nil }
-    private var drawingWhy: String { String(localized: "正在编辑 · 打开 Duo，在下屏接着画") }
+    private var drawing: Bool { model.busyInside }
+    private var drawingWhy: String { model.busyInsideWhy }
     private var length: String { model.albumDuration.map { CameraAppModel.clock(Int($0.rounded())) } ?? "" }
     private func backToCamera() {
         if drawing { model.say(drawingWhy) } else { model.closeAlbum() }
@@ -19555,19 +20590,24 @@ extension CameraDeckFace {
         boothShutter(booth)
     }
     private func boothTimer(_ booth: BoothLayout) -> some View {
+        // (A video has no count: the box shows none then, and says why when
+        // pressed — as every other back does.)
+        let video = model.mode == .video
+        let timerWhy = String(localized: "录像时不用定时")
         let show: BoothCountShow
         if let left = model.countdown {
             show = .count(left)
-        } else if model.timer == .off {
+        } else if model.timer == .off || video {
             show = .off
         } else {
             show = .set(model.timer.rawValue)
         }
-        return Button { model.cycleTimer() } label: { Color.clear }
+        return Button { if video { model.say(timerWhy) } else { model.cycleTimer() } } label: { Color.clear }
             .buttonStyle(BoothBoxStyle(show: show))
             .accessibilityLabel(String(localized: "定时"))
             .accessibilityValue(model.countdown.map { String(localized: "还有 \($0) 秒") } ?? model.timer.title)
             .accessibilityIdentifier("camera-deck-timer")
+            .deckDimmed(video, why: timerWhy)
             .deckKey(booth.timer)
     }
     /// 拍照: pink (red for a video, breathing while one is taken); its glow
@@ -21545,7 +22585,7 @@ extension CameraDeckFace {
         while lenses.indices.contains(next), model.mode == .video, !lenses[next].records { next += delta }
         if lenses.indices.contains(next) {
             model.choose(lenses[next])
-        } else if delta > 0, let pinned = vcdPinned.first {
+        } else if delta > 0, let pinned = vcdPinned.first(where: { $0.isOpen }) {
             model.tapPinned(pinned)
         } else {
             ConsoleHaptics.shared.play(.sliderStop, .press)
@@ -21933,8 +22973,8 @@ private struct VcdDiscMenu: View {
 
     private static let page = 9
     private var waiting: String { String(localized: "相册里用不了，回去拍照再用") }
-    private var drawing: Bool { model.doodle != nil }
-    private var drawingWhy: String { String(localized: "正在编辑 · 打开 Duo，在下屏接着画") }
+    private var drawing: Bool { model.busyInside }
+    private var drawingWhy: String { model.busyInsideWhy }
     private var empty: Bool { model.photos.isEmpty }
     private var first: Int { (model.albumIndex / Self.page) * Self.page }
     private var onPage: Int { max(0, min(Self.page, model.photos.count - first)) }
@@ -22039,6 +23079,11 @@ private struct VcdDiscMenu: View {
         .task(id: first) { await readLengths() }
         .onChange(of: model.playing) { _, now in began = now == nil ? nil : Date() }
         .onChange(of: model.photos.count) { _, count in if count == 0 { whole = false } }
+        // (Made again for a new hold while a video plays: it is shown whole
+        // again — the player starts it over, and the clock with it.)
+        .onAppear { if model.playing != nil { whole = true; began = Date() } }
+        // (A controller's ↑↓ and L R go by the page of nine while it is shown.)
+        .onChange(of: whole, initial: true) { _, single in model.deckAlbumGrid = single ? nil : (columns: 3, page: Self.page) }
     }
 
     /// The tube: the disc menu on its blue, or one picture over it all (a
@@ -24455,8 +25500,8 @@ private struct Mp4Viewer: View {
     private var waiting: String { String(localized: "相册里用不了，回去拍照再用") }
     private var video: Bool { !many && model.albumPhoto?.isVideo == true }
     /// While a picture is being drawn on inside, 回去拍照 waits (and says where it is).
-    private var drawing: Bool { model.doodle != nil }
-    private var drawingWhy: String { String(localized: "正在编辑 · 打开 Duo，在下屏接着画") }
+    private var drawing: Bool { model.busyInside }
+    private var drawingWhy: String { model.busyInsideWhy }
     private var length: Int { model.albumDuration.map { Int($0.rounded()) } ?? 0 }
     private func backToCamera() {
         if drawing { model.say(drawingWhy) } else { model.closeAlbum() }
@@ -24509,6 +25554,8 @@ private struct Mp4Viewer: View {
                 elapsed += 1
             }
         }
+        // (A controller's ↑↓ and L R go by the 九宫格 while it is shown.)
+        .onChange(of: many, initial: true) { _, nine in model.deckAlbumGrid = nine ? (columns: 3, page: Self.page) : nil }
     }
 
     /// What the screen shows between its bars: one picture whole (a video
@@ -24526,8 +25573,8 @@ private struct Mp4Viewer: View {
             } else if photos.indices.contains(at) {
                 picture(photos[at])
             }
-            if model.doodle != nil {
-                Text("正在编辑 · 打开 Duo，在下屏接着画").font(.system(size: 12, weight: .heavy, design: .rounded)).foregroundStyle(Color.white)
+            if model.busyInside {
+                Text(model.busyInsideWhy).font(.system(size: 12, weight: .heavy, design: .rounded)).foregroundStyle(Color.white)
                     .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7)
                     .padding(.horizontal, 12).padding(.vertical, 6)
                     .background(Capsule().fill(Color.black.opacity(0.62)))
@@ -27368,7 +28415,7 @@ extension CameraDeckFace {
         while lenses.indices.contains(next), model.mode == .video, !lenses[next].records { next += delta }
         if lenses.indices.contains(next) {
             model.choose(lenses[next])
-        } else if delta > 0, let pinned = model.pinnedBodies.first(where: { $0 != model.body }) {
+        } else if delta > 0, let pinned = model.pinnedBodies.first(where: { $0 != model.body && $0.isOpen }) {
             model.tapPinned(pinned)
         } else {
             ConsoleHaptics.shared.play(.sliderStop, .press)
@@ -27423,8 +28470,8 @@ private struct BikeAlbumView: View {
 
     private var waiting: String { String(localized: "相册里用不了，回去拍照再用") }
     /// While a picture is being drawn on inside, 回去拍照 waits (and says where it is).
-    private var drawing: Bool { model.doodle != nil }
-    private var drawingWhy: String { String(localized: "正在编辑 · 打开 Duo，在下屏接着画") }
+    private var drawing: Bool { model.busyInside }
+    private var drawingWhy: String { model.busyInsideWhy }
     private var video: Bool { model.albumPhoto?.isVideo == true }
     /// The video's length ("00:12"), once it is known.
     private var length: String? {
@@ -27485,8 +28532,8 @@ private struct BikeAlbumView: View {
             } else if photos.indices.contains(at) {
                 picture(photos[at])
             }
-            if model.doodle != nil {
-                Text("正在编辑 · 打开 Duo，在下屏接着画").font(.system(size: 12, weight: .heavy, design: .rounded)).foregroundStyle(Color.white)
+            if model.busyInside {
+                Text(model.busyInsideWhy).font(.system(size: 12, weight: .heavy, design: .rounded)).foregroundStyle(Color.white)
                     .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7)
                     .padding(.horizontal, 12).padding(.vertical, 6)
                     .background(Capsule().fill(Color.black.opacity(0.62)))
@@ -30863,8 +31910,8 @@ private struct CakeAlbumView: View {
     @State private var push: CGFloat = 0
 
     /// While a picture is being drawn on inside, 回去拍照 waits (and says where it is).
-    private var drawing: Bool { model.doodle != nil }
-    private var drawingWhy: String { String(localized: "正在编辑 · 打开 Duo，在下屏接着画") }
+    private var drawing: Bool { model.busyInside }
+    private var drawingWhy: String { model.busyInsideWhy }
     private var video: Bool { model.albumPhoto?.isVideo == true }
     /// The video's length ("00:12"), once it is known.
     private var length: String? {
@@ -30925,8 +31972,8 @@ private struct CakeAlbumView: View {
             } else if photos.indices.contains(at) {
                 picture(photos[at])
             }
-            if model.doodle != nil {
-                Text("正在编辑 · 打开 Duo，在下屏接着画").font(.system(size: 12, weight: .heavy, design: .rounded)).foregroundStyle(Color.white)
+            if model.busyInside {
+                Text(model.busyInsideWhy).font(.system(size: 12, weight: .heavy, design: .rounded)).foregroundStyle(Color.white)
                     .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7)
                     .padding(.horizontal, 12).padding(.vertical, 6)
                     .background(Capsule().fill(Color.black.opacity(0.62)))
@@ -31725,10 +32772,11 @@ extension CameraDeckFace {
         let lenses = CameraLens.allCases
         guard let at = lenses.firstIndex(of: model.lens) else { return }
         var next = at + delta
-        while lenses.indices.contains(next), model.mode == .video, !lenses[next].records { next += delta }
+        // (Nor the sheets: the till prints one slip — CameraAppModel.choose.)
+        while lenses.indices.contains(next), (model.mode == .video && !lenses[next].records) || lenses[next].sheetCount > 1 { next += delta }
         if lenses.indices.contains(next) {
             model.choose(lenses[next])
-        } else if delta > 0, let pinned = model.pinnedBodies.first(where: { $0 != model.body }) {
+        } else if delta > 0, let pinned = model.pinnedBodies.first(where: { $0 != model.body && $0.isOpen }) {
             model.tapPinned(pinned)
         } else {
             ConsoleHaptics.shared.play(.sliderStop, .press)
@@ -32712,20 +33760,32 @@ private struct RegisterTotalLabel: View {
     /// read lately or from the card.
     func load(_ url: URL) async -> CGImage? {
         if let kept = images[url] { return kept }
+        let made = generation[url] ?? 0
         let image = await Task.detached(priority: .userInitiated) { CameraRoll.image(at: url, maxPixel: 2400) }.value
-        if let image { keep(url, image) }
+        if let image, (generation[url] ?? 0) == made { keep(url, image) }
         return image
     }
     func request(_ url: URL) {
         guard images[url] == nil, !loading.contains(url) else { return }
         loading.insert(url)
+        let made = generation[url] ?? 0
         Task { [weak self] in
             let image = await Task.detached(priority: .userInitiated) { CameraRoll.image(at: url, maxPixel: 2400) }.value
             guard let self else { return }
             self.loading.remove(url)
-            if let image { self.keep(url, image) }
+            if let image, (self.generation[url] ?? 0) == made { self.keep(url, image) }
         }
     }
+    /// A picture deleted, or a new one saved under a name used before (the
+    /// card's numbers are used again): what was read for that name goes.
+    func forget(_ url: URL) {
+        generation[url, default: 0] += 1
+        images[url] = nil
+        order.removeAll { $0 == url }
+        loading.remove(url)
+    }
+    /// Each name's reading so far (a reading begun before `forget` is not kept).
+    private var generation: [URL: Int] = [:]
     private func keep(_ url: URL, _ image: CGImage) {
         images[url] = image
         order.removeAll { $0 == url }
@@ -33160,8 +34220,8 @@ private struct RegisterAlbumView: View {
     @State private var push: CGFloat = 0
 
     /// While a picture is being drawn on inside, 回去拍照 waits (and says where it is).
-    private var drawing: Bool { model.doodle != nil }
-    private var drawingWhy: String { String(localized: "正在编辑 · 打开 Duo，在下屏接着画") }
+    private var drawing: Bool { model.busyInside }
+    private var drawingWhy: String { model.busyInsideWhy }
     /// The video's length ("00:12"), once it is known.
     private var length: String? {
         guard let photo = model.albumPhoto, photo.isVideo, model.albumImageURL == photo.url, let seconds = model.albumDuration else { return nil }

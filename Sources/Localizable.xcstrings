@@ -6470,7 +6470,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "PAUSED"
+            "value": "已暂停"
           }
         },
         "en": {
@@ -20060,7 +20060,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "See the cover screen as when the lid is closed; lift it to come back. (iPhones without a hinge)"
+            "value": "See the cover screen as when the lid is closed; lift it to come back. (iPhone models without a hinge)"
           }
         }
       }
@@ -27270,13 +27270,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "主菜单的「相机」（或点一下掌机的 L、R 肩键）直接在掌机上打开：卡带收起来，掌机放大铺平，上屏是取景，下屏是相机的按钮（手机屏幕小，相机铺满屏幕）。按 L、R 或 A 拍照；下屏可以换内侧（iPhone 前置）/ 外侧（iPhone 后置）相机，选镜头：普通、闪闪（按住 MIC 吹气）、合体（先外侧拍对方、再内侧拍自己）、白日梦、暗处、针孔、不可思议；还有 3 秒 / 10 秒定时、手动调整（胶片、亮度、对比度、锐度）。十字键开关水平仪，B 返回，HOME 回到主菜单。iPhone 的「相机控制」键也能用：相机开着时按下就拍照（音量键、设成相机的操作按钮一样），轻按滑出的小菜单里能换镜头和变焦；相机关了就还给系统。相机开着时合上 iPhone Duo，外屏就是相机的操作台：左边是取景，右手拇指下面是拍照键，取景下面一排镜头；在取景上左右划换镜头，两指捏合放大（也可以点取景上的 1、2、4，用外侧还有 .5；当前那颗是蓝的、写着倍数，横着拿时这排竖着靠在取景挨着拍照键的那一边），「相册」翻看刚拍的；取景下面右边的「切换机型」打开和里面一样的机型菜单（取景下面那排镜头不变），点哪台取景里马上就是它的样子，★ 固定到镜头栏，「收起」关上；最下面一排是老相机的设置——闪光（关、自动、开、防红眼）、白平衡（自动、日光、阴天、白炽灯、荧光灯；设错了光，照片就偏那个颜色）、ISO（自动、100 到 1600：越高越亮、噪点越多）、曝光补偿（±2，半档一级）、日期（印在照片右下角），所有镜头都用，里面的「调整」也有这一排；相机控制键、音量键照样能拍。半开着立起来像帐篷、外屏朝外时，外屏整个是画面，给被拍的人看：点一下画面倒数 3 秒（定时设得更长就按定时）再拍，倒数时再点一下取消。底栏的「机型」（或按 Y）是模拟的老相机：原生、老 CCD、暖金胶卷、即显相纸、一次性胶卷、磁带 DV、银盐黑白、千禧像素、00后梦核、冷蓝 CCD、闪光直拍、正片、褪色老照片、交叉冲印、玩具相机、电影卷、放学路上、微机课、生日那晚、VCD 截图（色调、颗粒、暗角、漏光、日期印、相纸都是 Zero EMU 自己做的，不是哪个牌子的），十字键在卡片间走、A 用、X 固定到镜头栏（最多四台，接在九个镜头后面，再点一下回到原生）、B 返回；L、R（或卡片下面的 − ＋）调这台机型的浓淡：25% 到 150%，100% 是原样，每台各记各的，外屏的机型菜单里也有；机型和镜头叠着用。镜头里的「两联」按两次（两张竖着的半格并排成一张），「四连拍」按四次（四张拼在一张相纸上），拍够了才存进相册；中途按 B 这一张重新拼。照片是 640 × 480 的 JPEG，存在「文件」App 的 我的 iPhone › Zero EMU › Azahar › sdmc › DCIM › 100FOLDA，下屏「相册」里可以看和删除。快门声不受音量滑块影响。"
+            "value": "主菜单的「相机」（或点一下掌机的 L、R 肩键）直接在掌机上打开：卡带收起来，掌机放大铺平，上屏是取景，下屏是相机的按钮（手机屏幕小，相机铺满屏幕）。按 L、R 或 A 拍照；下屏可以换内侧（iPhone 前置）/ 外侧（iPhone 后置）相机，选镜头：普通、闪闪（按住 MIC 吹气）、合体（先外侧拍对方、再内侧拍自己）、白日梦、暗处、针孔、不可思议；还有 3 秒 / 10 秒定时、手动调整（胶片、亮度、对比度、锐度）。十字键开关水平仪，B 返回，HOME 回到主菜单。iPhone 的「相机控制」键也能用：相机开着时按下就拍照（音量键、设成相机的操作按钮一样），轻按滑出的小菜单里能换镜头和变焦；相机关了就还给系统。相机开着时合上 iPhone Duo，外屏就是相机的操作台：左边是取景，右手拇指下面是拍照键，取景下面一排镜头；在取景上左右划换镜头，两指捏合放大（也可以点取景上的 1、2、4，用外侧还有 .5；当前那颗是蓝的、写着倍数，横着拿时这排竖着靠在取景挨着拍照键的那一边），「相册」翻看刚拍的；取景下面右边的「切换机型」打开和里面一样的机型菜单（取景下面那排镜头不变），点哪台取景里马上就是它的样子，★ 固定到镜头栏，「收起」关上；最下面一排是老相机的设置——闪光（关、自动、开、防红眼）、白平衡（自动、日光、阴天、白炽灯、荧光灯；设错了光，照片就偏那个颜色）、ISO（自动、100 到 1600：越高越亮、噪点越多）、曝光补偿（±2，半档一级）、日期（印在照片右下角），所有镜头都用，里面的「调整」也有这一排；相机控制键、音量键照样能拍。半开着立起来像帐篷、外屏朝外时，外屏整个是画面，给被拍的人看：点一下画面倒数 3 秒（定时设得更长就按定时）再拍，倒数时再点一下取消。底栏的「机型」（或按 Y）是模拟的老相机：原生、老 CCD、暖金胶卷、即显相纸、一次性胶卷、磁带 DV、银盐黑白、千禧像素、00后梦核、冷蓝 CCD、闪光直拍、正片、褪色老照片、交叉冲印、玩具相机、电影卷、放学路上、微机课、生日那晚、VCD 截图（色调、颗粒、暗角、漏光、日期印、相纸都是 Zero EMU 自己做的，不是哪个牌子的），十字键在卡片间走、A 用、X 固定到镜头栏（最多四台，接在九个镜头后面，再点一下回到原生）、B 返回；L、R（或卡片下面的 − ＋）调这台机型的浓淡：25% 到 150%，100% 是原样，每台各记各的，外屏的机型菜单里也有；机型和镜头叠着用。镜头里的「两联」按两次（两张竖着的半格并排成一张），「四连拍」按四次（四张拼在一张相纸上），拍够了才存进相册；中途按 B 这一张重新拼。照片是 640 × 480 的 JPEG，存在「文件」App 的 我的 iPhone › Zero EMU › Azahar › sdmc › DCIM › 100_ZERO，下屏「相册」里可以看和删除。快门声不受音量滑块影响。"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Camera on the HOME Menu (or a tap on the handheld’s L or R shoulder) opens right on the handheld: the cards go away, the handheld enlarges and lies flat, the upper screen is the viewfinder and the lower one holds the camera’s buttons (on a small phone the camera fills the screen). Press L, R or A to shoot; the lower screen switches between the inner (iPhone front) and outer (iPhone back) cameras and picks a lens: Plain, Sparkle (hold MIC and blow), Merge (outer for the other person first, then inner for you), Daydream, Low Light, Pinhole, Mystery; plus a 3 s / 10 s timer and manual adjustments (film, brightness, contrast, sharpness). The D-pad toggles the level, B goes back, HOME returns to the menu. The iPhone’s Camera Control works too: with the camera open, a press shoots (so do the volume buttons and an Action button set to Camera); a light press slides out a small menu for lens and zoom; with the camera closed it goes back to the system. Close the iPhone Duo while the camera is open and the cover screen becomes the camera’s console: the viewfinder on the left, the shutter under your right thumb, a row of lenses under the viewfinder; swipe left or right on the viewfinder to change lens, pinch to zoom (or tap 1, 2, 4 on the viewfinder — .5 too on the outer camera; the current one is blue with its factor, and held sideways the row stands beside the viewfinder next to the shutter), Album to look through what you just took; Switch Model at the bottom right of the viewfinder opens the same model menu as inside (the lens row stays), tap a model and the viewfinder shows its look at once, ★ pins it to the lens bar, Close shuts it; the bottom row holds the old-camera settings — flash (off, auto, on, red-eye), white balance (auto, daylight, cloudy, incandescent, fluorescent; set for the wrong light and the photo takes that cast), ISO (auto, 100 to 1600: higher is brighter and noisier), exposure compensation (±2 in half stops), date (stamped at the bottom right), used by every lens; Adjust inside has the same row; Camera Control and the volume buttons still shoot. Stood half open like a tent with the cover screen facing out, the whole cover screen is the picture for the person being photographed: a tap counts down 3 s (or the timer’s setting if longer) and shoots; tap again during the countdown to cancel. Model in the bottom bar (or Y) is a simulated old camera: Native, Old CCD, Warm Gold Film, Instant Print, Disposable, Tape DV, Silver B&W, Y2K Pixels, Dreamcore, Cool Blue CCD, Direct Flash, Slide Film, Faded Print, Cross Process, Toy Camera, Cine Film, After School, Computer Class, Birthday Night, VCD Still (the tones, grain, vignettes, light leaks, date stamps and papers are all Zero EMU’s own, not any brand’s); the D-pad moves between the cards, A uses one, X pins it to the lens bar (up to four, after the nine lenses; tap again to return to Native), B goes back; L and R (or the − and + under the cards) set how strong this model’s look is, from 25% to 150% — 100% is the look as made, each model keeps its own, and the cover screen’s model menu has it too; models and lenses stack. Of the lenses, Diptych takes two presses (two upright half frames side by side on one picture) and Four-up takes four (four pictures on one sheet of paper); the picture goes to the album when the last is taken, and B on the way starts the sheet again. Photos are 640 × 480 JPEGs kept in the Files app under On My iPhone › Zero EMU › Azahar › sdmc › DCIM › 100FOLDA, and can be viewed and deleted in Album on the lower screen. The shutter sound ignores the volume slider."
+            "value": "Camera on the HOME Menu (or a tap on the handheld’s L or R shoulder) opens right on the handheld: the cards go away, the handheld enlarges and lies flat, the upper screen is the viewfinder and the lower one holds the camera’s buttons (on a small phone the camera fills the screen). Press L, R or A to shoot; the lower screen switches between the inner (iPhone front) and outer (iPhone back) cameras and picks a lens: Plain, Sparkle (hold MIC and blow), Merge (outer for the other person first, then inner for you), Daydream, Low Light, Pinhole, Mystery; plus a 3 s / 10 s timer and manual adjustments (film, brightness, contrast, sharpness). The D-pad toggles the level, B goes back, HOME returns to the menu. The iPhone’s Camera Control works too: with the camera open, a press shoots (so do the volume buttons and an Action button set to Camera); a light press slides out a small menu for lens and zoom; with the camera closed it goes back to the system. Close the iPhone Duo while the camera is open and the cover screen becomes the camera’s console: the viewfinder on the left, the shutter under your right thumb, a row of lenses under the viewfinder; swipe left or right on the viewfinder to change lens, pinch to zoom (or tap 1, 2, 4 on the viewfinder — .5 too on the outer camera; the current one is blue with its factor, and held sideways the row stands beside the viewfinder next to the shutter), Album to look through what you just took; Switch Model at the bottom right of the viewfinder opens the same model menu as inside (the lens row stays), tap a model and the viewfinder shows its look at once, ★ pins it to the lens bar, Close shuts it; the bottom row holds the old-camera settings — flash (off, auto, on, red-eye), white balance (auto, daylight, cloudy, incandescent, fluorescent; set for the wrong light and the photo takes that cast), ISO (auto, 100 to 1600: higher is brighter and noisier), exposure compensation (±2 in half stops), date (stamped at the bottom right), used by every lens; Adjust inside has the same row; Camera Control and the volume buttons still shoot. Stood half open like a tent with the cover screen facing out, the whole cover screen is the picture for the person being photographed: a tap counts down 3 s (or the timer’s setting if longer) and shoots; tap again during the countdown to cancel. Model in the bottom bar (or Y) is a simulated old camera: Native, Old CCD, Warm Gold Film, Instant Print, Disposable, Tape DV, Silver B&W, Y2K Pixels, Dreamcore, Cool Blue CCD, Direct Flash, Slide Film, Faded Print, Cross Process, Toy Camera, Cine Film, After School, Computer Class, Birthday Night, VCD Still (the tones, grain, vignettes, light leaks, date stamps and papers are all Zero EMU’s own, not any brand’s); the D-pad moves between the cards, A uses one, X pins it to the lens bar (up to four, after the nine lenses; tap again to return to Native), B goes back; L and R (or the − and + under the cards) set how strong this model’s look is, from 25% to 150% — 100% is the look as made, each model keeps its own, and the cover screen’s model menu has it too; models and lenses stack. Of the lenses, Diptych takes two presses (two upright half frames side by side on one picture) and Four-up takes four (four pictures on one sheet of paper); the picture goes to the album when the last is taken, and B on the way starts the sheet again. Photos are 640 × 480 JPEGs kept in the Files app under On My iPhone › Zero EMU › Azahar › sdmc › DCIM › 100_ZERO, and can be viewed and deleted in Album on the lower screen. The shutter sound ignores the volume slider."
           }
         }
       }
@@ -35185,12 +35185,12 @@
         }
       }
     },
-    "拍立得": {
+    "即显相机": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "拍立得"
+            "value": "即显相机"
           }
         },
         "en": {
@@ -36765,6 +36765,3318 @@
           "stringUnit": {
             "state": "translated",
             "value": "a game started: the rest syncs once it is closed"
+          }
+        }
+      }
+    },
+    "iPhone 就是掌机：上半是上屏，下半是触摸屏和按键，铰链在中间。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone 就是掌机：上半是上屏，下半是触摸屏和按键，铰链在中间。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The iPhone is the handheld: the top half is the upper screen, the bottom half the touch screen and keys, with the hinge between them."
+          }
+        }
+      }
+    },
+    "攒到的小东西放在这里，挑几样贴到盒盖上；拉一下搭扣，盒盖就合上": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "攒到的小东西放在这里，挑几样贴到盒盖上；拉一下搭扣，盒盖就合上"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Where the little things you gather are kept; stick a few on its lid, pull its latch and the lid closes"
+          }
+        }
+      }
+    },
+    "选好的马上换上：打开的铅笔盒、游戏库角落里的小盒子都跟着变。格子里的东西、贴在盒盖上的、夹在绑带下的照片和便条都不动。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选好的马上换上：打开的铅笔盒、游戏库角落里的小盒子都跟着变。格子里的东西、贴在盒盖上的、夹在绑带下的照片和便条都不动。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What you pick is worn at once: the open pencil box and the little box in the library's corner both change. What's in the wells, what's stuck on the lid and the photos and notes under the straps stay where they are."
+          }
+        }
+      }
+    },
+    "iPhone 就是掌机：两块屏横着铺满，按键在下面，拇指够得到的地方。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone 就是掌机：两块屏横着铺满，按键在下面，拇指够得到的地方。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The iPhone is the handheld: both screens across the display, the keys below them, under your thumbs."
+          }
+        }
+      }
+    },
+    "合上盖子，看掌机的机盖；从下沿往上推就掀开。（没有铰链的 iPhone）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "合上盖子，看掌机的机盖；从下沿往上推就掀开。（没有铰链的 iPhone）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close the lid and see the handheld shut; push up from its lower edge to open it. (iPhone models without a hinge)"
+          }
+        }
+      }
+    },
+    "主菜单的「游玩模式」选怎么玩：掌机模式（iPhone 就是掌机：iPhone Duo 上折痕当铰链，上下两半各一块屏；没有折痕的 iPhone 上两块屏横着铺满，按键在下面，那里还有「掌机模式 · 经典」：一整台折叠掌机画在屏幕上，屏和按键小一些）、桌面模式（整台掌机摆在屏幕上，铰链能开合）、手柄模式（画面在上，按键放大排在下面）、TV模式（电视上放游戏画面，iPhone 拿在手里当手柄，按键和下屏都在 iPhone 上）、沉浸模式（接上外置手柄以后，整块屏幕只放游戏的两块屏，没有机身和按键：竖着拿上下各一半，横着拿左右各一半，iPhone Duo 上都不压在折痕上；手柄的 HOME 打开主菜单，点一下屏幕上黑的地方也会出来 HOME 和 POWER；没接手柄选不了，玩着手柄断了先换成手柄模式，连上又回来）。在游戏里换马上生效，在游戏库里换就是下次开始游戏用的模式。TV模式要先接电视：控制中心 ›「屏幕镜像」选 Apple TV 或支持 AirPlay 的电视，或用转接线接 HDMI。「选电视」选电视上画哪台电视：七台旧电视，游戏的上屏装在它的屏幕里，「画面」可以选当年的画面（显像管的扫描线、早期液晶的发虚）或最好的画面；或者现代电视，不画外壳，两块屏怎么摆（上下两屏、左右并排、只显示上屏）也在这里选。没接电视也能先选好；TV模式里 iPhone 上也有「选电视」的按钮。别的模式下接电视，电视上和 iPhone 一模一样（屏幕镜像）。系统设置 › TV输出 看接没接上、怎么接。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主菜单的「游玩模式」选怎么玩：掌机模式（iPhone 就是掌机：iPhone Duo 上折痕当铰链，上下两半各一块屏；没有折痕的 iPhone 上两块屏横着铺满，按键在下面，那里还有「掌机模式 · 经典」：一整台折叠掌机画在屏幕上，屏和按键小一些）、桌面模式（整台掌机摆在屏幕上，铰链能开合）、手柄模式（画面在上，按键放大排在下面）、TV模式（电视上放游戏画面，iPhone 拿在手里当手柄，按键和下屏都在 iPhone 上）、沉浸模式（接上外置手柄以后，整块屏幕只放游戏的两块屏，没有机身和按键：竖着拿上下各一半，横着拿左右各一半，iPhone Duo 上都不压在折痕上；手柄的 HOME 打开主菜单，点一下屏幕上黑的地方也会出来 HOME 和 POWER；没接手柄选不了，玩着手柄断了先换成手柄模式，连上又回来）。在游戏里换马上生效，在游戏库里换就是下次开始游戏用的模式。TV模式要先接电视：控制中心 ›「屏幕镜像」选 Apple TV 或支持 AirPlay 的电视，或用转接线接 HDMI。「选电视」选电视上画哪台电视：七台旧电视，游戏的上屏装在它的屏幕里，「画面」可以选当年的画面（显像管的扫描线、早期液晶的发虚）或最好的画面；或者现代电视，不画外壳，两块屏怎么摆（上下两屏、左右并排、只显示上屏）也在这里选。没接电视也能先选好；TV模式里 iPhone 上也有「选电视」的按钮。别的模式下接电视，电视上和 iPhone 一模一样（屏幕镜像）。系统设置 › TV输出 看接没接上、怎么接。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Play Modes on the HOME Menu chooses how to play: Handheld mode (the iPhone is the handheld: on iPhone Duo the crease is its hinge, a screen on each half; on an iPhone with no crease both screens run across the display, the keys below them, and there is also “Handheld mode · Classic”: the whole folding handheld drawn on the display, its screens and keys smaller), Tabletop mode (the whole handheld on the screen, hinge opening and closing), Controller mode (picture on top, enlarged buttons below), TV Mode (the game on the TV, the iPhone in your hands as the controller with the buttons and lower screen), Immersive mode (with an external controller connected, the whole screen is just the game’s two screens, no body or buttons: upright they take the top and bottom halves, sideways the left and right, never across the Duo’s crease; the controller’s HOME opens the menu, and a tap on a black area shows HOME and POWER; it can’t be chosen without a controller, and if the controller drops mid-game it switches to Controller mode until the controller is back). Changed in a game it takes effect at once; changed in the library it is the mode the next game starts in. TV Mode needs a TV first: Control Centre › Screen Mirroring, choose an Apple TV or an AirPlay TV, or use an HDMI adapter. Choose TV picks the set drawn on the TV: seven old sets with the game’s upper screen inside their screens, where Picture can be the period picture (CRT scanlines, early LCD softness) or the best picture; or a modern TV with no casing, where the layout of the two screens (stacked, side by side, upper only) is chosen too. It can all be chosen before a TV is connected; in TV Mode the iPhone has a Choose TV button as well. In the other modes a connected TV shows exactly what the iPhone shows (screen mirroring). System Settings › TV Output shows whether a TV is connected and how to connect one."
+          }
+        }
+      }
+    },
+    "掌机模式 · 经典": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "掌机模式 · 经典"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Handheld mode · Classic"
+          }
+        }
+      }
+    },
+    "一整台折叠掌机画在屏幕上：上下两半和铰链都在，屏和按键小一些。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一整台折叠掌机画在屏幕上：上下两半和铰链都在，屏和按键小一些。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The whole folding handheld drawn on the display: both halves and the hinge, with smaller screens and keys."
+          }
+        }
+      }
+    },
+    "风格": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "风格"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Style"
+          }
+        }
+      }
+    },
+    "风格：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "风格：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Style: %@"
+          }
+        }
+      }
+    },
+    "复古": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复古"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retro"
+          }
+        }
+      }
+    },
+    "彩铅": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "彩铅"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pencil"
+          }
+        }
+      }
+    },
+    "玻璃": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "玻璃"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Glass"
+          }
+        }
+      }
+    },
+    "换 Zero EMU 的样子：彩铅、玻璃、白，还有复古。随时换回来；游戏、存档和设置不会动。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "换 Zero EMU 的样子：彩铅、玻璃、白，还有复古。随时换回来；游戏、存档和设置不会动。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change how Zero EMU looks: Pencil, Glass, White or Retro. Change back any time; your games, saves and settings stay as they are."
+          }
+        }
+      }
+    },
+    "白画纸、石墨线、一盒彩铅的颜色。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "白画纸、石墨线、一盒彩铅的颜色。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White drawing paper, graphite lines and the colours of a box of coloured pencils."
+          }
+        }
+      }
+    },
+    "浮着的玻璃按键，颜色很少，画面最显眼。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "浮着的玻璃按键，颜色很少，画面最显眼。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Floating glass buttons and very little colour, so the screens stand out most."
+          }
+        }
+      }
+    },
+    "一种白、一种黑，颜色只来自游戏。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一种白、一种黑，颜色只来自游戏。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One white and one black; the only colour comes from the games."
+          }
+        }
+      }
+    },
+    "掌机原来的样子：机身配色里选的颜色，深色的按键。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "掌机原来的样子：机身配色里选的颜色，深色的按键。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The handheld as it always was: the colour chosen in Shell colour, with dark buttons."
+          }
+        }
+      }
+    },
+    "点一下就换。游戏、存档和设置不会动。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点一下就换。游戏、存档和设置不会动。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap one to change. Your games, saves and settings stay as they are."
+          }
+        }
+      }
+    },
+    "手柄样式是手柄模式、外屏上的按键怎么摆。配色和机身配色在复古风格里用。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手柄样式是手柄模式、外屏上的按键怎么摆。配色和机身配色在复古风格里用。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controller style is how the buttons are laid out in Controller mode and on the cover screen. Colours and Shell colour are used in the Retro style."
+          }
+        }
+      }
+    },
+    "横着拿的圆润在复古风格里用。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "横着拿的圆润在复古风格里用。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rounded (held sideways) is used in the Retro style."
+          }
+        }
+      }
+    },
+    "横着拿和外屏的圆润在复古风格里用。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "横着拿和外屏的圆润在复古风格里用。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rounded (held sideways and on the cover screen) is used in the Retro style."
+          }
+        }
+      }
+    },
+    "在外屏玩": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在外屏玩"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Play on the cover screen"
+          }
+        }
+      }
+    },
+    "上推，在外屏玩": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上推，在外屏玩"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Push up to play on the cover screen"
+          }
+        }
+      }
+    },
+    "上滑": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上滑"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Swipe up"
+          }
+        }
+      }
+    },
+    "上滑，在外屏玩": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上滑，在外屏玩"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Swipe up to play on the cover screen"
+          }
+        }
+      }
+    },
+    "沿外壳的边向上滑": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "沿外壳的边向上滑"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Swipe up along the edge of the shell"
+          }
+        }
+      }
+    },
+    "左滑": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "左滑"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Swipe left"
+          }
+        }
+      }
+    },
+    "下滑": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下滑"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Swipe down"
+          }
+        }
+      }
+    },
+    "右滑": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "右滑"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Swipe right"
+          }
+        }
+      }
+    },
+    "左滑，在外屏玩": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "左滑，在外屏玩"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Swipe left to play on the cover screen"
+          }
+        }
+      }
+    },
+    "下滑，在外屏玩": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下滑，在外屏玩"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Swipe down to play on the cover screen"
+          }
+        }
+      }
+    },
+    "右滑，在外屏玩": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "右滑，在外屏玩"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Swipe right to play on the cover screen"
+          }
+        }
+      }
+    },
+    "从锁扣那条边往里滑": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从锁扣那条边往里滑"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Swipe in from the edge with the latch"
+          }
+        }
+      }
+    },
+    "已暂停": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已暂停"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paused"
+          }
+        }
+      }
+    },
+    "放大上屏": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放大上屏"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enlarge the screens"
+          }
+        }
+      }
+    },
+    "还原上屏": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还原上屏"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore the screens"
+          }
+        }
+      }
+    },
+    "SETTINGS": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SETTINGS"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置"
+          }
+        }
+      }
+    },
+    "SETUP": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SETUP"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "初始设置"
+          }
+        }
+      }
+    },
+    "PLAY LOG": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PLAY LOG"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "游戏记录"
+          }
+        }
+      }
+    },
+    "THEMES": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "THEMES"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主题"
+          }
+        }
+      }
+    },
+    "MANUAL": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MANUAL"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "说明书"
+          }
+        }
+      }
+    },
+    "PLAY MODE": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PLAY MODE"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "游玩模式"
+          }
+        }
+      }
+    },
+    "FRAME": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FRAME"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画框"
+          }
+        }
+      }
+    },
+    "PENCIL BOX": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PENCIL BOX"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "铅笔盒"
+          }
+        }
+      }
+    },
+    "不保存这张便条？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discard this note?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不保存这张便条？"
+          }
+        }
+      }
+    },
+    "接着写": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep Writing"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接着写"
+          }
+        }
+      }
+    },
+    "这次写的不会贴到盒盖上。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What you wrote won’t go on the lid."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这次写的不会贴到盒盖上。"
+          }
+        }
+      }
+    },
+    "这次的改动不会留下，便条还是原来的样子。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your changes won’t be kept; the note stays as it was."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这次的改动不会留下，便条还是原来的样子。"
+          }
+        }
+      }
+    },
+    "接着刚才没写完的写": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Picking up where you left off"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接着刚才没写完的写"
+          }
+        }
+      }
+    },
+    "点一下换下一种字体": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap for the next typeface"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点一下换下一种字体"
+          }
+        }
+      }
+    },
+    "不保存课程表的改动？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discard timetable changes?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不保存课程表的改动？"
+          }
+        }
+      }
+    },
+    "课程表还是原来的样子。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The timetable stays as it was."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "课程表还是原来的样子。"
+          }
+        }
+      }
+    },
+    "不要这次写的": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Undo This Writing"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不要这次写的"
+          }
+        }
+      }
+    },
+    "不要这次写的字？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Undo what you wrote?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不要这次写的字？"
+          }
+        }
+      }
+    },
+    "不要了": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Undo It"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不要了"
+          }
+        }
+      }
+    },
+    "明信片背面回到这次打开时的样子。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The back goes back to how it was when you opened it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "明信片背面回到这次打开时的样子。"
+          }
+        }
+      }
+    },
+    "正在读取这张照片…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading this photo…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在读取这张照片…"
+          }
+        }
+      }
+    },
+    "这张照片读不出来，换一张试试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This photo can’t be read. Try another one."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这张照片读不出来，换一张试试。"
+          }
+        }
+      }
+    },
+    "上次没画完的还在：点「编辑」接着画": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your unfinished drawing is still here: tap Edit to go on."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次没画完的还在：点「编辑」接着画"
+          }
+        }
+      }
+    },
+    "接着画上次没画完的": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Picking up your unfinished drawing"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接着画上次没画完的"
+          }
+        }
+      }
+    },
+    "撕掉了一张，存稿里的那份还在": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A sheet torn off; its copy in the drafts is still there"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "撕掉了一张，存稿里的那份还在"
+          }
+        }
+      }
+    },
+    "上面的字和画面都没了；存稿里这一张的那份还在。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Its writing and picture go; its copy in the drafts stays."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上面的字和画面都没了；存稿里这一张的那份还在。"
+          }
+        }
+      }
+    },
+    "存一份": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save a Copy"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "存一份"
+          }
+        }
+      }
+    },
+    "L / R 翻页，X 撕掉，十字键左右换笔、上开更多颜色、下拿橡皮，Y 撤销，START 存一份进存稿。便签左上角的「照片」把相册里的一张照片放到上屏，对着它写。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L / R turn pages, X tears off; D-pad left/right changes pen, up opens more colours, down takes the eraser; Y undoes, START saves a copy to the drafts. Photo at the pad’s top left puts a picture from the album on the upper screen to write against."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L / R 翻页，X 撕掉，十字键左右换笔、上开更多颜色、下拿橡皮，Y 撤销，START 存一份进存稿。便签左上角的「照片」把相册里的一张照片放到上屏，对着它写。"
+          }
+        }
+      }
+    },
+    "在便签上写好，按「存一份」（或 START），这一张的样子就夹到便签右上角的别针上；便签本上的那张还在。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write on the pad and press Save a Copy (or START): a copy is clipped to the pin at the pad’s top right, and the sheet stays on the pad."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在便签上写好，按「存一份」（或 START），这一张的样子就夹到便签右上角的别针上；便签本上的那张还在。"
+          }
+        }
+      }
+    },
+    "在便签上写好，按「存一份」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write on the pad and press Save a Copy"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在便签上写好，按「存一份」"
+          }
+        }
+      }
+    },
+    "往回调": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shorter"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "往回调"
+          }
+        }
+      }
+    },
+    "往后调": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Longer"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "往后调"
+          }
+        }
+      }
+    },
+    "保存进度并回到游戏库": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save and return to the library"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存进度并回到游戏库"
+          }
+        }
+      }
+    },
+    "闭合的 %@ 全屏掌机外壳": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The closed %@ full-screen handheld shell"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "闭合的 %@ 全屏掌机外壳"
+          }
+        }
+      }
+    },
+    "没能启动这个游戏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t start this game"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没能启动这个游戏"
+          }
+        }
+      }
+    },
+    "进度没能保存": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t save"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "进度没能保存"
+          }
+        }
+      }
+    },
+    "不保存，回到游戏库": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave without saving"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不保存，回到游戏库"
+          }
+        }
+      }
+    },
+    "回到游戏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back to the game"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回到游戏"
+          }
+        }
+      }
+    },
+    "游戏还没启动好，现在没有可保存的进度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The game hasn’t started yet — nothing to save"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "游戏还没启动好，现在没有可保存的进度"
+          }
+        }
+      }
+    },
+    "游戏还没启动好，现在没有可读取的进度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The game hasn’t started yet — nothing to load"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "游戏还没启动好，现在没有可读取的进度"
+          }
+        }
+      }
+    },
+    "正在启动…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starting…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在启动…"
+          }
+        }
+      }
+    },
+    "没能启动": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t start"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没能启动"
+          }
+        }
+      }
+    },
+    "正在启动游戏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starting the game"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在启动游戏"
+          }
+        }
+      }
+    },
+    "游戏没能启动": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The game couldn’t start"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "游戏没能启动"
+          }
+        }
+      }
+    },
+    "运行核心没能载入。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The core couldn’t be loaded."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行核心没能载入。"
+          }
+        }
+      }
+    },
+    "这个游戏文件没能载入：文件可能不完整或已损坏。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This game file couldn’t be loaded: it may be incomplete or damaged."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个游戏文件没能载入：文件可能不完整或已损坏。"
+          }
+        }
+      }
+    },
+    "游戏还没有运行。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The game isn’t running yet."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "游戏还没有运行。"
+          }
+        }
+      }
+    },
+    "游戏还没准备好，暂时没有可保存的进度（刚开始时会这样，稍等一下再试）。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The game isn’t ready yet, so there’s nothing to save (this happens right after it starts — try again in a moment)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "游戏还没准备好，暂时没有可保存的进度（刚开始时会这样，稍等一下再试）。"
+          }
+        }
+      }
+    },
+    "核心没能把进度存下来。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The core couldn’t save the state."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "核心没能把进度存下来。"
+          }
+        }
+      }
+    },
+    "这份进度读不进去：可能来自别的游戏，或者另一个版本的核心。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This state can’t be loaded: it may be from another game or another core version."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这份进度读不进去：可能来自别的游戏，或者另一个版本的核心。"
+          }
+        }
+      }
+    },
+    "图形渲染没能启动。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The graphics renderer couldn’t start."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图形渲染没能启动。"
+          }
+        }
+      }
+    },
+    "核心出了问题（代码 %lld）。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The core ran into a problem (code %lld)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "核心出了问题（代码 %lld）。"
+          }
+        }
+      }
+    },
+    "iPhone 的存储空间不够了。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your iPhone is out of storage."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone 的存储空间不够了。"
+          }
+        }
+      }
+    },
+    "已保存到存档位 %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved to slot %lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存到存档位 %lld"
+          }
+        }
+      }
+    },
+    "已读取存档位 %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loaded slot %lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已读取存档位 %lld"
+          }
+        }
+      }
+    },
+    "已撤销：存档位 %lld 回到了这次保存之前": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Undone: slot %lld is back as it was"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已撤销：存档位 %lld 回到了这次保存之前"
+          }
+        }
+      }
+    },
+    "已撤销：回到了读取之前的进度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Undone: back to where you were before loading"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已撤销：回到了读取之前的进度"
+          }
+        }
+      }
+    },
+    "正在回到读取前的进度…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Going back to before the load…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在回到读取前的进度…"
+          }
+        }
+      }
+    },
+    "没能撤销：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t undo: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没能撤销：%@"
+          }
+        }
+      }
+    },
+    "没能先留下现在的进度（%@），为免丢失，没有读取。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t keep your current progress first (%@), so nothing was loaded — it would have been lost."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没能先留下现在的进度（%@），为免丢失，没有读取。"
+          }
+        }
+      }
+    },
+    "要先关闭「%@」，才能开「%@」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close “%@” first to open “%@”"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要先关闭「%@」，才能开「%@」"
+          }
+        }
+      }
+    },
+    "「%@」已经开着了": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” is already open"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」已经开着了"
+          }
+        }
+      }
+    },
+    "取消选择": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deselect"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消选择"
+          }
+        }
+      }
+    },
+    "暂停中 · 按 HOME 或「继续游戏」回到软件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paused · press HOME or Continue to go back"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂停中 · 按 HOME 或「继续游戏」回到软件"
+          }
+        }
+      }
+    },
+    "暂停中 · 按 HOME 或「继续演示」回到演示": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paused · press HOME or Continue demo to go back"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂停中 · 按 HOME 或「继续演示」回到演示"
+          }
+        }
+      }
+    },
+    "保存进度并回到游戏库，按一下就走；下次在游戏库里「继续上次」接着玩，存档位里的即时存档不会被换掉。不保存就关闭用 HOME 里的「关闭软件」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saves and returns to the library in one press; next time, Resume in the library picks it up. Your save slots stay as they are. To close without saving use Close software in HOME"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存进度并回到游戏库，按一下就走；下次在游戏库里「继续上次」接着玩，存档位里的即时存档不会被换掉。不保存就关闭用 HOME 里的「关闭软件」"
+          }
+        }
+      }
+    },
+    "暂停菜单 / 保存演示进度并回到游戏库（按一下就走；下次开演示从头开始，存下的进度在 HOME 的「读取进度」里读回）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pause menu / save the demo and return to the library (one press; the demo starts over next time — load the saved progress with Load state in HOME)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂停菜单 / 保存演示进度并回到游戏库（按一下就走；下次开演示从头开始，存下的进度在 HOME 的「读取进度」里读回）"
+          }
+        }
+      }
+    },
+    "典藏卡带跟着购买，删不掉": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collector’s Cartridges come with a purchase and can’t be deleted"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "典藏卡带跟着购买，删不掉"
+          }
+        }
+      }
+    },
+    "正在读取「%@」…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Getting “%@”…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在读取「%@」…"
+          }
+        }
+      }
+    },
+    "正在导入「%@」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importing “%@”"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在导入「%@」"
+          }
+        }
+      }
+    },
+    "还有 %lld 个": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld more"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还有 %lld 个"
+          }
+        }
+      }
+    },
+    "%@（已不在游戏库里）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (no longer in the library)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@（已不在游戏库里）"
+          }
+        }
+      }
+    },
+    "已删除的游戏 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deleted game %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已删除的游戏 %@"
+          }
+        }
+      }
+    },
+    "第一次放": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "First play"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第一次放"
+          }
+        }
+      }
+    },
+    "放完了，停在最后的画面": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finished, holding on the last picture"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放完了，停在最后的画面"
+          }
+        }
+      }
+    },
+    "盒子正在升起": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The box is rising"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "盒子正在升起"
+          }
+        }
+      }
+    },
+    "等你撕开封条": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for you to tear the seal"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等你撕开封条"
+          }
+        }
+      }
+    },
+    "卡带正落进掌机": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The cartridge is dropping into the handheld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "卡带正落进掌机"
+          }
+        }
+      }
+    },
+    "在下面的架子上左右滑动，或点两边的卡带；中间那张面对你。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Swipe left and right along the shelf below, or tap the cards at the sides; the middle one faces you."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在下面的架子上左右滑动，或点两边的卡带；中间那张面对你。"
+          }
+        }
+      }
+    },
+    "把中间那张往上拖起来（或按住它一会儿），掌机会转到背面、打开卡槽；放到掌机上就插进去，咔嗒一声，掌机转回原来的样子。插着的卡带不在架子上。点一下中间那张，它会自己插进掌机；再按掌机的 A，或点主菜单底栏的「开启」（玩到一半离开过的是「继续上次」），就开始玩。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag the middle card up (or hold it for a moment): the handheld turns to its back and opens the card slot; put the card on it and it slides in with a click, and the handheld turns back. An inserted card is not on the shelf. Tap the middle card and it goes into the handheld by itself; then press the handheld’s A, or tap Start in the menu’s bottom bar (Resume for a game you left part way), to play."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "把中间那张往上拖起来（或按住它一会儿），掌机会转到背面、打开卡槽；放到掌机上就插进去，咔嗒一声，掌机转回原来的样子。插着的卡带不在架子上。点一下中间那张，它会自己插进掌机；再按掌机的 A，或点主菜单底栏的「开启」（玩到一半离开过的是「继续上次」），就开始玩。"
+          }
+        }
+      }
+    },
+    "掌机下屏的主菜单一页两排各四个图标：卡带、相机、相册、设置；导入、游戏记录、主题、说明书——「游玩模式」和「画框」在第二页：在下屏左右滑动翻页（或点底栏中间的小圆点，十字键走过一排的头尾也会翻过去）。最上面一排是小图标：游戏笔记、屏幕亮度、画面滤镜（游戏暂停时前面还有保存进度、读取进度；铅笔盒可以在 系统设置 › 其他设置 › 主菜单顶上的按键 里加上），点一下就开。十字键或摇杆移动选择，A 打开，B 返回。在游戏库里、按电源键或两指放大进掌机、游戏里按 HOME，看到的都是同一个主菜单；只有「导入」只在游戏库里有（导入的卡带落在游戏库的架子上）。没插卡带时其他的也能用。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The HOME Menu on the handheld’s lower screen has two rows of four icons per page: Game Card, Camera, Album, Settings; Import, Activity Log, Themes, Manual — Play Modes and Picture Frame are on page two: swipe left or right on the lower screen (or tap the dots in the bottom bar; the D-pad also wraps past the end of a row). The top row holds small icons: Game Notes, Brightness and Screen Filter (with Save state and Load state before them while a game is paused; Pencil Box can be added in System Settings › Other Settings › HOME top-row buttons); one tap opens them. The D-pad or stick moves the selection, A opens, B goes back. In the library, inside the handheld (POWER, or zoom in with two fingers), or on HOME in a game, it is the same menu; only Import is library-only (imported cards land on the library’s shelf). Everything else works without a card."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "掌机下屏的主菜单一页两排各四个图标：卡带、相机、相册、设置；导入、游戏记录、主题、说明书——「游玩模式」和「画框」在第二页：在下屏左右滑动翻页（或点底栏中间的小圆点，十字键走过一排的头尾也会翻过去）。最上面一排是小图标：游戏笔记、屏幕亮度、画面滤镜（游戏暂停时前面还有保存进度、读取进度；铅笔盒可以在 系统设置 › 其他设置 › 主菜单顶上的按键 里加上），点一下就开。十字键或摇杆移动选择，A 打开，B 返回。在游戏库里、按电源键或两指放大进掌机、游戏里按 HOME，看到的都是同一个主菜单；只有「导入」只在游戏库里有（导入的卡带落在游戏库的架子上）。没插卡带时其他的也能用。"
+          }
+        }
+      }
+    },
+    "先在上屏写名字": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type a name on the upper screen first"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先在上屏写名字"
+          }
+        }
+      }
+    },
+    "名字最多 10 个字": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A name has 10 characters at most"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名字最多 10 个字"
+          }
+        }
+      }
+    },
+    "先在上屏写答案": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type the answer on the upper screen first"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先在上屏写答案"
+          }
+        }
+      }
+    },
+    "名字是空的或太长：用户名没有改": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The name is empty or too long: the user name stays as it was"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名字是空的或太长：用户名没有改"
+          }
+        }
+      }
+    },
+    "生日：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Birthday: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "生日：%@"
+          }
+        }
+      }
+    },
+    "家长控制开着：格式化前要输入密码。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parental Controls are on: the PIN is asked before formatting."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "家长控制开着：格式化前要输入密码。"
+          }
+        }
+      }
+    },
+    "格式化前，输入家长控制的密码": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter the Parental Controls PIN to format"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "格式化前，输入家长控制的密码"
+          }
+        }
+      }
+    },
+    "格式化会删除：游戏库里的游戏副本和图标、即时存档和继续进度、主机存储（SD 卡、系统存储、软件自己的存档）、游戏笔记、铅笔盒里的照片、便条和明信片、演示的进度、游戏记录，和所有系统设置（用户信息、家长控制、触摸屏、声音、亮度、画面渲染、画面滤镜、手柄、配色）。存档同步会关掉：已经同步到 iCloud 或文件夹里的存档不删。「文件」里你自己的原文件不会动；风格、机身配色、手柄样式、音量和 3D 滑块也不变。删掉就找不回来了。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Formatting deletes: the game copies and icons in the library, save states and resume points, system storage (SD card, system memory, the software’s own saves), Game Notes, the photos, notes and postcards in the Pencil Box, the demo’s progress, the activity log, and all system settings (profile, parental controls, touch screen, sound, brightness, rendering, screen filter, controller, colours). Save Sync is turned off: saves already synced to iCloud or a folder are not deleted. Your own original files in Files are untouched; the style, shell colour, controller style, volume and 3D slider stay too. It can’t be undone."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "格式化会删除：游戏库里的游戏副本和图标、即时存档和继续进度、主机存储（SD 卡、系统存储、软件自己的存档）、游戏笔记、铅笔盒里的照片、便条和明信片、演示的进度、游戏记录，和所有系统设置（用户信息、家长控制、触摸屏、声音、亮度、画面渲染、画面滤镜、手柄、配色）。存档同步会关掉：已经同步到 iCloud 或文件夹里的存档不删。「文件」里你自己的原文件不会动；风格、机身配色、手柄样式、音量和 3D 滑块也不变。删掉就找不回来了。"
+          }
+        }
+      }
+    },
+    "游戏副本、存档、主机存储、游戏笔记、铅笔盒里的东西和所有设置都会删掉；存档同步会关掉。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Game copies, saves, system storage, Game Notes, the Pencil Box’s contents and all settings will be deleted; Save Sync is turned off."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "游戏副本、存档、主机存储、游戏笔记、铅笔盒里的东西和所有设置都会删掉；存档同步会关掉。"
+          }
+        }
+      }
+    },
+    "限制 3D 影像": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restrict 3D images"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "限制 3D 影像"
+          }
+        }
+      }
+    },
+    "限制导入软件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restrict importing software"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "限制导入软件"
+          }
+        }
+      }
+    },
+    "限制删除软件和数据": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restrict deleting software and data"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "限制删除软件和数据"
+          }
+        }
+      }
+    },
+    "存档位 %lld 起要典藏卡带": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slots from %lld on need a Collector’s Cartridge"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "存档位 %lld 起要典藏卡带"
+          }
+        }
+      }
+    },
+    "看看": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "看看"
+          }
+        }
+      }
+    },
+    "前 %lld 个存档位都能用。删除某一个里的进度：系统设置 › 数据管理 › 即时存档。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The first %lld slots are free. To delete a slot’s state: System Settings › Data Management › Save States."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前 %lld 个存档位都能用。删除某一个里的进度：系统设置 › 数据管理 › 即时存档。"
+          }
+        }
+      }
+    },
+    "点一项可以删除它（会先问一次）。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap an item to delete it (you’re asked first)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点一项可以删除它（会先问一次）。"
+          }
+        }
+      }
+    },
+    "删除（会先问一次）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deletes it (asks first)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除（会先问一次）"
+          }
+        }
+      }
+    },
+    "打开以后同步到：%@。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Once on, it syncs to %@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开以后同步到：%@。"
+          }
+        }
+      }
+    },
+    "打开时先选一个文件夹，最好在 iCloud 云盘里。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turning it on asks for a folder first, best one in iCloud Drive."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开时先选一个文件夹，最好在 iCloud 云盘里。"
+          }
+        }
+      }
+    },
+    "点箭头改月和日。生日那天，有的软件会祝你生日快乐。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap the arrows to change the month and day. On the day, some software wishes you a happy birthday."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点箭头改月和日。生日那天，有的软件会祝你生日快乐。"
+          }
+        }
+      }
+    },
+    "拖一拖下面的小摇杆（或推外接手柄的左摇杆），上屏显示它推到了哪里。死区是中间不算数的范围：摇杆回不到正中时调大一点。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag the little stick below (or push a controller’s left stick); the upper screen shows where it is. The dead zone is the range in the middle that doesn’t count: make it larger if the stick doesn’t return to centre."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拖一拖下面的小摇杆（或推外接手柄的左摇杆），上屏显示它推到了哪里。死区是中间不算数的范围：摇杆回不到正中时调大一点。"
+          }
+        }
+      }
+    },
+    "拖一拖上面的 3D 滑块，上屏的测试图分成红蓝两层。戴红蓝眼镜看，离得越远的越靠后。拉到底是 2D。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag the 3D slider above and the upper screen’s test picture splits into red and blue layers. With red-cyan glasses, farther things sit farther back. All the way down is 2D."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拖一拖上面的 3D 滑块，上屏的测试图分成红蓝两层。戴红蓝眼镜看，离得越远的越靠后。拉到底是 2D。"
+          }
+        }
+      }
+    },
+    "按住下面的 MIC，当作吹气": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold MIC below to blow"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按住下面的 MIC，当作吹气"
+          }
+        }
+      }
+    },
+    "这里没有麦克风：按住下面的 MIC，主机就收到一阵吹气的声音，要吹气的软件用它。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No microphone here: hold MIC below and the handheld hears a puff of breath, for software that asks you to blow."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这里没有麦克风：按住下面的 MIC，主机就收到一阵吹气的声音，要吹气的软件用它。"
+          }
+        }
+      }
+    },
+    "对着 iPhone 吹气（iPhone 的麦克风在 USB-C 口旁边），或者按住下面的 MIC，主机都收到一阵吹气的声音。Zero EMU 只听有没有在吹，不录音。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blow on the iPhone (its microphone is beside the USB-C port) or hold MIC below: either way the handheld hears a puff of breath. Zero EMU only listens for a breath; it records nothing."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对着 iPhone 吹气（iPhone 的麦克风在 USB-C 口旁边），或者按住下面的 MIC，主机都收到一阵吹气的声音。Zero EMU 只听有没有在吹，不录音。"
+          }
+        }
+      }
+    },
+    "按住当作吹气": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold to blow"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按住当作吹气"
+          }
+        }
+      }
+    },
+    "试一试的摇杆": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stick to try"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "试一试的摇杆"
+          }
+        }
+      }
+    },
+    "掌机模式 · 整台翻盖": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Handheld mode · Full clamshell"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "掌机模式 · 整台翻盖"
+          }
+        }
+      }
+    },
+    "主菜单的「游玩模式」选怎么玩：掌机模式（iPhone 就是掌机：iPhone Duo 上折痕当铰链，上下两半各一块屏；没有折痕的 iPhone 上两块屏横着铺满，按键在下面，那里还有「掌机模式 · 整台翻盖」：一整台折叠掌机画在屏幕上，屏和按键小一些）、桌面模式（整台掌机摆在屏幕上，铰链能开合）、手柄模式（画面在上，按键放大排在下面）、TV模式（电视上放游戏画面，iPhone 拿在手里当手柄，按键和下屏都在 iPhone 上）、沉浸模式（接上外置手柄以后，整块屏幕只放游戏的两块屏，没有机身和按键：竖着拿上下各一半，横着拿左右各一半，iPhone Duo 上都不压在折痕上；手柄的 HOME 打开主菜单，点一下屏幕上黑的地方也会出来 HOME 和 POWER；没接手柄选不了，玩着手柄断了先换成手柄模式，连上又回来）。在游戏里换马上生效，在游戏库里换就是下次开始游戏用的模式。TV模式要先接电视：控制中心 ›「屏幕镜像」选 Apple TV 或支持 AirPlay 的电视，或用转接线接 HDMI。「选电视」选电视上画哪台电视：七台旧电视，游戏的上屏装在它的屏幕里，「画面」可以选当年的画面（显像管的扫描线、早期液晶的发虚）或最好的画面；或者现代电视，不画外壳，两块屏怎么摆（上下两屏、左右并排、只显示上屏）也在这里选。没接电视也能先选好；TV模式里 iPhone 上也有「选电视」的按钮。别的模式下接电视，电视上和 iPhone 一模一样（屏幕镜像）。系统设置 › TV输出 看接没接上、怎么接。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Play Modes on the HOME Menu chooses how to play: Handheld mode (the iPhone is the handheld: on iPhone Duo the crease is its hinge, a screen on each half; on an iPhone with no crease both screens run across the display, the keys below them, and there is also “Handheld mode · Full clamshell”: the whole folding handheld drawn on the display, its screens and keys smaller), Tabletop mode (the whole handheld on the screen, hinge opening and closing), Controller mode (picture on top, enlarged buttons below), TV Mode (the game on the TV, the iPhone in your hands as the controller with the buttons and lower screen), Immersive mode (with an external controller connected, the whole screen is just the game’s two screens, no body or buttons: upright they take the top and bottom halves, sideways the left and right, never across the Duo’s crease; the controller’s HOME opens the menu, and a tap on a black area shows HOME and POWER; it can’t be chosen without a controller, and if the controller drops mid-game it switches to Controller mode until the controller is back). Changed in a game it takes effect at once; changed in the library it is the mode the next game starts in. TV Mode needs a TV first: Control Centre › Screen Mirroring, choose an Apple TV or an AirPlay TV, or use an HDMI adapter. Choose TV picks the set drawn on the TV: seven old sets with the game’s upper screen inside their screens, where Picture can be the period picture (CRT scanlines, early LCD softness) or the best picture; or a modern TV with no casing, where the layout of the two screens (stacked, side by side, upper only) is chosen too. It can all be chosen before a TV is connected; in TV Mode the iPhone has a Choose TV button as well. In the other modes a connected TV shows exactly what the iPhone shows (screen mirroring). System Settings › TV Output shows whether a TV is connected and how to connect one."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主菜单的「游玩模式」选怎么玩：掌机模式（iPhone 就是掌机：iPhone Duo 上折痕当铰链，上下两半各一块屏；没有折痕的 iPhone 上两块屏横着铺满，按键在下面，那里还有「掌机模式 · 整台翻盖」：一整台折叠掌机画在屏幕上，屏和按键小一些）、桌面模式（整台掌机摆在屏幕上，铰链能开合）、手柄模式（画面在上，按键放大排在下面）、TV模式（电视上放游戏画面，iPhone 拿在手里当手柄，按键和下屏都在 iPhone 上）、沉浸模式（接上外置手柄以后，整块屏幕只放游戏的两块屏，没有机身和按键：竖着拿上下各一半，横着拿左右各一半，iPhone Duo 上都不压在折痕上；手柄的 HOME 打开主菜单，点一下屏幕上黑的地方也会出来 HOME 和 POWER；没接手柄选不了，玩着手柄断了先换成手柄模式，连上又回来）。在游戏里换马上生效，在游戏库里换就是下次开始游戏用的模式。TV模式要先接电视：控制中心 ›「屏幕镜像」选 Apple TV 或支持 AirPlay 的电视，或用转接线接 HDMI。「选电视」选电视上画哪台电视：七台旧电视，游戏的上屏装在它的屏幕里，「画面」可以选当年的画面（显像管的扫描线、早期液晶的发虚）或最好的画面；或者现代电视，不画外壳，两块屏怎么摆（上下两屏、左右并排、只显示上屏）也在这里选。没接电视也能先选好；TV模式里 iPhone 上也有「选电视」的按钮。别的模式下接电视，电视上和 iPhone 一模一样（屏幕镜像）。系统设置 › TV输出 看接没接上、怎么接。"
+          }
+        }
+      }
+    },
+    "看看机盖": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "See the lid"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "看看机盖"
+          }
+        }
+      }
+    },
+    "游戏先停着": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The game waits"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "游戏先停着"
+          }
+        }
+      }
+    },
+    "画面换成合上的掌机，看看它的机盖；游戏先停着，从下沿往上推就掀开，接着玩。（没有铰链的 iPhone）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The display shows the handheld shut, its lid to see; the game waits. Push up from the lower edge to open it and play on. (iPhone models without a hinge)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画面换成合上的掌机，看看它的机盖；游戏先停着，从下沿往上推就掀开，接着玩。（没有铰链的 iPhone）"
+          }
+        }
+      }
+    },
+    "竖 %@ · 横 %@ · 外 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upright %@ · sideways %@ · cover %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "竖 %@ · 横 %@ · 外 %@"
+          }
+        }
+      }
+    },
+    "更换机身配色：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change shell colour: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更换机身配色：%@"
+          }
+        }
+      }
+    },
+    "正在冲洗 · 打开 Duo，在下屏选机型、保存": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Developing · open the Duo to pick a model and save on the lower screen"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在冲洗 · 打开 Duo，在下屏选机型、保存"
+          }
+        }
+      }
+    },
+    "删除照片要打开 Duo，在下屏删": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the Duo to delete photos on the lower screen"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除照片要打开 Duo，在下屏删"
+          }
+        }
+      }
+    },
+    "编辑照片要打开 Duo，在下屏画": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the Duo to draw on photos on the lower screen"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑照片要打开 Duo，在下屏画"
+          }
+        }
+      }
+    },
+    "换了镜头，录像停了 · ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camera changed, recording stopped · "
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "换了镜头，录像停了 · "
+          }
+        }
+      }
+    },
+    "换了镜头，自拍定时取消了": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camera changed, self-timer cancelled"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "换了镜头，自拍定时取消了"
+          }
+        }
+      }
+    },
+    "相机停了，自拍定时取消了": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camera stopped, self-timer cancelled"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相机停了，自拍定时取消了"
+          }
+        }
+      }
+    },
+    "相机重新启动 · ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camera restarted · "
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相机重新启动 · "
+          }
+        }
+      }
+    },
+    "合上了 Duo，录像停了 · ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duo closed, recording stopped · "
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "合上了 Duo，录像停了 · "
+          }
+        }
+      }
+    },
+    "SD 卡没存上（%@），这段录像存进了「照片」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not saved to the SD card (%@); the video went into Photos"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SD 卡没存上（%@），这段录像存进了「照片」"
+          }
+        }
+      }
+    },
+    "相机还没准备好，没拍：再按一次": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camera wasn’t ready, nothing taken: press again"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相机还没准备好，没拍：再按一次"
+          }
+        }
+      }
+    },
+    "录像中不能换：先停下": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can’t change while recording: stop first"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "录像中不能换：先停下"
+          }
+        }
+      }
+    },
+    "录像中不能看相册：先停下": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can’t open the album while recording: stop first"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "录像中不能看相册：先停下"
+          }
+        }
+      }
+    },
+    "正在保存录像，稍等": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saving the video, one moment"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在保存录像，稍等"
+          }
+        }
+      }
+    },
+    "「%@」是典藏卡带的机型：在「系统设置 › 典藏卡带」里开通": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” needs a Collector’s Cartridge: System Settings › Collector’s Cartridges"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」是典藏卡带的机型：在「系统设置 › 典藏卡带」里开通"
+          }
+        }
+      }
+    },
+    "再点快门取消": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap the shutter to cancel"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再点快门取消"
+          }
+        }
+      }
+    },
+    "取消定时": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel timer"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消定时"
+          }
+        }
+      }
+    },
+    "再点拍照键取消定时": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap the shutter again to cancel the timer"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再点拍照键取消定时"
+          }
+        }
+      }
+    },
+    "B 或快门 取消定时": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "B or the shutter cancels the timer"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "B 或快门 取消定时"
+          }
+        }
+      }
+    },
+    "点快门取消定时": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap the shutter to cancel the timer"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点快门取消定时"
+          }
+        }
+      }
+    },
+    "点快门开始录像 · 最长 10 分钟": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap the shutter to record · up to 10 minutes"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点快门开始录像 · 最长 10 分钟"
+          }
+        }
+      }
+    },
+    "点快门停止录像": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap the shutter to stop recording"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点快门停止录像"
+          }
+        }
+      }
+    },
+    "合体 第 2 步 · 点「重来」从头拍": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Merge step 2 · tap Start Over to begin again"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "合体 第 2 步 · 点「重来」从头拍"
+          }
+        }
+      }
+    },
+    "%@ 第 %lld 张，共 %lld 张 · 点「重来」从头拍": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · picture %2$lld of %3$lld · tap Start Over to begin again"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 第 %lld 张，共 %lld 张 · 点「重来」从头拍"
+          }
+        }
+      }
+    },
+    "重来": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start Over"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重来"
+          }
+        }
+      }
+    },
+    "录像中 · 点画面或「停止录像」停下": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording · tap the picture or Stop Recording to stop"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "录像中 · 点画面或「停止录像」停下"
+          }
+        }
+      }
+    },
+    "点画面或「开始录像」，马上开始录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap the picture or Start Recording: it records right away"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点画面或「开始录像」，马上开始录"
+          }
+        }
+      }
+    },
+    "改成拍照": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch to Photo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "改成拍照"
+          }
+        }
+      }
+    },
+    "改成录像": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch to Video"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "改成录像"
+          }
+        }
+      }
+    },
+    "到 iPhone 的 设置 › Zero EMU 打开「相机」，或点下面的「打开设置」。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on Camera in the iPhone’s Settings › Zero EMU, or tap Open Settings below."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "到 iPhone 的 设置 › Zero EMU 打开「相机」，或点下面的「打开设置」。"
+          }
+        }
+      }
+    },
+    "「%@」自己印日期，这个开关管别的机型": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” prints its own date; this switch is for the other models"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」自己印日期，这个开关管别的机型"
+          }
+        }
+      }
+    },
+    "这段视频放不了": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This video can’t be played"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这段视频放不了"
+          }
+        }
+      }
+    },
+    "已经出来了": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Out"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已经出来了"
+          }
+        }
+      }
+    },
+    "正在出来": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coming out"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在出来"
+          }
+        }
+      }
+    },
+    "「%@」这台只出单张：%@用不了": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@” makes single shots only: %2$@ isn’t available"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」这台只出单张：%@用不了"
+          }
+        }
+      }
+    },
+    "点一台用它 · ★ 固定到镜头栏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap one to use it · ★ pins it to the lens row"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点一台用它 · ★ 固定到镜头栏"
+          }
+        }
+      }
+    },
+    "点一台机型看效果，再点「保存」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap a model to see it, then Save"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点一台机型看效果，再点「保存」"
+          }
+        }
+      }
+    },
+    "回到拍照拍一张，就会在这里。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go back and take a picture: it will be here."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回到拍照拍一张，就会在这里。"
+          }
+        }
+      }
+    },
+    "主菜单的「相机」拍一张，或点「导入」从 iPhone 的「照片」里挑一张，就会在这里。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Take one with Camera on the HOME Menu, or tap Import to pick one from the iPhone’s Photos, and it will be here."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主菜单的「相机」拍一张，或点「导入」从 iPhone 的「照片」里挑一张，就会在这里。"
+          }
+        }
+      }
+    },
+    "回到拍照拍一张，或点「导入」从 iPhone 的「照片」里挑一张，就会在这里。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go back and take a picture, or tap Import to pick one from the iPhone’s Photos: it will be here."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回到拍照拍一张，或点「导入」从 iPhone 的「照片」里挑一张，就会在这里。"
+          }
+        }
+      }
+    },
+    "主机的各种设置。点一项打开。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The handheld’s settings. Tap one to open it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主机的各种设置。点一项打开。"
+          }
+        }
+      }
+    },
+    "第 %lld 页，共 %lld 页。点下屏的箭头翻页。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page %lld of %lld. Tap the arrows on the lower screen to turn pages."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 %lld 页，共 %lld 页。点下屏的箭头翻页。"
+          }
+        }
+      }
+    },
+    "风格、手柄样式、删除方式和铅笔盒的样子，都在这里换。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change the Style, Controller Style, Delete Style and the Pencil Box’s look here."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "风格、手柄样式、删除方式和铅笔盒的样子，都在这里换。"
+          }
+        }
+      }
+    },
+    "游戏库、掌机和游戏里的用法。点一节打开。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "How the library, the handheld and games work. Tap a section to open it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "游戏库、掌机和游戏里的用法。点一节打开。"
+          }
+        }
+      }
+    },
+    "在外屏上换模式，画面不会变（接上手柄时的沉浸模式除外）。这里选的模式，打开 Duo 玩时用。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changing the mode on the cover screen leaves the picture as it is (except Immersive mode, with a controller connected). The mode chosen here is used with the Duo open."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在外屏上换模式，画面不会变（接上手柄时的沉浸模式除外）。这里选的模式，打开 Duo 玩时用。"
+          }
+        }
+      }
+    },
+    "打开的 iPhone Duo 就是掌机：上下两半对着两块屏，折痕当铰链。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The open iPhone Duo is the handheld: the two halves are the two screens, the crease is the hinge."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开的 iPhone Duo 就是掌机：上下两半对着两块屏，折痕当铰链。"
+          }
+        }
+      }
+    },
+    "上滑，掀开上盖": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Swipe up to lift the lid"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上滑，掀开上盖"
+          }
+        }
+      }
+    },
+    "%@（另一个版本的核心存的，现在读不了）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (saved by another core version; can’t be read now)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@（另一个版本的核心存的，现在读不了）"
+          }
+        }
+      }
+    },
+    "游戏里按 HOME：游戏暂停，下屏是同一个主菜单，第一个图标是正在玩的软件（「继续游戏」「关闭软件」），上屏是它暂停时的画面。主菜单上面一排小图标：保存进度（把这个软件此刻的样子整个存下来，叫即时存档，和游戏自己的存档无关）、读取进度（回到上次保存进度的那一刻）、存档位（每个游戏有好几个，保存和读取用的是选中的那一个）、游戏笔记、屏幕亮度、画面滤镜、按键点屏、倍速；放哪几个，在系统设置 › 其他设置（第 5 页）›「主菜单顶上的按键」里选，铅笔盒也能放上来。相机、相册、设置、游戏记录、主题、说明书、游玩模式和小图标里的游戏笔记都可以在游戏暂停时直接打开，不换模式，HOME 回到主菜单；只有格式化主机和移除正在玩的软件要先关闭它。导入在游戏库的主菜单里。再按一次 HOME 继续游戏。按 POWER 不进菜单：把此刻的进度留给「继续上次」后直接回游戏库（存档位里的即时存档不会被换掉），掌机带着游戏最后的画面缩回台子上；下次在游戏库里「继续上次」就接着玩。保存进度、读取进度之后的几秒里，主菜单上有「撤销」。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press HOME in a game: the game pauses, the lower screen shows the same HOME Menu with the running software as its first icon (Continue, Close software), and the upper screen shows the game as it paused. The small icons above the menu: Save state (keeps this title exactly as it is now — a save state, separate from the game’s own saves), Load state (back to the moment of the last save), Save Slot (each game has several; saving and loading use the chosen one), Game Notes, Brightness, Screen filter, Key taps, Speed; which of them are there is chosen in System Settings › Other Settings (page 5) › HOME top-row buttons, where the Pencil Box can be added too. Camera, Album, Settings, Activity Log, Themes, Manual, Play Modes and Game Notes all open while the game is paused, without changing mode; HOME returns to the menu. Only formatting the system and removing the running software need it closed first. Import is on the library’s menu. Press HOME again to continue. POWER skips the menu: it keeps where you are for Resume and goes straight back to the library (the save state in your Save Slot is left as it is), the handheld shrinking back onto its stand with the game’s last picture; next time, Resume in the library picks it up. For a few seconds after Save state or Load state, the menu offers Undo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "游戏里按 HOME：游戏暂停，下屏是同一个主菜单，第一个图标是正在玩的软件（「继续游戏」「关闭软件」），上屏是它暂停时的画面。主菜单上面一排小图标：保存进度（把这个软件此刻的样子整个存下来，叫即时存档，和游戏自己的存档无关）、读取进度（回到上次保存进度的那一刻）、存档位（每个游戏有好几个，保存和读取用的是选中的那一个）、游戏笔记、屏幕亮度、画面滤镜、按键点屏、倍速；放哪几个，在系统设置 › 其他设置（第 5 页）›「主菜单顶上的按键」里选，铅笔盒也能放上来。相机、相册、设置、游戏记录、主题、说明书、游玩模式和小图标里的游戏笔记都可以在游戏暂停时直接打开，不换模式，HOME 回到主菜单；只有格式化主机和移除正在玩的软件要先关闭它。导入在游戏库的主菜单里。再按一次 HOME 继续游戏。按 POWER 不进菜单：把此刻的进度留给「继续上次」后直接回游戏库（存档位里的即时存档不会被换掉），掌机带着游戏最后的画面缩回台子上；下次在游戏库里「继续上次」就接着玩。保存进度、读取进度之后的几秒里，主菜单上有「撤销」。"
+          }
+        }
+      }
+    },
+    "主菜单最上面一排的小图标「游戏笔记」：下屏是一叠便签，用起来就像真的一叠，想记多少张都行。用手指或 Apple Pencil 在翻开的这一张上写字画画（iPhone Duo 支持 USB-C 的 Apple Pencil；笔不分轻重）。左下角是黑笔、红笔、第三支笔和橡皮：点第三支笔打开「更多颜色」，十二种颜色里挑一种；十字键左右换笔，上打开更多颜色，下拿橡皮，Y 撤销。两个手指在纸上往上推（触控板上两指往上滑也行），这一张就翻过去折在上面，下一张露出来；写过的最后一张翻过去，下面就是新的一页（没写字的空白页不留），「新的一张」（A）直接翻到新的一页。两个手指往下拉，折过去的那张翻回来（L / R 也能翻；手机上纸下面有「上一张」「下一张」）。「撕掉」（X）把这一张撕掉扔了，存稿里它的那几份还在。写的东西离开这一张就存好，下次打开还停在你翻到的那一张；「存一份」（START）把这一张的样子另存成一份存稿，留在游戏笔记里（不进相册），便签本上的这一张还在。有存稿时便签右上角夹着一个别针，点它打开存稿：一页八张，上屏放大看，「放回便签」（A）把它放回便签本，「存到照片」（Y）把这份存稿的图片存进 iPhone 的「照片」（第一次会问能不能添加，存稿里的还在），「撕掉」（X）撕掉这份存稿。游戏暂停时按 HOME 打开它，「截屏」（或 SELECT）把游戏的上屏、下屏画面放到纸下面，照着画面做记号。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Game Notes, the small icon in the HOME Menu’s top row: the lower screen is a pad of notes that works like a real one, with as many sheets as you like. Write and draw on the open sheet with a finger or Apple Pencil (the iPhone Duo takes the USB-C Apple Pencil; pressure is ignored). At the bottom left are a black pen, a red pen, a third pen and the eraser: tap the third pen to open More colours and pick one of twelve; the D-pad changes pen left and right, opens more colours up, takes the eraser down; Y undoes. Push up on the paper with two fingers (or two fingers up on a trackpad) and this sheet folds over to show the next; turn over the last written sheet and a fresh page is underneath (blank pages are not kept); New Sheet (A) goes straight to a fresh page. Pull down with two fingers to turn a folded sheet back (L / R turn pages too; on a phone there are Previous and Next under the paper). Tear off (X) throws this sheet away; its copies in the drafts stay. Writing is saved as you leave a sheet, and the pad opens on the sheet you were at; Save a Copy (START) keeps this sheet’s look as a draft inside Game Notes (not the album); the sheet on the pad stays. With drafts, a pin at the pad’s top right opens them: eight per page, large on the upper screen; Back to the pad (A) returns one to the pad, Save to Photos (Y) puts its picture in the iPhone’s Photos (asking for permission the first time; the draft stays), Tear up (X) removes the draft. With a game paused, open it from HOME: Capture (or SELECT) puts the game’s upper or lower screen under the paper to mark up."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主菜单最上面一排的小图标「游戏笔记」：下屏是一叠便签，用起来就像真的一叠，想记多少张都行。用手指或 Apple Pencil 在翻开的这一张上写字画画（iPhone Duo 支持 USB-C 的 Apple Pencil；笔不分轻重）。左下角是黑笔、红笔、第三支笔和橡皮：点第三支笔打开「更多颜色」，十二种颜色里挑一种；十字键左右换笔，上打开更多颜色，下拿橡皮，Y 撤销。两个手指在纸上往上推（触控板上两指往上滑也行），这一张就翻过去折在上面，下一张露出来；写过的最后一张翻过去，下面就是新的一页（没写字的空白页不留），「新的一张」（A）直接翻到新的一页。两个手指往下拉，折过去的那张翻回来（L / R 也能翻；手机上纸下面有「上一张」「下一张」）。「撕掉」（X）把这一张撕掉扔了，存稿里它的那几份还在。写的东西离开这一张就存好，下次打开还停在你翻到的那一张；「存一份」（START）把这一张的样子另存成一份存稿，留在游戏笔记里（不进相册），便签本上的这一张还在。有存稿时便签右上角夹着一个别针，点它打开存稿：一页八张，上屏放大看，「放回便签」（A）把它放回便签本，「存到照片」（Y）把这份存稿的图片存进 iPhone 的「照片」（第一次会问能不能添加，存稿里的还在），「撕掉」（X）撕掉这份存稿。游戏暂停时按 HOME 打开它，「截屏」（或 SELECT）把游戏的上屏、下屏画面放到纸下面，照着画面做记号。"
+          }
+        }
+      }
+    },
+    "已读取存档位 %lld（这次不能撤销：%@）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loaded slot %lld (can’t be undone this time: %@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已读取存档位 %lld（这次不能撤销：%@）"
+          }
+        }
+      }
+    },
+    "格式化会删除：游戏库里的游戏副本和图标、即时存档和继续进度、主机存储（SD 卡、系统存储、软件自己的存档）、相册里的照片和录像、游戏笔记、铅笔盒里的照片、便条和明信片、演示的进度、游戏记录，和所有系统设置（用户信息、家长控制、触摸屏、声音、亮度、画面渲染、画面滤镜、手柄、配色）。存档同步会关掉：已经同步到 iCloud 或文件夹里的存档不删。已经存进 iPhone「照片」的照片和录像不受影响；「文件」里你自己的原文件不会动；风格、机身配色、手柄样式、音量和 3D 滑块也不变。删掉就找不回来了。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Formatting deletes: the game copies and icons in the library, save states and resume points, system storage (SD card, system memory, the software’s own saves), the photos and videos in the Album, Game Notes, the photos, notes and postcards in the Pencil Box, the demo’s progress, the activity log, and all system settings (profile, parental controls, touch screen, sound, brightness, rendering, screen filter, controller, colours). Save Sync is turned off: saves already synced to iCloud or a folder are not deleted. Photos and videos already saved to the iPhone’s Photos are not affected; your own original files in Files are untouched; the style, shell colour, controller style, volume and 3D slider stay too. It can’t be undone."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "格式化会删除：游戏库里的游戏副本和图标、即时存档和继续进度、主机存储（SD 卡、系统存储、软件自己的存档）、相册里的照片和录像、游戏笔记、铅笔盒里的照片、便条和明信片、演示的进度、游戏记录，和所有系统设置（用户信息、家长控制、触摸屏、声音、亮度、画面渲染、画面滤镜、手柄、配色）。存档同步会关掉：已经同步到 iCloud 或文件夹里的存档不删。已经存进 iPhone「照片」的照片和录像不受影响；「文件」里你自己的原文件不会动；风格、机身配色、手柄样式、音量和 3D 滑块也不变。删掉就找不回来了。"
+          }
+        }
+      }
+    },
+    "正式版": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Release build"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正式版"
+          }
+        }
+      }
+    },
+    "典藏卡带多出来的（铜、银、金都一样）：全部 %lld 种机身配色（在复古风格里用，免费 %lld 种）、相机的全部 %lld 种机型（免费 %lld 种）、每个游戏不限个数的存档位（免费 %lld 个）、存档同步、TV模式（游戏画面上电视，iPhone 当手柄）、倍速。游戏、存档、备份和别的功能不用典藏卡带。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What a Collector’s Cartridge adds (bronze, silver and gold alike): all %lld shell colours (used in the Retro style; %lld are free), all %lld camera models (%lld are free), any number of save slots per game (%lld are free), Save Sync, TV Mode (the game on the TV, the iPhone as the controller) and Speed. Games, saves, Backup and everything else work without one."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "典藏卡带多出来的（铜、银、金都一样）：全部 %lld 种机身配色（在复古风格里用，免费 %lld 种）、相机的全部 %lld 种机型（免费 %lld 种）、每个游戏不限个数的存档位（免费 %lld 个）、存档同步、TV模式（游戏画面上电视，iPhone 当手柄）、倍速。游戏、存档、备份和别的功能不用典藏卡带。"
+          }
+        }
+      }
+    },
+    "全部 %lld 种机身配色（复古风格）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All %lld shell colours (Retro style)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部 %lld 种机身配色（复古风格）"
+          }
+        }
+      }
+    },
+    "竖着拿 iPhone 用掌机模式时，或把 iPhone Duo 当掌机（合着、打开都行）时，可以把游戏的两块屏放大：每次进游戏，上屏下边会出来一个小圆键，几秒后自己收起；点一下上屏，它再出来。点这个键，两块屏变大，按键换一种排法；再叫出它点一下就还原。放大以后按 HOME，主菜单铺满整块屏幕。每种拿法各记各的。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "竖着拿 iPhone 用掌机模式时，或把 iPhone Duo 当掌机（合着、打开都行）时，可以把游戏的两块屏放大：每次进游戏，上屏下边会出来一个小圆键，几秒后自己收起；点一下上屏，它再出来。点这个键，两块屏变大，按键换一种排法；再叫出它点一下就还原。放大以后按 HOME，主菜单铺满整块屏幕。每种拿法各记各的。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Holding the iPhone upright in Handheld mode, or using iPhone Duo as a handheld (closed or open), you can enlarge the game’s two screens: each time you enter a game a small round key appears near the lower edge of the upper screen and puts itself away after a few seconds; tap the upper screen and it comes back. Tap the key and both screens grow while the keys take another arrangement; bring it up and tap it again to restore them. With the screens enlarged, HOME opens the HOME Menu over the whole display. Each way of holding remembers its own setting."
           }
         }
       }

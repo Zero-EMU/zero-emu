@@ -31,7 +31,9 @@ struct ShelfGeometry: Equatable {
     var optics: ShelfOptics
     /// 11-07: the cards in a column beside the console (held across).
     var vertical: Bool { optics.vertical }
-    init(frame: CGRect, s: CGFloat, viewSize: CGSize, vertical: Bool = false) {
+    /// `rowShare`: how much of the row's width the middle card takes at most
+    /// (a phone without a fold: a little less, its console being larger).
+    init(frame: CGRect, s: CGFloat, viewSize: CGSize, vertical: Bool = false, rowShare: CGFloat = 0.40) {
         self.frame = frame
         self.s = s
         flow = frame
@@ -43,7 +45,7 @@ struct ShelfGeometry: Equatable {
             let ch = cw * aspect
             optics = ShelfOptics(viewSize: viewSize, centre: CGPoint(x: flow.midX, y: flow.midY), cardWidth: cw, floorY: flow.midY + ch / 2, vertical: true)
         } else {
-            let cw = min(frame.width * 0.40, flow.height * 0.56 / aspect)
+            let cw = min(frame.width * rowShare, flow.height * 0.56 / aspect)
             let ch = cw * aspect
             let floorY = flow.minY + flow.height * 0.80
             optics = ShelfOptics(viewSize: viewSize, centre: CGPoint(x: flow.midX, y: floorY - ch / 2), cardWidth: cw, floorY: floorY)
@@ -55,17 +57,27 @@ struct ShelfGeometry: Equatable {
 /// stand on, a seamless backdrop as in a product photograph, a little darker
 /// toward where they stand, and a soft pool of the studio's light behind
 /// them (round 28: no longer the colour of the middle card's label). A
-/// column (11-07) has no floor: the light alone, tall behind it.
+/// column (11-07) has no floor: the light alone, tall behind it. Round 33:
+/// in one of the looks the floor is fainter, the light only on 玻璃's grey
+/// (on white it shows nothing), and on 彩铅's paper a pencil shadow under the
+/// middle card instead of the floor.
 struct ShelfBackdrop: View {
     var geometry: ShelfGeometry
-    var theme: LibraryTheme
+    var theme: LibraryLook
     var shown: Bool
     var body: some View {
         let o = geometry.optics
         let ch = o.cardWidth * CGFloat(CardDimensions.aspect)
-        let k = theme.isDark ? 0.16 : 0.07
+        let k = theme.isDark ? 0.16 : (theme.style.isDrawn ? (theme.style == .glass ? 0.05 : 0.035) : 0.07)
+        let glow = theme.isDark ? 0.10 : (theme.style == .pencil || theme.style == .white ? 0 : 0.30)
         ZStack(alignment: .topLeading) {
-            if !geometry.vertical {
+            if theme.style == .pencil {
+                if !geometry.vertical {
+                    PencilShadow().opacity(0.6)
+                        .frame(width: o.cardWidth * 1.25, height: o.cardWidth * 0.3)
+                        .position(x: o.centre.x, y: o.floorY)
+                }
+            } else if !geometry.vertical {
                 LinearGradient(stops: [.init(color: theme.ink.opacity(0), location: 0),
                                        .init(color: theme.ink.opacity(k), location: 0.55),
                                        .init(color: theme.ink.opacity(k * 0.55), location: 0.8),
@@ -75,7 +87,7 @@ struct ShelfBackdrop: View {
                     .position(x: geometry.flow.midX, y: o.floorY - ch * 0.3)
             }
             Ellipse()
-                .fill(RadialGradient(colors: [Color.white.opacity(theme.isDark ? 0.10 : 0.30), Color.white.opacity(0)], center: .center, startRadius: 0,
+                .fill(RadialGradient(colors: [Color.white.opacity(glow), Color.white.opacity(0)], center: .center, startRadius: 0,
                                      endRadius: geometry.vertical ? ch * 1.6 : o.cardWidth * 1.5))
                 .frame(width: geometry.vertical ? o.cardWidth * 2.2 : o.cardWidth * 3.2, height: geometry.vertical ? ch * 3.4 : o.cardWidth * 1.9)
                 .blur(radius: 20 * geometry.s)
@@ -111,7 +123,7 @@ struct CardShelfView: View {
     var hidden: Int?
     /// The card in the console (VoiceOver can take it out).
     var inserted: Int?
-    var theme: LibraryTheme
+    var theme: LibraryLook
     var onTap: (Int) -> Void
     /// A lift's phases; true when `.began` took the card (11-07: a held
     /// card is lifted this way too).
@@ -133,6 +145,9 @@ struct CardShelfView: View {
     var onMiss: (CGPoint) -> Void = { _ in }
     /// 11-07: may the card be deleted (not the built-in demo)…
     var canDelete: (Int) -> Bool = { _ in false }
+    /// …and if not, why, as the card is taken over the edge (the demo, a
+    /// 典藏卡带, parental controls).
+    var refusal: (Int) -> String = { _ in String(localized: "自带的演示卡删不掉") }
     /// …it burst in the hand (let go all loose): the lift is over at once
     /// (the hand empty, the console back as it stood); the card's place on
     /// the shelf stays empty while the eraser rubs the remains out…
@@ -141,8 +156,10 @@ struct CardShelfView: View {
     /// the burst, the next card came to the middle under the eraser's
     /// strokes, which then seemed to rub that one out). False when it could
     /// not after all (whoever said so puts the card back onto the shelf; the
-    /// remains just go).
-    var onDelete: (Int) -> Bool = { _ in false }
+    /// remains just go). The card is named by its id (GameCardInfo.id), taken
+    /// as it burst: by the time the thing in the floor has done, an import or
+    /// 撤销 may have moved every card along, and its place would be another's.
+    var onDelete: (String) -> Bool = { _ in false }
     /// Renders (Scripts/RenderPreview `--shelf`): the lifted card drawn flat
     /// at one moment of a deletion, without a finger.
     var previewCrumble: CrumblePreview? = nil
@@ -193,6 +210,10 @@ struct CardShelfView: View {
     @ViewState private var liftedEdge: Double?
     /// The finger came down at (a press held this long, still, lifts the card).
     @ViewState private var touchDown: Date?
+    /// A finger is on the shelf, as the gesture itself has it: it goes back to
+    /// false when the system takes the finger away (FoldArc leaving the
+    /// screen, an alert coming up), when SwiftUI calls no `onEnded`.
+    @GestureState private var fingerDown = false
     @ViewState private var pressTimer: Task<Void, Never>?
     /// The press moved a card to the middle (or was refused): letting go is
     /// not a tap.
@@ -255,8 +276,10 @@ struct CardShelfView: View {
                         // press, a flick, a lift, a deletion), from the
                         // moment the finger comes down.
                         .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("library"))
+                            .updating($fingerDown) { _, down, _ in down = true }
                             .onChanged { value in touchChanged(value) }
                             .onEnded { value in touchEnded(value) })
+                        .onChange(of: fingerDown) { _, down in if !down { touchCancelled() } }
                         .position(x: geometry.flow.midX, y: geometry.flow.midY)
                     accessibilityPlaces
                 }
@@ -393,7 +416,9 @@ struct CardShelfView: View {
                     .accessibilityAction(named: Text("插入并开启")) { onStart(place.index) }
                     .accessibilityAction(named: Text("取出掌机里的卡带")) { onEject() }
                     // 11-07: deletion, for VoiceOver (撤销 follows).
-                    .accessibilityAction(named: Text("删除（从游戏库移除）")) { if canDelete(place.index) { _ = onDelete(place.index) } }
+                    .accessibilityAction(named: Text("删除（从游戏库移除）")) {
+                        if canDelete(place.index) { _ = onDelete(cards[place.index].id) } else { refuse(place.index) }
+                    }
                     .zIndex(100 - abs(place.rel))
             }
         }
@@ -522,6 +547,55 @@ struct CardShelfView: View {
         }
         dragEnded(value)
     }
+    /// The finger taken away by the system (FoldArc left the screen, an
+    /// alert came up, the Duo opened or closed): SwiftUI ends the drag with no
+    /// `onEnded`, and what it was doing would stay half done — the card in the
+    /// hand, the console turned round to take it, the hold's timer lifting a
+    /// card after the finger was gone. Undone as a let-go away from the
+    /// console: a lifted card goes back where it came from, a flick settles.
+    private func touchCancelled() {
+        Task { @MainActor in
+            // (A drag that ended has cleared touchDown in onEnded; a new finger
+            // since holds fingerDown again.)
+            guard !fingerDown, touchDown != nil else { return }
+            NSLog("[shelf] the finger was taken away (the touch cancelled), mode %@", String(describing: mode))
+            pressTimer?.cancel()
+            pressTimer = nil
+            touchDown = nil
+            holdUnchecked = false
+            switch mode {
+            case .lift(let index):
+                if crumble?.burst == nil {
+                    if crumble != nil {
+                        shelf.setHandVisible(true)
+                        shelf.setHandLower(0)
+                        crumble = nil
+                    }
+                    _ = onLift(current(index), CGPoint(x: -10_000, y: -10_000), .ended)
+                }
+            case .flick:
+                shelf.release(to: offset, velocity: 0)
+            case nil:
+                break
+            }
+            mode = nil
+            liftedEdge = nil
+            withAnimation(.easeIn(duration: 0.2)) { finger = nil }
+        }
+    }
+    /// The lifted card as the library has it now: its place can move under
+    /// the hand (an import landing in front of it, 撤销 of the card before).
+    private func current(_ index: Int) -> Int { hidden ?? index }
+    /// A card that may not be deleted, taken over the edge (or VoiceOver's
+    /// 删除 on it): why, shown and, for VoiceOver, said.
+    private func refuse(_ index: Int) {
+        ConsoleHaptics.shared.play(.sliderStop, .press)
+        let text = refusal(index)
+        show(text)
+        #if os(iOS)
+        if UIAccessibility.isVoiceOverRunning { UIAccessibility.post(notification: .announcement, argument: text) }
+        #endif
+    }
     /// A press held still on the middle card lifts it into the hand (the
     /// console turns round to take it); on another card it brings that card
     /// to the middle.
@@ -567,7 +641,9 @@ struct CardShelfView: View {
     private func show(_ text: String) {
         withAnimation(.easeOut(duration: 0.15)) { note = text }
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(1600))
+            // (2.6 s, 1.6 before: it comes as the card crosses the edge, and
+            // was gone again before a card held there a moment was let go.)
+            try? await Task.sleep(for: .milliseconds(2600))
             if note == text { withAnimation(.easeIn(duration: 0.3)) { note = nil } }
         }
     }
@@ -676,7 +752,8 @@ struct CardShelfView: View {
     }
     /// The lifted card moved: over the shelf's edge it comes apart (the solid
     /// hidden, its face drawn flat in blocks); back, it is whole again.
-    private func liftMoved(_ index: Int, finger: CGPoint) {
+    private func liftMoved(_ held: Int, finger: CGPoint) {
+        let index = current(held)
         self.finger = finger
         guard crumble?.burst == nil, cards.indices.contains(index) else { return }
         let rect = heldRect(finger: finger)
@@ -684,8 +761,7 @@ struct CardShelfView: View {
         guard canDelete(index) else {
             if over > 0, !refusedThisLift {
                 refusedThisLift = true
-                ConsoleHaptics.shared.play(.sliderStop, .press)
-                show(String(localized: "自带的演示卡删不掉"))
+                refuse(index)
             }
             return
         }
@@ -714,9 +790,10 @@ struct CardShelfView: View {
     /// The finger let go of the lifted card: all loose, it bursts and its
     /// game is deleted (true: the lift is over); else it is whole again and
     /// the lift ends as usual (back onto the shelf, or into the console).
-    private func liftEnded(_ index: Int) -> Bool {
+    private func liftEnded(_ held: Int) -> Bool {
+        let index = current(held)
         liftedEdge = nil
-        guard var state = crumble, state.burst == nil else { return false }
+        guard var state = crumble, state.burst == nil, cards.indices.contains(index) else { return false }
         guard state.progress >= 1, canDelete(index) else {
             NSLog("[shelf] the lifted card let go over the edge, not all loose (%.2f): whole again", state.progress)
             shelf.setHandVisible(true)
@@ -735,11 +812,13 @@ struct CardShelfView: View {
         // into has done (its place on the shelf stays empty meanwhile, its
         // solid in the hand gone). The bin (11-11, the default again, as on
         // 11-07): at once.
+        // (Which card: named now, while `index` is the one let go.)
+        let id = cards[index].id
         onBurst(index)
         let style = self.style
         let burst = state.burst
         if style.burstTime <= 0 {
-            let deleted = onDelete(index)
+            let deleted = onDelete(id)
             NSLog("[shelf] burst (%@): the game %@", style.rawValue, deleted ? "deleted" : "could NOT be deleted (the card back)")
             if !deleted {
                 withAnimation(.easeOut(duration: 0.15)) { crumble = nil }
@@ -753,7 +832,7 @@ struct CardShelfView: View {
         }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(Int(style.burstTime * 1000)))
-            let deleted = onDelete(index)
+            let deleted = onDelete(id)
             NSLog("[shelf] the remains gone (%@): the game %@", style.rawValue, deleted ? "deleted" : "could NOT be deleted (the card back)")
             if !deleted {
                 if crumble?.burst == burst { withAnimation(.easeOut(duration: 0.15)) { crumble = nil } }
@@ -779,7 +858,7 @@ struct CardShelfView: View {
         if let crumble, let burst = crumble.burst {
             return style == .bin ? nil : DeleteMoment(near: 1, progress: 1, card: crumble.rect, burst: burst)
         }
-        guard case .lift(let index) = mode, let finger, canDelete(index) else { return nil }
+        guard case .lift(let held) = mode, let finger, canDelete(current(held)) else { return nil }
         let line = max(shelfEdge, (liftedEdge ?? shelfEdge) + deadZone)
         let near = min(1, max(0, 1 - (line - heldFarEdge(finger: finger)) / (style.nearRange * Double(s))))
         return DeleteMoment(near: near, progress: min(1, crumble?.progress ?? 0), card: crumble?.rect ?? heldRect(finger: finger))
@@ -964,7 +1043,7 @@ struct DeleteSlot: Equatable {
 struct DeleteLayers: View {
     var style: DeleteStyle
     var geometry: ShelfGeometry
-    var theme: LibraryTheme
+    var theme: LibraryLook
     var moment: CardShelfView.DeleteMoment?
     /// The card's face, flat (over the edge; in a render or a preview, all
     /// the while).
@@ -1019,7 +1098,7 @@ struct DeletePropView: View {
     var style: DeleteStyle
     var layer: Layer
     var geometry: ShelfGeometry
-    var theme: LibraryTheme
+    var theme: LibraryLook
     var moment: CardShelfView.DeleteMoment
     var hand: ShelfScene? = nil
 
@@ -1336,7 +1415,7 @@ struct DeletePropView: View {
 /// there and it bursts). No words: the bin says it.
 struct DeleteWellView: View {
     var geometry: ShelfGeometry
-    var theme: LibraryTheme
+    var theme: LibraryLook
     /// 0 far … 1 at the edge.
     var near: Double
     /// Over the edge, 0 … 1 (all loose at 1).
@@ -2003,7 +2082,7 @@ struct PixelCardView: View {
 /// `still` (a render): this far into the loop.
 struct DeleteStyleDemo: View {
     var style: DeleteStyle
-    var theme: LibraryTheme
+    var theme: LibraryLook
     var size: CGSize
     var scale: CGFloat
     var still: Double? = nil

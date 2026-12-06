@@ -69,6 +69,15 @@ private struct PencilCursorGlow<S: Shape>: View {
     }
 }
 
+/// Round 33 (I-26): how far round one of the lid's paper tags a touch still takes it, in the drawing's points: over
+/// it, under it (each up to the nearest thing on the lid that takes a touch of its own, in any box and either way
+/// the box is drawn), and either side.
+struct PencilTagReach {
+    var above = 0.0
+    var below = 0.0
+    var side = 0.0
+}
+
 // MARK: - The box open
 
 /// 铅笔盒 open over the whole inner display (PencilOpenLayout has where
@@ -94,6 +103,19 @@ private struct PencilCursorGlow<S: Shape>: View {
 /// onto it from a groove goes back in), and folds it flat again. On a
 /// Duo the box's hinge is on the display's fold, drawn for the way it is
 /// held (upright, or across like a book); on a phone it is as big as fits.
+/// A view covering a phone's display, clipped to the display's own rounded corners (ConcentricRectangle: the corners
+/// of whatever iPhone it is on; square on one with a Home button). Elsewhere (the Mac preview) nothing.
+private struct PhoneDisplayClip: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        content.clipShape(on ? AnyShape(ConcentricRectangle()) : AnyShape(Rectangle()))
+        #else
+        content
+        #endif
+    }
+}
+
 struct PencilBoxOpen: View {
     @ObservedObject var model: ConsoleAppModel
     @ObservedObject private var store = PencilBoxStore.shared
@@ -151,6 +173,11 @@ struct PencilBoxOpen: View {
     /// No hinge reports: a phone (a Duo shows the lid when it is closed).
     private var noCover: Bool { hinge.status == nil }
     @StateObject private var strapMotion = PencilStrapMotion()
+    /// Round 33: a sheet that went with what was being written in it opens again here (PencilDrafts).
+    @ObservedObject private var drafts = PencilDrafts.shared
+    @State private var draftBox = UUID()
+    /// Round 33 (I-24): the shut lid's styles are beside it (a phone): 打开盒盖 and the latch are put away.
+    @State private var lidChoosing = false
     private typealias Spot = PencilOpenLayout.Spot
     private static let space = "pencil-open"
 
@@ -206,10 +233,13 @@ struct PencilBoxOpen: View {
                         .accessibilityHidden(true)
                 }
                 if noCover && !lidShut { latch(layout, k: k) }
-                if lidShut { shutLid(layout, k: k) }
+                if lidShut { shutLid(layout, k: k, fills: place.fills) }
             }
             .frame(width: layout.size.width * k, height: layout.size.height * k)
             .position(place.center)
+            // (a phone held upright: the box covers the display, its corners under the display's own)
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .modifier(PhoneDisplayClip(on: place.fills))
         }
         .background(Color(red: look.backdrop.x, green: look.backdrop.y, blue: look.backdrop.z))
         .ignoresSafeArea()
@@ -241,6 +271,36 @@ struct PencilBoxOpen: View {
         .onChange(of: lidShut) { _, shut in if shut { mirrorOpen = false } }
         .onChange(of: lookID) { _, _ in mirrorOpen = false }
         .task(id: sharpening) { if let tool = sharpening { await sharpen(tool) } }
+        .onAppear { drafts.arrive(draftBox) }
+        .onDisappear { drafts.leave(draftBox) }
+        .task(id: drafts.waiting(for: draftBox, timetable: true)) { await reopenDraft() }
+    }
+
+    /// Round 33: a note, a postcard's back or the timetable whose sheet went while it was being written (the Duo
+    /// opened or shut, the program closed, the app ended): its sheet opens again here with it, once the display
+    /// has settled. A sheet that does not come (another still going) leaves the box as it was: the draft waits
+    /// for its sheet to be opened by hand (each sheet starts from its draft).
+    private func reopenDraft() async {
+        guard let target = drafts.waiting(for: draftBox, timetable: true) else { return }
+        try? await Task.sleep(for: .milliseconds(700))
+        guard !Task.isCancelled, drafts.waiting(for: draftBox, timetable: true) == target, sheet == nil, !lidShut, swapping == nil else { return }
+        let which: PencilSheet
+        switch target {
+        case .note(let id):
+            if let id, store.piece(id) == nil { drafts.drop(target); return }
+            which = .write(id)
+        case .card(let id):
+            guard store.piece(id) != nil else { drafts.drop(target); return }
+            which = .card(id)
+        case .timetable:
+            which = .timetable
+        }
+        NSLog("[pencil] the open box opens %@ again on its draft", target.key)
+        sheet = which
+        try? await Task.sleep(for: .milliseconds(2500))
+        guard !Task.isCancelled, sheet == which, !drafts.isShown(target) else { return }
+        NSLog("[pencil] the sheet of %@ did not come up: the draft waits", target.key)
+        sheet = nil
     }
 
     private func box(_ layout: PencilOpenLayout, k: Double) -> some View {
@@ -295,21 +355,23 @@ struct PencilBoxOpen: View {
     /// The lid is turning, or turned over onto the box.
     private var lidMoving: Bool { lidFlipping || lidTurn > 0 }
     /// What shows of the open box: all of it; while the lid turns, only the box half (the lid is drawn turning).
+    /// Upright the halves part at the hinge (the tall drawing's too: PencilOpenLayout.hinge).
     private func boxShown(_ layout: PencilOpenLayout, k: Double) -> some View {
-        let w = layout.size.width * k, h = layout.size.height * k, half = lidMoving
+        let w = layout.size.width * k, h = layout.size.height * k, half = lidMoving, hinge = layout.hinge * k
         return Rectangle()
-            .frame(width: layout.toolsAcross && half ? w / 2 : w, height: !layout.toolsAcross && half ? h / 2 : h)
-            .offset(x: layout.toolsAcross && half ? w / 2 : 0, y: !layout.toolsAcross && half ? h / 2 : 0)
+            .frame(width: layout.toolsAcross && half ? w / 2 : w, height: !layout.toolsAcross && half ? h - hinge : h)
+            .offset(x: layout.toolsAcross && half ? w / 2 : 0, y: !layout.toolsAcross && half ? hinge : 0)
     }
     /// The lid's half of the open box (upright the top half, across the left).
     private func lidHalf(_ layout: PencilOpenLayout, k: Double) -> some View {
         let w = layout.size.width * k, h = layout.size.height * k
-        return Rectangle().frame(width: layout.toolsAcross ? w / 2 : w, height: layout.toolsAcross ? h : h / 2)
+        return Rectangle().frame(width: layout.toolsAcross ? w / 2 : w, height: layout.toolsAcross ? h : layout.hinge * k)
     }
-    /// The lid's outside, come down over the box: upright, a quarter turn to the right (its hinge at the top).
+    /// The lid's outside, come down over the box: upright, a quarter turn to the right (its hinge at the top). The
+    /// tall drawing's: the taller lid, drawn to the box half's shape.
     private func lidOutside(_ layout: PencilOpenLayout, k: Double) -> some View {
         let r = layout.lidOutside
-        return PencilBoxLid(interfaceRotation: layout.toolsAcross ? nil : -90)
+        return PencilBoxLid(interfaceRotation: layout.toolsAcross ? nil : -90, tall: layout.isTall, hostsDrafts: false)
             .frame(width: r.width * k, height: r.height * k)
             .position(x: r.midX * k, y: r.midY * k)
             .frame(width: layout.size.width * k, height: layout.size.height * k)
@@ -350,15 +412,20 @@ struct PencilBoxOpen: View {
     /// stuck on it moved, turned and opened up close there too; its latch (a
     /// tap, or pushed back) or 打开盒盖 opens it again. It comes in lying
     /// where the box is, as the lid came down, and is lifted and turned upright
-    /// (`shutLift`).
-    private func shutLid(_ layout: PencilOpenLayout, k: Double) -> some View {
+    /// (`shutLift`). The tall drawing's lid is the taller one (PencilArt.lidTall), so that it fills the view too:
+    /// lying on the box it has the box half's shape, and takes its own as it is lifted.
+    private func shutLid(_ layout: PencilOpenLayout, k: Double, fills: Bool = false) -> some View {
         let frame = CGSize(width: layout.size.width * k, height: layout.size.height * k)
-        let foot = 56 * k
+        // (covering a phone's display, the lid is all of it: 打开盒盖 on the lid, above the home indicator)
+        let foot = fills ? 0 : 56 * k
         let room = CGSize(width: frame.width, height: frame.height - foot)
-        let canvas = PencilLidPlacement.calculate(size: room).canvas
+        let canvas = PencilLidPlacement.calculate(size: room, tall: layout.isTall).canvas
         // (lying where the box is: upright the lid a quarter turn to the right, its hinge at the top)
         let target = layout.lidOutside, turned = !layout.toolsAcross
         let small = target.width * k / max(1, turned ? canvas.height : canvas.width)
+        // (the lid's width lying on the box over its width lifted: 1, but for the tall drawing's lid)
+        let lying = (turned ? target.height : target.width) * k / max(1, (turned ? canvas.width : canvas.height) * small)
+        let stretch = layout.isTall ? lying : 1
         let dx = target.midX * k - room.width / 2, dy = target.midY * k - room.height / 2
         let t = shutLift
         // the latch on the lid's outside: the middle of its free edge (the right, as the cover shows it)
@@ -369,8 +436,11 @@ struct PencilBoxOpen: View {
             Color(red: look.backdrop.x, green: look.backdrop.y, blue: look.backdrop.z)
                 .opacity(t)
                 .contentShape(Rectangle())
-            PencilBoxLid()
+            PencilBoxLid(tall: layout.isTall, choosingChanged: { lidChoosing = $0 })
+                // (gone with its styles still beside it, by a key: 打开盒盖 and the latch back for the next time)
+                .onDisappear { lidChoosing = false }
                 .frame(width: room.width, height: room.height)
+                .scaleEffect(x: 1 + (stretch - 1) * (1 - t), y: 1)
                 .rotationEffect(.degrees(turned ? 90 * (1 - t) : 0))
                 .scaleEffect(small + (1 - small) * t)
                 .offset(x: dx * (1 - t), y: dy * (1 - t))
@@ -382,21 +452,29 @@ struct PencilBoxOpen: View {
                 .onTapGesture { openLid() }
                 .gesture(DragGesture(minimumDistance: 10).onEnded { value in if value.translation.width < -12 { openLid() } })
                 .position(latchAt)
-                .allowsHitTesting(t > 0.99)
+                // (round 33: not while the styles are beside the lid: the latch lay over them)
+                .allowsHitTesting(t > 0.99 && !lidChoosing)
                 .accessibilityHidden(true)
-            Button { openLid() } label: {
-                Label("打开盒盖", systemImage: "chevron.up")
-                    .font(.system(size: 13 * k, weight: .bold, design: .rounded))
-                    .padding(.horizontal, 18 * k)
-                    .frame(minHeight: max(44, 40 * k))
-                    .background(Capsule().fill(PencilInk.paper))
-                    .overlay(Capsule().strokeBorder(PencilInk.ink.opacity(0.9), lineWidth: max(0.8, 1 * k)))
+            // (round 33, I-24: not there while the styles are beside the lid — it lay over 存为壁纸, and opened the
+            // box when 存为壁纸 was meant; 选好了 brings it back. Only drawn clear and hidden from accessibility, it
+            // still stood in the tree the UI tests read.)
+            if !lidChoosing {
+                Button { openLid() } label: {
+                    Label("打开盒盖", systemImage: "chevron.up")
+                        .font(.system(size: 13 * k, weight: .bold, design: .rounded))
+                        .padding(.horizontal, 18 * k)
+                        .frame(minHeight: max(44, 40 * k))
+                        .background(Capsule().fill(PencilInk.paper))
+                        .overlay(Capsule().strokeBorder(PencilInk.ink.opacity(0.9), lineWidth: max(0.8, 1 * k)))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(PencilInk.ink)
+                .opacity(t)
+                // (Over the whole display: its foot 16 clear of the home indicator's place, 34 high.)
+                .position(x: frame.width / 2, y: fills ? frame.height - 72 : frame.height - foot / 2)
+                .accessibilityIdentifier("app.pencil.open-lid")
+                .transition(.opacity)
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(PencilInk.ink)
-            .opacity(t)
-            .position(x: frame.width / 2, y: frame.height - foot / 2)
-            .accessibilityIdentifier("app.pencil.open-lid")
         }
         .frame(width: frame.width, height: frame.height)
         .accessibilityElement(children: .contain)
@@ -1123,7 +1201,7 @@ struct PencilBoxOpen: View {
     /// (one on the cover is no longer of the pile: the cover's own menu, or 明信片, puts it back); pressed long,
     /// its menu (its back written, its picture changed).
     private func cardSlot(_ layout: PencilOpenLayout, k: Double) -> some View {
-        let slot = PencilCardSlot.rect(look.style, across: layout.toolsAcross)
+        let slot = layout.moved(PencilCardSlot.rect(look.style, across: layout.toolsAcross))
         let all = pile, index = shownCard, u = PencilCardSlot.scale
         let middle = CGPoint(x: slot.midX, y: slot.midY + 3)
         let rise = slot.height * 0.85 * k
@@ -1173,13 +1251,15 @@ struct PencilBoxOpen: View {
 
     /// The tag over the slot: 明信片, and which of how many is on top. It brings their tin up (PencilCardDesk).
     private func cardTag(_ layout: PencilOpenLayout, k: Double) -> some View {
-        let rect = PencilCardSlot.tag(over: PencilCardSlot.rect(look.style, across: layout.toolsAcross))
+        let rect = PencilCardSlot.tag(over: layout.moved(PencilCardSlot.rect(look.style, across: layout.toolsAcross)))
         let count = pile.count
-        return paperTag(rect, turn: 1.4, k: k, id: "pencil.card", run: { sheet = .cards }) {
+        // (round 33: the slot right under it and the lid's tag over it take touches of their own: wider, not higher)
+        return paperTag(rect, turn: 1.4, k: k, id: "pencil.card", reach: PencilTagReach(above: 2, below: 2, side: 20), run: { sheet = .cards }) {
             HStack(spacing: 4 * k) {
-                Text("明信片").font(.system(size: 10.5 * k, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.7)
+                Text("明信片").font(.system(size: tagFont(10.5, k: k), weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.7)
                 if count > 1 {
-                    Text(verbatim: "\(shownCard + 1)/\(count)").font(.system(size: 8 * k, weight: .semibold, design: .rounded)).opacity(0.7)
+                    Text(verbatim: "\(shownCard + 1)/\(count)").font(.system(size: tagFont(8, k: k), weight: .semibold, design: .rounded)).opacity(0.7)
+                        .lineLimit(1).minimumScaleFactor(0.7)
                 }
             }
         }
@@ -1209,10 +1289,11 @@ struct PencilBoxOpen: View {
 
     private func tags(_ layout: PencilOpenLayout, k: Double) -> some View {
         ZStack(alignment: .topLeading) {
-            paperTag(layout.back, turn: -2, k: k, id: ConsoleAppModel.barLeft, run: { model.pop() }) {
+            // (round 33: its place and its name as they were; a touch reaches round it, the plastic box's mirror under it)
+            paperTag(layout.back, turn: -2, k: k, id: ConsoleAppModel.barLeft, reach: PencilTagReach(above: 20, below: 8), run: { model.pop() }) {
                 HStack(spacing: 3 * k) {
-                    Image(systemName: "chevron.left").font(.system(size: 9 * k, weight: .bold)).accessibilityHidden(true)
-                    Text("返回").font(.system(size: 11 * k, weight: .bold, design: .rounded))
+                    Image(systemName: "chevron.left").font(.system(size: tagFont(9, k: k), weight: .bold)).accessibilityHidden(true)
+                    Text("返回").font(.system(size: tagFont(11, k: k), weight: .bold, design: .rounded))
                 }
             }
             .accessibilityLabel(Text("返回"))
@@ -1221,10 +1302,10 @@ struct PencilBoxOpen: View {
                 // 11-15: hung under the lid's latch (held across, along the lid's edge, read turned)
                 let tag = layout.lidTag, across = layout.toolsAcross
                 paperTag(across ? CGRect(x: tag.midX - tag.height / 2, y: tag.midY - tag.width / 2, width: tag.height, height: tag.width) : tag,
-                         turn: across ? -88.5 : 1.2, k: k, id: "pencil.lid", run: { shutLidNow() }) {
+                         turn: across ? -88.5 : 1.2, k: k, id: "pencil.lid", reach: PencilTagReach(above: 20, below: 2), run: { shutLidNow() }) {
                     HStack(spacing: 5 * k) {
-                        Image(systemName: "chevron.down").font(.system(size: 9 * k, weight: .bold)).accessibilityHidden(true)
-                        (across ? Text("往右拉，合上盒盖") : Text("往下拉，合上盒盖")).font(.system(size: 10 * k, weight: .bold, design: .rounded))
+                        Image(systemName: "chevron.down").font(.system(size: tagFont(9, k: k), weight: .bold)).accessibilityHidden(true)
+                        (across ? Text("往右拉，合上盒盖") : Text("往下拉，合上盒盖")).font(.system(size: tagFont(10, k: k), weight: .bold, design: .rounded))
                             .lineLimit(1).minimumScaleFactor(0.7)
                     }
                 }
@@ -1239,36 +1320,51 @@ struct PencilBoxOpen: View {
     }
 
     private func entryTag(_ rect: CGRect, turn: Double, title: String, id: String, k: Double, run: @escaping () -> Void) -> some View {
-        paperTag(rect, turn: turn, k: k, id: id, run: run) {
-            Text(verbatim: title).font(.system(size: 10.5 * k, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.7)
+        // (round 33: the timetable close over them, the strap well under them)
+        paperTag(rect, turn: turn, k: k, id: id, reach: PencilTagReach(above: 10, below: 36, side: 4), run: run) {
+            Text(verbatim: title).font(.system(size: tagFont(10.5, k: k), weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.7)
         }
         .accessibilityLabel(Text(verbatim: title))
         .accessibilityIdentifier("app.\(id)")
     }
 
-    /// A little paper tag on the lid, its edge in ink, a soft shadow to the lower right.
-    private func paperTag<Label: View>(_ rect: CGRect, turn: Double, k: Double, id: String, run: @escaping () -> Void,
-                                       @ViewBuilder label: () -> Label) -> some View {
+    /// A little paper tag on the lid, its edge in ink, a soft shadow to the lower right. Round 33 (I-26): on a phone
+    /// the drawing is small (the tags 16 points high, their words 6): the words at least 0.9 of their size, the tag
+    /// a little taller (19) where it has the room, and a touch taken 44 high round it as far as `reach` allows —
+    /// up to what else on the lid takes a touch — and `reach.side` either side. On a Duo the tags as they were, a
+    /// touch 44 high round them.
+    private func paperTag<Label: View>(_ rect: CGRect, turn: Double, k: Double, id: String, reach: PencilTagReach = PencilTagReach(),
+                                       run: @escaping () -> Void, @ViewBuilder label: () -> Label) -> some View {
         let shape = RoundedRectangle(cornerRadius: 5 * k, style: .continuous)
+        let w = rect.width * k, h = rect.height * k
+        let wanted = max(0, AppMetrics.touch - h)
+        let over = min(wanted / 2, reach.above * k)
+        let under = min(wanted - over, reach.below * k)
+        let side = reach.side * k
+        let taller = max(0, min(19 - h, 2 * min(over, under)))
         return Button { model.focus = id; run() } label: {
             label()
                 .foregroundStyle(PencilInk.ink)
-                .frame(width: rect.width * k, height: rect.height * k)
+                .frame(width: w, height: h + taller)
                 .background(shape.fill(PencilInk.paper))
                 .overlay(shape.strokeBorder(PencilInk.ink.opacity(0.9), lineWidth: max(0.8, 1 * k)))
                 .compositingGroup()
                 .shadow(color: Color(red: 0.24, green: 0.16, blue: 0.08).opacity(0.25), radius: 0.6 * k, x: 1.5 * k, y: 2 * k)
                 .overlay { if model.focusKeyed, model.focus == id { PencilCursorGlow(shape: shape, s: k) } }
-                .contentShape(shape)
+                .padding(.top, over - taller / 2).padding(.bottom, under - taller / 2).padding(.horizontal, side)
+                .contentShape(Rectangle())
         }
         .buttonStyle(MenuPressStyle())
         .rotationEffect(.degrees(turn))
-        .position(x: rect.midX * k, y: rect.midY * k)
+        // (the tag where it was: what a touch takes reaches further under it than over it)
+        .position(x: rect.midX * k, y: rect.midY * k + (under - over) / 2)
     }
+    /// A tag's words: on a small drawing (a phone's) no smaller than 0.9 of their size.
+    private func tagFont(_ size: Double, k: Double) -> Double { size * max(k, 0.9) }
 
     /// 11-19: the lid's mirror (the plastic box has one), over its drawn glass: a touch opens it, another shuts it.
     @ViewBuilder private func mirror(_ layout: PencilOpenLayout, k: Double) -> some View {
-        if let glass = PencilMirror.glass(look.style, across: layout.toolsAcross) {
+        if let glass = PencilMirror.glass(look.style, across: layout.toolsAcross).map({ layout.moved($0) }) {
             PencilMirrorGlass(open: $mirrorOpen, k: k, lit: model.focusKeyed && model.focus == "pencil.mirror")
                 .frame(width: glass.width * k, height: glass.height * k)
                 .position(x: glass.midX * k, y: glass.midY * k)
@@ -1278,7 +1374,8 @@ struct PencilBoxOpen: View {
     /// 11-19: the lid's timetable: what is written in its boxes, over the card in the picture; a touch takes it
     /// out big, to be written on (PencilTimetableSheet).
     private func timetable(_ layout: PencilOpenLayout, k: Double) -> some View {
-        let place = PencilTimetable.place(look.style, across: layout.toolsAcross)
+        let printed = PencilTimetable.place(look.style, across: layout.toolsAcross)
+        let place = PencilTimetable.Place(card: layout.moved(printed.card), grid: CGPoint(x: Double(printed.grid.x), y: layout.y(Double(printed.grid.y))), cell: printed.cell)
         let cells = PencilTimetable.whole(store.lessons(in: look.style))
         let shape = RoundedRectangle(cornerRadius: 5 * k, style: .continuous)
         return Button { model.focus = "pencil.timetable"; ConsoleSounds.shared.play(.select); sheet = .timetable } label: {
@@ -1314,7 +1411,7 @@ struct PencilBoxOpen: View {
         }
     }
     private func netThing(_ thing: PencilNetPocket.Thing, layout: PencilOpenLayout, k: Double) -> some View {
-        let r = thing.patch
+        let r = layout.moved(thing.patch)
         let grown = netBounce[thing.name] ?? 1
         let edge = Gradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.78), .init(color: .clear, location: 1)])
         return ZStack {
@@ -1507,8 +1604,8 @@ struct PencilBoxOpen: View {
 
 /// 11-15 (a phone): the lid turning over onto the box, 0 open … 1 shut,
 /// drawn flat: its inside foreshortened toward the hinge (the drawing's
-/// middle) until it stands on edge, then its outside coming down over the
-/// box; darker the more it stands up. Each frame of a turn drawn as it is
+/// middle; the tall drawing's too, PencilOpenLayout.hinge) until it stands
+/// on edge, then its outside coming down over the box; darker the more it stands up. Each frame of a turn drawn as it is
 /// (Animatable), the inside giving way to the outside half way.
 private struct LidTurnFace: ViewModifier, Animatable {
     var turn: Double
@@ -1637,6 +1734,9 @@ struct PencilPhotoSheet: View {
     var picked: (Data) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var photos: [CameraPhoto] = []
+    /// Round 33: the picture chosen being read (fetched from iCloud, made small: PencilPicked); it could not be.
+    @State private var reading = false
+    @State private var unreadable = false
     #if os(iOS)
     @State private var item: PhotosPickerItem?
     #endif
@@ -1651,16 +1751,28 @@ struct PencilPhotoSheet: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .background(Color(red: 0.97, green: 0.94, blue: 0.87), in: RoundedRectangle(cornerRadius: 12))
                     }
+                    .disabled(reading)
                     .accessibilityIdentifier("pencil-photos-picker")
                     Text("只有你选的那几张会给 App，App 不读相册里别的照片。").font(.footnote).foregroundStyle(.white.opacity(0.85))
                     #endif
+                    if reading {
+                        HStack(spacing: 8) {
+                            ProgressView().tint(.white)
+                            Text("正在读取这张照片…").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("pencil-photos-reading")
+                    } else if unreadable {
+                        Text("这张照片读不出来，换一张试试。").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                            .accessibilityIdentifier("pencil-photos-unreadable")
+                    }
                     Text("掌机相册").font(.headline).foregroundStyle(.white).padding(.top, 6)
                     if photos.isEmpty {
                         Text("掌机相册里还没有照片：用相机拍几张。").font(.subheadline).foregroundStyle(.white.opacity(0.85))
                     } else {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8)], spacing: 8) {
                             ForEach(photos) { photo in
-                                Button { if let data = try? Data(contentsOf: photo.url) { picked(data) } } label: {
+                                Button { read(photo.url) } label: {
                                     PencilThumb(url: photo.url).frame(height: 92).clipped().clipShape(RoundedRectangle(cornerRadius: 6))
                                 }
                                 .buttonStyle(.plain)
@@ -1681,15 +1793,32 @@ struct PencilPhotoSheet: View {
             #endif
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
         }
-        .task { photos = CameraRoll.list().filter { !$0.isVideo }.sorted { $0.date > $1.date }.prefix(90).map { $0 } }
+        .task { photos = CameraRoll.listShown().filter { !$0.isVideo }.sorted { $0.date > $1.date }.prefix(90).map { $0 } }
         #if os(iOS)
         .onChange(of: item) { _, chosen in
-            guard let chosen else { return }
+            guard let chosen, !reading else { return }
+            reading = true
+            unreadable = false
             Task { @MainActor in
-                if let data = try? await chosen.loadTransferable(type: Data.self) { picked(data) }
+                let data = await PencilPicked.load(chosen)
+                reading = false
+                // (let go of, so the same one can be picked again after it could not be read)
+                item = nil
+                if let data { picked(data) } else { unreadable = true }
             }
         }
         #endif
+    }
+    /// One of the album's, read and made small off the main thread.
+    private func read(_ url: URL) {
+        guard !reading else { return }
+        reading = true
+        unreadable = false
+        Task { @MainActor in
+            let data = await Task.detached(priority: .userInitiated) { PencilPicked.small(at: url) }.value
+            reading = false
+            if let data { picked(data) } else { unreadable = true }
+        }
     }
 }
 
@@ -1962,13 +2091,20 @@ struct PencilMirrorGlass: View {
 /// The timetable taken out of the lid, big, to be written on where it lies: a touch on a box and what is typed
 /// goes into it (one field nobody sees holds it; the card shows it, and a mark where the next goes); the return
 /// key goes on to the lesson under it. Under the card a row of subjects to put in the box with one touch, the
-/// box rubbed out, all of them rubbed out. 完成 keeps it; 取消 leaves it as it was.
+/// box rubbed out, all of them rubbed out. 完成 keeps it; 取消 leaves it as it was (asked first once something
+/// is written: round 33). What is written is kept as a draft as it goes (PencilDrafts): the sheet taken away
+/// with the box (the Duo shut, the program closed), the box opens it again with it.
 struct PencilTimetableSheet: View {
     var style: PencilBoxStyle
     var done: () -> Void
     @ObservedObject private var store = PencilBoxStore.shared
     @ObservedObject private var hand = PencilHandFont.shared
     @State private var cells: [String]
+    /// The timetable as the box has it (what 取消 leaves).
+    @State private var kept: [String]
+    @State private var askingCancel = false
+    /// 完成 or 取消 chosen: nothing more is kept as a draft.
+    @State private var closing = false
     /// The box being written in.
     @State private var chosen: Int?
     @FocusState private var typing: Bool
@@ -1982,8 +2118,17 @@ struct PencilTimetableSheet: View {
     init(style: PencilBoxStyle, done: @escaping () -> Void) {
         self.style = style
         self.done = done
-        _cells = State(initialValue: PencilTimetable.whole(PencilBoxStore.shared.lessons(in: style)))
+        let saved = PencilTimetable.whole(PencilBoxStore.shared.lessons(in: style))
+        _kept = State(initialValue: saved)
+        // (round 33: what was being written when the sheet last went, if anything was)
+        if let draft = PencilDrafts.shared.draft(.timetable)?.cells, draft.count == PencilTimetable.count {
+            _cells = State(initialValue: draft)
+        } else {
+            _cells = State(initialValue: saved)
+        }
     }
+    /// Something here is not as the box has it.
+    private var dirty: Bool { cells != kept }
 
     /// The colours each box's card is printed in: its title and days, its lines.
     private var colours: (title: Color, lines: Color) {
@@ -1994,9 +2139,23 @@ struct PencilTimetableSheet: View {
         case .canvas: return (Color(red: 0.24, green: 0.36, blue: 0.49), Color(red: 0.62, green: 0.70, blue: 0.78))
         }
     }
+    /// Round 33: what is typed goes in as it is (cut to what the box holds once the box is left: cut while an input
+    /// method is still putting the characters together, pinyin before they are chosen, it broke off what was being
+    /// typed); what a box will not hold is drawn faint meanwhile.
     private var typed: Binding<String> {
         Binding(get: { chosen.map { cells[$0] } ?? "" },
-                set: { new in if let chosen { cells[chosen] = PencilTimetable.held(new) } })
+                set: { new in if let chosen { cells[chosen] = String(new.filter { !$0.isNewline }) } })
+    }
+    /// The box written in cut to what it holds.
+    private func settle() {
+        guard let chosen, cells.indices.contains(chosen) else { return }
+        let held = PencilTimetable.held(cells[chosen])
+        if held != cells[chosen] { cells[chosen] = held }
+    }
+    /// Kept as a draft while it is not as the box has it.
+    private func keepDraft() {
+        guard !closing else { return }
+        if dirty { PencilDrafts.shared.keep(.timetable, PencilDrafts.Draft(cells: cells)) } else { PencilDrafts.shared.drop(.timetable) }
     }
 
     var body: some View {
@@ -2025,11 +2184,19 @@ struct PencilTimetableSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { typing = false; done() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") {
+                        typing = false
+                        if dirty { askingCancel = true } else { closing = true; done() }
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完成") {
                         typing = false
+                        settle()
+                        closing = true
                         store.setTimetable(cells)
+                        PencilDrafts.shared.drop(.timetable)
                         ConsoleSounds.shared.play(.click)
                         done()
                     }
@@ -2037,15 +2204,33 @@ struct PencilTimetableSheet: View {
                 }
             }
             .onAppear { hand.ensure(.notes) }
+            // Round 33: with something changed, a swipe down does not take it away; 取消 asks.
+            .interactiveDismissDisabled(dirty)
+            .confirmationDialog(Text("不保存课程表的改动？"), isPresented: $askingCancel, titleVisibility: .visible) {
+                Button("不保存", role: .destructive) {
+                    closing = true
+                    PencilDrafts.shared.drop(.timetable)
+                    done()
+                }
+                Button("接着写", role: .cancel) { }
+            } message: {
+                Text("课程表还是原来的样子。")
+            }
         }
+        .onChange(of: cells) { _, _ in keepDraft() }
+        .onChange(of: typing) { _, now in if !now { settle() } }
+        .onAppear { PencilDrafts.shared.show(.timetable); keepDraft() }
+        .onDisappear { PencilDrafts.shared.hide(.timetable) }
     }
 
     private func choose(_ index: Int) {
+        settle()
         chosen = index
         typing = true
     }
     /// On to the box written in next (after the last, the keyboard is put away).
     private func goOn() {
+        settle()
         guard let chosen else { return }
         if let next = PencilTimetable.next(after: chosen) {
             self.chosen = next
@@ -2118,11 +2303,18 @@ struct PencilTimetableSheet: View {
     private func box(_ index: Int, place: PencilTimetable.Place, s: Double) -> some View {
         let at = PencilTimetable.middle(place, index: index)
         let day = index % PencilTimetable.days, lesson = index / PencilTimetable.days
+        let written = cells[index], held = PencilTimetable.held(written)
         return Button { choose(index) } label: {
             HStack(spacing: 0.6 * s) {
-                Text(verbatim: cells[index])
-                    .font(hand.font(.notes, size: 10.5 * s)).foregroundStyle(Self.pencil)
-                    .lineLimit(1).minimumScaleFactor(0.5)
+                HStack(spacing: 0) {
+                    Text(verbatim: held).foregroundStyle(Self.pencil)
+                    // (typed past what the box holds: faint until the box is left, then cut)
+                    if held.count < written.count {
+                        Text(verbatim: String(written.dropFirst(held.count))).foregroundStyle(Self.pencil.opacity(0.35))
+                    }
+                }
+                .font(hand.font(.notes, size: 10.5 * s))
+                .lineLimit(1).minimumScaleFactor(0.5)
                 if chosen == index {
                     TimelineView(.periodic(from: .now, by: 0.5)) { context in
                         Rectangle().fill(PencilInk.tealDeep)
@@ -2395,8 +2587,17 @@ struct PencilBigCard: View {
     @State private var stampsLit = false
     @State private var discarding = false
     @State private var said: String?
-    /// The three lines are full: said for a moment.
+    /// The three lines are full: said while more is typed than they hold (round 33: it stays typed until the
+    /// lines are left, then is cut — cut while an input method was still putting it together, it broke off).
     @State private var full = false
+    /// Round 33: what its back had when it came out (what 不要这次写的 puts back), and whether it was made just now
+    /// (said by the tin, or by the draft it opened on).
+    @State private var keptWords: String
+    @State private var keptPostcode: String
+    @State private var madeHere: Bool
+    @State private var askingRevert = false
+    /// Put back, finished with or thrown away: nothing more is kept as a draft.
+    @State private var closing = false
     /// 11-22: its own picture being dragged and pinched on its front (PencilCardPlace).
     @GestureState private var moving: CGSize = .zero
     @GestureState private var pinching: Double = 1
@@ -2420,9 +2621,25 @@ struct PencilBigCard: View {
         self.toTin = toTin
         self.done = done
         let piece = PencilBoxStore.shared.piece(id)
-        _back = State(initialValue: backFirst)
-        _words = State(initialValue: piece?.words ?? "")
-        _postcode = State(initialValue: piece?.postcode ?? "")
+        // (round 33: what was being written on its back when its sheet last went, if anything was)
+        let draft = PencilDrafts.shared.draft(.card(id))
+        _back = State(initialValue: backFirst || draft != nil)
+        _keptWords = State(initialValue: piece?.words ?? "")
+        _keptPostcode = State(initialValue: piece?.postcode ?? "")
+        _words = State(initialValue: draft?.words ?? piece?.words ?? "")
+        _postcode = State(initialValue: draft?.postcode ?? piece?.postcode ?? "")
+        _madeHere = State(initialValue: made || draft?.made == true)
+    }
+    /// Its back is not as the box has it.
+    private var dirty: Bool { PencilCard.held(words) != keptWords || PencilCard.digits(postcode) != keptPostcode }
+    /// Kept as a draft while its back is not as the box has it.
+    private func keepDraft() {
+        guard !closing else { return }
+        if dirty {
+            PencilDrafts.shared.keep(.card(id), PencilDrafts.Draft(words: words, postcode: postcode, made: madeHere ? true : nil))
+        } else {
+            PencilDrafts.shared.drop(.card(id))
+        }
     }
 
     /// The postcard as it will be: the side that is up, what is typed on its back.
@@ -2454,6 +2671,9 @@ struct PencilBigCard: View {
                                     Text("三条横线写满了，后面的字不会写上去。").modifier(Hint())
                                 }
                                 stamps.id("stamps")
+                                chip("不要这次写的", symbol: "arrow.uturn.backward", name: "pencil-bigcard-revert") { focus = nil; askingRevert = true }
+                                    .disabled(!dirty)
+                                    .opacity(dirty ? 1 : 0.45)
                             } else {
                                 if piece.isMadeCard && piece.ownFront != true {
                                     OnceHintView("postcard-add-photo") { Text("点中间的按钮添加照片；点别处翻到背面。").modifier(Hint()) }
@@ -2478,13 +2698,29 @@ struct PencilBigCard: View {
         .onChange(of: postcode) { _, typed in
             let kept = PencilCard.digits(typed)
             if kept != typed { postcode = kept }
+            keepDraft()
         }
         .onChange(of: words) { _, typed in
-            let kept = PencilCard.held(typed)
-            guard kept != typed else { return }
-            words = kept
-            withAnimation(.easeOut(duration: 0.15)) { full = true }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { withAnimation(.easeOut(duration: 0.3)) { full = false } }
+            let over = PencilCard.held(typed) != typed
+            if over != full { withAnimation(.easeOut(duration: 0.15)) { full = over } }
+            keepDraft()
+        }
+        // (the lines left: what they do not hold is cut now)
+        .onChange(of: focus) { old, now in
+            guard old == .words, now != .words else { return }
+            let held = PencilCard.held(words)
+            if held != words { words = held }
+        }
+        // (a draft no longer unlike what the box has goes now: it would open the sheet again once it went)
+        .onAppear { PencilDrafts.shared.show(.card(id)); keepDraft() }
+        .onDisappear {
+            PencilDrafts.shared.hide(.card(id))
+            // (round 33: one made just now and left with nothing on it — the sheet swiped away, or gone with the
+            // box — is not kept; with words being written on it, it stays, and its draft opens it again)
+            if madeHere, !closing, !choosingPhoto, PencilDrafts.shared.draft(.card(id)) == nil, store.piece(id)?.isBlankCard == true {
+                store.discard(id)
+                NSLog("[pencil] a blank postcard made just now, left: thrown away")
+            }
         }
         .onAppear {
             hand.ensure(.notes)
@@ -2522,15 +2758,22 @@ struct PencilBigCard: View {
         #endif
         .navigationTitle(back ? Text("明信片背面") : Text("明信片正面"))
         .toolbar {
+            // Round 33: its top left keeps what is written whichever way it was opened (it gave it up when the
+            // postcard was opened by itself): back to the tin, named as the tin's page is; opened by itself there
+            // is only 完成. Giving up what was written is 不要这次写的, under its back.
             ToolbarItem(placement: .cancellationAction) {
                 if let toTin {
-                    Button { toTin(leave(keeping: true)) } label: { Label("铁盒", systemImage: "chevron.backward").labelStyle(.titleAndIcon) }
+                    Button { toTin(leave(keeping: true)) } label: { Label("明信片", systemImage: "chevron.backward").labelStyle(.titleAndIcon) }
                         .accessibilityIdentifier("pencil-bigcard-tin")
-                } else {
-                    Button("取消") { done(leave(keeping: false)) }
                 }
             }
             ToolbarItem(placement: .confirmationAction) { Button("完成") { done(leave(keeping: true)) }.accessibilityIdentifier("pencil-card-done") }
+        }
+        .confirmationDialog(Text("不要这次写的字？"), isPresented: $askingRevert, titleVisibility: .visible) {
+            Button("不要了", role: .destructive) { revert() }
+            Button("留着", role: .cancel) { }
+        } message: {
+            Text("明信片背面回到这次打开时的样子。")
         }
         .overlay {
             if choosingStamp, let piece = store.piece(id) {
@@ -2550,6 +2793,7 @@ struct PencilBigCard: View {
         }
         .confirmationDialog(Text("扔掉这张明信片？"), isPresented: $discarding, titleVisibility: .visible) {
             Button("扔掉", role: .destructive) {
+                closing = true
                 store.discard(id)
                 ConsoleSounds.shared.play(.back)
                 if let toTin { toTin(false) } else { done(false) }
@@ -2569,13 +2813,23 @@ struct PencilBigCard: View {
     /// nothing on it, or given up, is thrown away. True: the postcard is still there.
     private func leave(keeping: Bool) -> Bool {
         focus = nil
+        closing = true
+        PencilDrafts.shared.drop(.card(id))
         if keeping { store.write(card: id, words: words, postcode: postcode) }
-        if made, !keeping || store.piece(id)?.isBlankCard == true {
+        if madeHere, !keeping || store.piece(id)?.isBlankCard == true {
             store.discard(id)
             return false
         }
         if keeping { ConsoleSounds.shared.play(.click) }
         return store.piece(id) != nil
+    }
+    /// 不要这次写的: its back as it was when it came out.
+    private func revert() {
+        focus = nil
+        words = keptWords
+        postcode = keptPostcode
+        PencilDrafts.shared.drop(.card(id))
+        ConsoleSounds.shared.play(.back)
     }
 
     /// A touch on the card, at a point of it (its middle at 0, 0, in a lid's points): on its back the postcode's
@@ -2765,8 +3019,9 @@ struct PencilBigCard: View {
         }
         .frame(width: art.size.width * k, height: art.size.height * k)
         .scaleEffect(x: turning ? 0.04 : 1, y: 1)
-        // (a drag down on the picture moves the picture, not the sheet)
-        .interactiveDismissDisabled(!back && piece.ownFront == true)
+        // (a drag down on the picture moves the picture, not the sheet; round 33: with something written on its
+        // back, a swipe down does not take it away either)
+        .interactiveDismissDisabled(dirty || (!back && piece.ownFront == true))
     }
 
     #if os(iOS)
@@ -2913,25 +3168,59 @@ struct PencilNoteEditor: View {
     /// The keyboard on the screen (its own notes say).
     @State private var keyboardUp = false
     #endif
+    /// Where the keyboard's top edge is in the window, while it is up or
+    /// coming up: the page makes room above it when the tools would be
+    /// under it (the Duo's cover, typing).
+    @State private var keyboardTop: Double? = nil
     #if os(iOS)
     @State private var drawing = PKDrawing()
-    @State private var history: [PKDrawing] = []
+    /// 撤销's steps: what the note was before each (round 33: the words too, a burst of typing one step).
+    @State private var history: [NoteStep] = []
+    /// When the words last changed, and the words 撤销 is putting back (not a step of their own).
+    @State private var lastTyped = Date.distantPast
+    @State private var restoringText: String?
     #endif
     @State private var loaded = false
     /// The writing square's side, fixed when the note opens (a note written
     /// at another size is scaled to it).
     @State private var side = 300.0
+    /// Round 33: something changed here (a line, the words, the paper, the handwriting), or it opened on what was
+    /// written before its sheet went (PencilDrafts): 取消 asks first, a swipe down leaves it, and what is written
+    /// is kept as a draft as it goes.
+    @State private var dirty = false
+    /// Opened on a draft (said for a moment at the top).
+    @State private var resumed = false
+    @State private var resumedShown = false
+    @State private var askingCancel = false
+    /// 完成 or 取消 chosen: nothing more is kept as a draft.
+    @State private var closing = false
     enum Tool { case pencil, red, eraser }
+    #if os(iOS)
+    struct NoteStep { var drawing: PKDrawing; var text: String }
+    #endif
     private static let ink = Color(red: 0.22, green: 0.22, blue: 0.28)
 
     init(id: UUID?, typingFirst: Bool = false, done: @escaping () -> Void) {
         self.id = id
-        self.typingFirst = typingFirst
         self.done = done
+        let draft = PencilDrafts.shared.draft(.note(id))
+        // (a draft that was being typed opens typing, as the cover's does)
+        self.typingFirst = typingFirst || draft?.typing == true
         // A note being written on again starts as it was: its words, its
         // paper, its lines at the size they were written (the canvas has
-        // them from the first moment).
-        if let id, let note = PencilBoxStore.shared.note(id) {
+        // them from the first moment). Round 33: what was being written on it
+        // when its sheet went, if anything was (PencilDrafts).
+        if let kept = draft?.note {
+            _text = State(initialValue: kept.text)
+            _grid = State(initialValue: kept.grid)
+            _side = State(initialValue: kept.width)
+            _face = State(initialValue: kept.hand ?? .notes)
+            #if os(iOS)
+            if !kept.drawing.isEmpty, let saved = try? PKDrawing(data: kept.drawing) { _drawing = State(initialValue: saved) }
+            #endif
+            _dirty = State(initialValue: true)
+            _resumed = State(initialValue: true)
+        } else if let id, let note = PencilBoxStore.shared.note(id) {
             _text = State(initialValue: note.text)
             _grid = State(initialValue: note.grid)
             _side = State(initialValue: note.width)
@@ -2954,20 +3243,36 @@ struct PencilNoteEditor: View {
     }
 
     var body: some View {
+        keepingDraft(editorStack)
+    }
+
+    private var editorStack: some View {
         NavigationStack {
             GeometryReader { proxy in
                 let fit = Self.side(for: proxy.size)
-                VStack(spacing: 16) {
-                    paper(side: loaded || id != nil ? min(side, fit) : fit)
-                    tools
+                let sized = loaded || id != nil || resumed
+                let shown = sized ? min(side, fit) : fit
+                let room = Self.room(paperHeight: paperHeight(side: shown), top: proxy.frame(in: .global).minY, keyboardTop: typing ? keyboardTop : nil)
+                VStack(spacing: room.spacing) {
+                    paper(side: shown)
+                        .scaleEffect(room.scale, anchor: .top)
+                        .frame(height: paperHeight(side: shown) * room.scale, alignment: .top)
+                    tools(width: proxy.size.width)
                     Spacer(minLength: 0)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.top, 26)
+                .padding(.top, room.top)
+                .overlay(alignment: .top) { resumedNotice }
+                .animation(.easeOut(duration: 0.25), value: room.scale)
                 .onAppear { load(side: fit) }
                 #if os(iOS)
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in keyboardUp = true }
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in keyboardUp = false }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+                    guard let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue, end.height > 0 else { return }
+                    keyboardTop = Double(end.minY)
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardTop = nil }
                 #endif
             }
             .background(PencilSheetGround())
@@ -2976,10 +3281,138 @@ struct PencilNoteEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { done() } }
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { cancel() } }
                 ToolbarItem(placement: .confirmationAction) { Button("完成") { finish() }.accessibilityIdentifier("pencil-note-done") }
             }
+            // Round 33: with something written, a swipe down does not take it away; 取消 asks.
+            .interactiveDismissDisabled(dirty)
+            .confirmationDialog(Text("不保存这张便条？"), isPresented: $askingCancel, titleVisibility: .visible) {
+                Button("不保存", role: .destructive) { giveUp() }
+                Button("接着写", role: .cancel) { }
+            } message: {
+                Text(id == nil ? "这次写的不会贴到盒盖上。" : "这次的改动不会留下，便条还是原来的样子。")
+            }
         }
+    }
+
+    /// Round 33: what is written kept as a draft as it changes (PencilDrafts); the sheet showing it said to the
+    /// drafts while it is up, so the box does not open it a second time.
+    private func keepingDraft<Content: View>(_ content: Content) -> some View {
+        let target = PencilDrafts.Target.note(id)
+        #if os(iOS)
+        let drawn = content.onChange(of: drawing) { _, _ in keepDraft() }
+        #else
+        let drawn = content
+        #endif
+        return drawn
+            .onChange(of: text) { old, _ in typed(from: old) }
+            .onChange(of: grid) { _, _ in changed() }
+            .onChange(of: face) { _, _ in changed() }
+            .onChange(of: typing) { _, _ in keepDraft() }
+            .onAppear { PencilDrafts.shared.show(target) }
+            .onDisappear { PencilDrafts.shared.hide(target) }
+    }
+
+    /// Opened on a draft: a word at the top for a moment.
+    @ViewBuilder private var resumedNotice: some View {
+        if resumedShown {
+            Text("接着刚才没写完的写")
+                .font(.system(size: 12.5, weight: .bold, design: .rounded)).foregroundStyle(.white)
+                .padding(.horizontal, 12).padding(.vertical, 4)
+                .background(Capsule().fill(Color.black.opacity(0.45)))
+                .padding(.top, 2)
+                .transition(.opacity)
+                .allowsHitTesting(false)
+                .accessibilityIdentifier("pencil-note-resumed")
+        }
+    }
+
+    /// Something changed by hand (the paper, the handwriting).
+    private func changed() {
+        dirty = true
+        keepDraft()
+    }
+    /// The words changed: typed, or put back by 撤销 (a burst of typing is one of 撤销's steps).
+    private func typed(from old: String) {
+        dirty = true
+        #if os(iOS)
+        if let restoring = restoringText, restoring == text {
+            restoringText = nil
+        } else {
+            let now = Date()
+            if now.timeIntervalSince(lastTyped) > 1.0 { addStep(NoteStep(drawing: drawing, text: old)) }
+            lastTyped = now
+        }
+        #endif
+        keepDraft()
+    }
+    #if os(iOS)
+    private func addStep(_ step: NoteStep) {
+        history.append(step)
+        if history.count > 40 { history.removeFirst() }
+    }
+    /// 撤销: the last step back, a line or the words.
+    private func undo() {
+        guard let last = history.popLast() else { return }
+        if last.text != text { restoringText = last.text; text = last.text }
+        drawing = last.drawing
+        lastTyped = .distantPast
+        dirty = true
+    }
+    #endif
+    /// What is written now, as a note.
+    private var written: PencilNote {
+        #if os(iOS)
+        let data = drawing.strokes.isEmpty ? Data() : drawing.dataRepresentation()
+        #else
+        let data = Data()
+        #endif
+        return PencilNote(drawing: data, width: side, height: side, text: text, grid: grid, hand: face)
+    }
+    /// Kept as a draft (a new note with nothing on it: none).
+    private func keepDraft() {
+        guard dirty, !closing else { return }
+        let note = written
+        if id == nil, note.isBlank {
+            PencilDrafts.shared.drop(.note(nil))
+        } else {
+            PencilDrafts.shared.keep(.note(id), PencilDrafts.Draft(note: note, typing: typing))
+        }
+    }
+    /// 取消: straight away with nothing written; asked first otherwise.
+    private func cancel() {
+        guard dirty else { closing = true; done(); return }
+        askingCancel = true
+    }
+    /// 不保存: what was written goes, the draft too.
+    private func giveUp() {
+        closing = true
+        PencilDrafts.shared.drop(.note(id))
+        NSLog("[pencil] a note given up (取消)")
+        done()
+    }
+
+    /// The sheet of paper's height for a writing square this size.
+    private func paperHeight(side: Double) -> Double {
+        let art = grid ? PencilArt.noteGrid : PencilArt.notePlain
+        return art.size.height * side / PencilArt.noteArea.width
+    }
+
+    /// The page's gaps and the paper's scale with the keyboard's top edge at
+    /// `keyboardTop` (window points; nil, no keyboard in the way), the page
+    /// starting at `top`: as they are when the tools stand clear of it;
+    /// otherwise the gap over the paper first, then the one under it, then
+    /// the paper itself (drawn smaller, never under about half) give way,
+    /// until the tools stand 8 points over the keyboard.
+    static func room(paperHeight: Double, top: Double, keyboardTop: Double?) -> (top: Double, spacing: Double, scale: Double) {
+        let toolsHeight = 46.0
+        guard let keyboardTop else { return (26, 16, 1) }
+        var over = top + 26 + paperHeight + 16 + toolsHeight - (keyboardTop - 8)
+        guard over > 0 else { return (26, 16, 1) }
+        let topGap = max(4, 26 - over); over -= 26 - topGap
+        let gap = max(6, 16 - over); over -= 16 - gap
+        let scale = over > 0 ? max(0.55, (paperHeight - over) / max(1, paperHeight)) : 1
+        return (topGap, gap, scale)
     }
 
     private func paper(side: Double) -> some View {
@@ -3019,7 +3452,7 @@ struct PencilNoteEditor: View {
                 }
                 #if os(iOS)
                 if !typing {
-                    PencilCanvas(drawing: $drawing, tool: tool) { before in history.append(before); if history.count > 40 { history.removeFirst() } }
+                    PencilCanvas(drawing: $drawing, tool: tool) { before in addStep(NoteStep(drawing: before, text: text)); dirty = true }
                         .accessibilityValue(drawing.strokes.isEmpty ? Text("空白") : Text("写过"))
                         .accessibilityIdentifier("pencil-note-canvas")
                 }
@@ -3035,8 +3468,12 @@ struct PencilNoteEditor: View {
         .frame(width: art.size.width * k, height: art.size.height * k)
     }
 
-    private var tools: some View {
-        HStack(spacing: 10) {
+    /// The tools under the paper. Round 33: 撤销 keeps its place while typing (it takes back the words too), and
+    /// the handwriting has a place of its own beside it; the gaps narrow on a narrow display, the keys stay 46.
+    private func tools(width: Double) -> some View {
+        let count = 6 + (store.squaredPaper ? 1 : 0)
+        let spacing = min(10, max(3, (width - 16 - 46 * Double(count)) / Double(count - 1)))
+        return HStack(spacing: spacing) {
             toolButton("铅笔", "pencil", on: !typing && tool == .pencil) { draw(.pencil) }
             toolButton("红笔", "pencil.tip", on: !typing && tool == .red) { draw(.red) }
             toolButton("橡皮", "eraser", on: !typing && tool == .eraser) { draw(.eraser) }
@@ -3046,13 +3483,10 @@ struct PencilNoteEditor: View {
                 hand.ensure(face)
                 DispatchQueue.main.async { typingFocus = true }
             }
-            if typing {
-                faceButton
-            } else {
-                #if os(iOS)
-                toolButton("撤销", "arrow.uturn.backward", on: false) { if let last = history.popLast() { drawing = last } }
-                #endif
-            }
+            #if os(iOS)
+            toolButton("撤销", "arrow.uturn.backward", on: false) { undo() }
+            #endif
+            faceButton
             if store.squaredPaper { toolButton(grid ? LocalizedStringKey("格子纸") : LocalizedStringKey("横线纸"), "square.grid.3x3", on: grid) { grid.toggle() } }
         }
         .font(.subheadline.weight(.semibold))
@@ -3076,6 +3510,7 @@ struct PencilNoteEditor: View {
         .buttonStyle(.plain)
         .accessibilityLabel(Text("字体"))
         .accessibilityValue(Text(verbatim: face.title))
+        .accessibilityHint(Text("点一下换下一种字体"))
         .accessibilityIdentifier("pencil-note-face")
     }
 
@@ -3102,7 +3537,13 @@ struct PencilNoteEditor: View {
 
     private func load(side fit: Double) {
         guard !loaded else { return }
-        if id == nil {
+        if resumed {
+            withAnimation(.easeOut(duration: 0.2)) { resumedShown = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { withAnimation(.easeOut(duration: 0.4)) { resumedShown = false } }
+            NSLog("[pencil] a note opened again on its draft")
+        }
+        // (a new note's draft has its lines at the size they were drawn: scaled as a note's are)
+        if id == nil && !resumed {
             side = fit
         } else if side > fit + 0.5 {
             // Written on a bigger square than fits here: the lines scaled down to it.
@@ -3146,7 +3587,10 @@ struct PencilNoteEditor: View {
         let data = Data()
         #endif
         let note = PencilNote(drawing: data, width: side, height: side, text: text, grid: grid, hand: face)
+        closing = true
         if let id { store.update(id, note: note) } else if !note.isBlank { store.addNote(note) }
+        // (kept now: the draft has done its work)
+        PencilDrafts.shared.drop(.note(id))
         done()
     }
 }
@@ -3220,6 +3664,9 @@ struct PencilCanvas: UIViewRepresentable {
 /// crack, a petal showing, while something new is in it.
 struct PencilBoxCorner: View {
     var s: Double
+    /// Round 33: the look it lies in: 彩铅 a pencil shadow under it, 玻璃 on
+    /// a disc of glass, 白 a soft shadow; the first look as it was.
+    var style: AppStyle = .retro
     var open: () -> Void
     @ObservedObject private var tin = TinBoxStore.shared
     @ObservedObject private var box = PencilBoxStore.shared
@@ -3227,14 +3674,42 @@ struct PencilBoxCorner: View {
     var body: some View {
         let fresh = !tin.unseen.isEmpty || !box.freshPostcards.isEmpty
         Button(action: open) {
-            PencilImages.image(fresh ? "pencilbox-icon-open.png" : "pencilbox-icon-closed.png", look: PencilBoxLook(id: lookID)).resizable()
-                .frame(width: 90 * s * 0.85, height: 48 * s * 0.85)
-                .contentShape(Rectangle())
+            face(PencilImages.image(fresh ? "pencilbox-icon-open.png" : "pencilbox-icon-closed.png", look: PencilBoxLook(id: lookID)).resizable())
         }
         .buttonStyle(MenuPressStyle())
         .accessibilityLabel(Text("铅笔盒"))
         .accessibilityValue(fresh ? Text("有新东西") : Text(verbatim: ""))
         .accessibilityIdentifier("library-pencil-box")
+    }
+    @ViewBuilder private func face(_ picture: Image) -> some View {
+        switch style {
+        case .retro:
+            picture
+                .frame(width: 90 * s * 0.85, height: 48 * s * 0.85)
+                .contentShape(Rectangle())
+        case .pencil:
+            ZStack {
+                PencilShadow().opacity(0.6)
+                    .frame(width: 74 * s, height: 18 * s)
+                    .offset(y: 11 * s)
+                picture.frame(width: 66 * s, height: 35 * s)
+            }
+            .frame(width: 78 * s, height: 48 * s)
+            .contentShape(Rectangle())
+        case .glass:
+            ZStack {
+                GlassFace(shape: Circle(), lift: 0.7)
+                picture.frame(width: 42 * s, height: 22 * s)
+            }
+            .frame(width: max(44, 56 * s), height: max(44, 56 * s))
+            .contentShape(Rectangle())
+        case .white:
+            picture
+                .frame(width: 66 * s, height: 35 * s)
+                .shadow(color: .black.opacity(0.2), radius: 1.5 * s, x: 0, y: 2 * s)
+                .frame(width: 78 * s, height: 48 * s)
+                .contentShape(Rectangle())
+        }
     }
 }
 

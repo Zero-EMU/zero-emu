@@ -32,6 +32,10 @@ struct ConsoleAppContext {
     /// Round 31: 游玩模式 in a game — the mode on screen and what goes with
     /// it; nil in the library, where the choice is for the next game.
     var play: PlayModeContext? = nil
+    /// An iPhone with no hinge whose display, upright, has the room for the
+    /// console laid out for a phone: 游玩模式 lists 掌机模式 as two there
+    /// (PhoneHandheldLook).
+    var phoneLooks = false
 }
 
 /// What 游玩模式 works with in a game (PlayView).
@@ -40,6 +44,9 @@ struct PlayModeContext {
     var setMode: (ScreenLayout) -> Void
     /// 掌机模式: guides along the screens' edges.
     var showGuides: Binding<Bool>
+    /// 掌机模式 is drawn on a fold (the Duo's, or a pretend one): the guides
+    /// have edges to mark. Not under the console laid out for a phone.
+    var hasFold = true
     /// 掌机模式 on an iPhone with no fold: where the pretend fold is.
     var foldFraction: Binding<Double>?
     var foldGap: Binding<Double>?
@@ -50,7 +57,9 @@ struct PlayModeContext {
 // MARK: - Model
 
 @MainActor final class ConsoleAppModel: ObservableObject {
-    enum PinPurpose: Hashable { case create, confirm, unlock, change, changeConfirm }
+    /// `format`: 格式化主机 with parental controls on asks for the PIN first,
+    /// whatever they restrict (the format takes them away with the rest).
+    enum PinPurpose: Hashable { case create, confirm, unlock, change, changeConfirm, format }
     enum Page: Hashable {
         case root, internet
         case parental, parentalPIN(PinPurpose), parentalQuestion, parentalAnswer, parentalRestrictions, parentalForgot
@@ -107,6 +116,9 @@ struct PlayModeContext {
         /// 其他设置 › 主菜单顶上的按键 (11-15): which small icons the menu's
         /// top row has.
         case homeRow
+        /// Round 33: 风格 — the look Zero EMU is drawn in (the first row of
+        /// 系统设置 over the whole display).
+        case style
 
         var title: String {
             switch self {
@@ -139,6 +151,7 @@ struct PlayModeContext {
             case .rendering: return String(localized: "画面渲染")
             case .haptics: return String(localized: "按键震动")
             case .homeRow: return String(localized: "主菜单顶上的按键")
+            case .style: return String(localized: "风格")
             case .about: return String(localized: "关于本机")
             case .licenses: return String(localized: "开源许可")
             case .eula: return String(localized: "用户协议")
@@ -188,6 +201,10 @@ struct PlayModeContext {
         var confirm: String
         var destructive = true
         var identifier = "dialog-confirm"
+        /// The confirming button first, 取消 second: the last of two
+        /// questions in a row (格式化's), so that two quick taps in one
+        /// place end on 取消 rather than through both.
+        var confirmFirst = false
         var action: () -> Void
     }
     static let barLeft = "app.bar.left"
@@ -196,12 +213,52 @@ struct PlayModeContext {
 
     let app: ConsoleApp
     @Published private(set) var stack: [Page]
-    @Published var focus: String? { didSet { focusKeyed = takingKey } }
+    @Published var focus: String? {
+        didSet {
+            // (Put there by the page itself — its first item, the place it
+            // comes back to — the cursor shows as it did: a page opened with
+            // a key keeps it in sight, one opened with a touch does not.)
+            if takingKey { focusKeyed = true } else if !placing { focusKeyed = false }
+        }
+    }
     /// The cursor is where a key put it (a touch that moves it clears this):
-    /// 铅笔盒 shows its cursor only then, so a touch leaves no mark there.
+    /// 铅笔盒 shows its cursor only then, so a touch leaves no mark there;
+    /// over the whole display in one of the looks every page does so too
+    /// (`showsCursor`).
     private(set) var focusKeyed = false
     private var takingKey = false
-    @Published var dialog: Dialog? { didSet { if dialog != nil { focus = "dialog.cancel" } } }
+    private var placing = false
+    /// The cursor put on `id` by the page (not by a key, not by a touch).
+    func place(_ id: String?) {
+        placing = true
+        focus = id
+        placing = false
+    }
+    /// Whether the cursor is drawn on `id`. Over the whole display in one of
+    /// the looks only while keys move it — a touch puts it away: a page's
+    /// first row marked with it read as the one chosen to a finger that
+    /// never used a key. In a console's screens and in 复古 always, as a
+    /// handheld's.
+    func showsCursor(on id: String, whole: Bool, drawn: Bool) -> Bool {
+        focus == id && (focusKeyed || !(whole && drawn))
+    }
+    @Published var dialog: Dialog? {
+        didSet {
+            // The cursor goes to 取消 while a question is up, and back to
+            // where it was once the question is gone (it was left on a
+            // button no longer there: A did nothing, a key sent it to the
+            // first row). A question asked right after another (格式化's
+            // second) keeps the place the first one had.
+            if dialog != nil {
+                if oldValue == nil { focusBeforeDialog = focus }
+                focus = "dialog.cancel"
+            } else if oldValue != nil, focus?.hasPrefix("dialog.") ?? true {
+                focus = focusBeforeDialog
+            }
+        }
+    }
+    /// Where the cursor was before the question came.
+    private var focusBeforeDialog: String?
     /// The profile being set up or edited.
     @Published var draft: ConsoleProfile
     /// Digits typed on the PIN pad; the first PIN while it is confirmed.
@@ -264,7 +321,12 @@ struct PlayModeContext {
         }
     }
     var page: Page { stack.last ?? .root }
-    var trail: String { stack.map(\.title).joined(separator: " › ") }
+    /// Where in the program the page is, under the strip that names the
+    /// program: its own first page is not named again (empty there).
+    var trail: String {
+        let pages = stack.first == Self.firstPage(of: app) ? Array(stack.dropFirst()) : stack
+        return pages.map(\.title).joined(separator: " › ")
+    }
 
     func push(_ next: Page) {
         returnFocus.append(focus)
@@ -284,6 +346,7 @@ struct PlayModeContext {
             UnboxScreen.finish(self)
             return
         }
+        if page == .profileName { keepName() }
         guard stack.count > 1 else { leave(); return }
         clear()
         stack.removeLast()
@@ -302,12 +365,29 @@ struct PlayModeContext {
         focus = focusBack
     }
     /// The next page of a flow in place of this one (the PIN's second entry).
-    func replace(with next: Page) {
+    /// `returnTo`: where the cursor goes on the page under it once this one
+    /// is left (the manual's section turned with L / R: the section open
+    /// now, not the one first opened).
+    func replace(with next: Page, returnTo: String? = nil) {
         clear()
         stack[stack.count - 1] = next
+        if let returnTo, !returnFocus.isEmpty { returnFocus[returnFocus.count - 1] = returnTo }
         focus = nil
     }
     private func clear() { layout = []; handlers = [:]; adjusters = [:]; pageTurner = nil; dialog = nil; initialFocus = nil }
+    /// 用户信息 › 用户名 left with 返回 (B): a name changed to one that can be
+    /// kept is kept, as every other page of it keeps what is changed there
+    /// (it was lost without a word unless 确定 was pressed).
+    private func keepName() {
+        let name = ConsoleProfile.cleanName(draft.userName)
+        guard name != ConsoleSettings.shared.profile.userName else { return }
+        if draft.nameIsValid {
+            ConsoleSettings.shared.profile.userName = name
+            say(String(localized: "用户名已保存"))
+        } else {
+            say(String(localized: "名字是空的或太长：用户名没有改"))
+        }
+    }
 
     /// The page on screen has told what it holds (from its body): the
     /// cursor goes to `initial` once the drawing is done, if it is on
@@ -326,7 +406,7 @@ struct PlayModeContext {
         if let focus, focus.hasPrefix("dialog.") { return }
         if let focus, layout.contains(where: { $0.contains(focus) }) { return }
         guard let wanted = initialFocus ?? layout.first?.first, wanted != focus else { return }
-        focus = wanted
+        place(wanted)
     }
 
     func say(_ text: String) {
@@ -339,6 +419,12 @@ struct PlayModeContext {
         }
     }
     func confirm(_ dialog: Dialog) { self.dialog = dialog }
+    /// A button pressed that cannot be used yet (下一步 with no name): a
+    /// short buzz, and what is missing, instead of nothing at all.
+    func refuse(_ text: String) {
+        ConsoleHaptics.shared.play(.sliderStop, .press)
+        say(text)
+    }
 
     /// A key from the console or a controller. Always taken: the software
     /// owns the console while it runs.
@@ -448,6 +534,7 @@ enum AppItemInfo {
         case .rendering: return "other.rendering"
         case .haptics: return "other.haptics"
         case .homeRow: return "other.homeRow"
+        case .style: return "root.style"
         case .about: return "other.about"
         case .eula: return "other.eula"
         case .update: return "other.update"
@@ -470,8 +557,15 @@ enum AppItemInfo {
         "root.tv": (String(localized: "TV输出"), "tv", String(localized: "接电视：AirPlay 屏幕镜像，或转接线。在电视上玩，到主菜单的「游玩模式」选 TV模式，电视也在那里选。")),
         "states.slot": (String(localized: "存档位"), "square.stack.3d.up", String(localized: "每个游戏有好几个存档位。「保存进度」存进选中的那一个，「读取进度」读的也是它；换一个存档位，原来那个里的进度还在。")),
         "root.pro": (String(localized: "典藏卡带"), "star.circle.fill", String(localized: "铜、银、金三张卡带，各放各的动画；有任何一张，就有全部机身配色、相机的全部机型、不限个数的存档位、存档同步、TV模式和倍速。月付、年付，或者一次买断；买过的也在这里恢复。")),
+        "root.style": (String(localized: "风格"), "paintbrush.pointed", String(localized: "换 Zero EMU 的样子：彩铅、玻璃、白，还有复古。随时换回来；游戏、存档和设置不会动。")),
+        "theme.style": (String(localized: "风格"), "paintbrush.pointed", String(localized: "换 Zero EMU 的样子：彩铅、玻璃、白，还有复古。随时换回来；游戏、存档和设置不会动。")),
+        "style.pencil": (String(localized: "彩铅"), "pencil.and.scribble", String(localized: "白画纸、石墨线、一盒彩铅的颜色。")),
+        "style.glass": (String(localized: "玻璃"), "circle.lefthalf.filled", String(localized: "浮着的玻璃按键，颜色很少，画面最显眼。")),
+        "style.white": (String(localized: "白"), "circle", String(localized: "一种白、一种黑，颜色只来自游戏。")),
+        "style.retro": (String(localized: "复古"), "gamecontroller", String(localized: "掌机原来的样子：机身配色里选的颜色，深色的按键。")),
         "root.other": (String(localized: "其他设置"), "slider.horizontal.3", String(localized: "用户信息、日期和时间、手柄、语言、声音、麦克风、触摸屏、摇杆、画面滤镜、3D、省电、亮度、画面渲染、震动、主菜单顶上的按键、关于本机。")),
         "mode.handheld": (ScreenLayout.handheld.title, ScreenLayout.handheld.symbol, ScreenLayout.handheld.summary),
+        "mode.handheld.classic": (PhoneHandheldLook.classic.title, "rectangle.split.1x2", PhoneHandheldLook.classic.summary),
         "mode.tabletop": (ScreenLayout.tabletop.title, ScreenLayout.tabletop.symbol, ScreenLayout.tabletop.summary),
         "mode.controller": (ScreenLayout.controller.title, ScreenLayout.controller.symbol, ScreenLayout.controller.summary),
         "mode.tv": (ScreenLayout.tv.title, ScreenLayout.tv.symbol, ScreenLayout.tv.summary + String(localized: "接电视：控制中心 ›「屏幕镜像」。") + String(localized: "TV模式是典藏卡带的。")),
@@ -481,7 +575,7 @@ enum AppItemInfo {
         "modes.tvLayout": (String(localized: "电视上的布局"), "rectangle.split.1x2", String(localized: "现代电视上两块屏怎么摆：上下两屏、左右并排，或只显示上屏。（旧电视里只放上屏，下屏在 iPhone 上。）")),
         "modes.tvSet": (String(localized: "选电视"), "tv", String(localized: "TV模式在电视上画哪台电视：七台旧电视（游戏的上屏装在它的屏幕里），或者现代电视（不画外壳，画面铺满）。没接电视也能先选好。")),
         "modes.tvLook": (String(localized: "画面"), "sparkles", String(localized: "当年的画面：显像管的扫描线、早期液晶的发虚，像那时候看到的；最好的画面：像素清楚、颜色准，还是装在那台电视里。")),
-        "modes.lid": (String(localized: "合上掌机"), "rectangle.compress.vertical", String(localized: "看合上盖子时的外屏；掀开就回来。（没有铰链的 iPhone）")),
+        "modes.lid": (String(localized: "看看机盖"), "rectangle.compress.vertical", String(localized: "画面换成合上的掌机，看看它的机盖；游戏先停着，从下沿往上推就掀开，接着玩。（没有铰链的 iPhone）")),
         "other.profile": (String(localized: "用户信息"), "person.crop.circle", String(localized: "用户名、生日、国家/地区，和主机区域。")),
         "other.dateTime": (String(localized: "日期和时间"), "clock", String(localized: "主机的时间跟着这台 iPhone。")),
         "other.touch": (shownName("触摸屏"), "hand.point.up.left", String(localized: "点三个目标校正触摸位置，再在空白处试一试。")),
@@ -523,9 +617,10 @@ enum AppItemInfo {
         "game.sync": (String(localized: "同步这个游戏的存档"), "icloud", String(localized: "关掉时，这个游戏的存档和即时存档只留在这台设备上，不传也不拿。")),
         "data.tests": (String(localized: "核心测试文件"), "cpu", String(localized: "数据文件夹 CoreTest 里的 Homebrew（开发用）：点一个直接在核心上开启，不用导入。")),
         "parental.start": (String(localized: "开始设置"), "lock.open", String(localized: "先设密码，再选一个秘密问题，最后选要限制什么。")),
-        "parental.restrict3D": (String(localized: "3D 影像"), "cube.transparent", String(localized: "开着时，3D 滑块推不上去，画面一直是 2D。")),
-        "parental.restrictImport": (String(localized: "导入软件"), "square.and.arrow.down", String(localized: "开着时，主菜单里的「导入」不能用。")),
-        "parental.restrictDelete": (String(localized: "删除软件和数据"), "trash", String(localized: "开着时，不能移除软件、删除存档，也不能格式化主机。")),
+        // (Named for what 开 does: 「导入软件：关」 read as importing forbidden.)
+        "parental.restrict3D": (String(localized: "限制 3D 影像"), "cube.transparent", String(localized: "开着时，3D 滑块推不上去，画面一直是 2D。")),
+        "parental.restrictImport": (String(localized: "限制导入软件"), "square.and.arrow.down", String(localized: "开着时，主菜单里的「导入」不能用。")),
+        "parental.restrictDelete": (String(localized: "限制删除软件和数据"), "trash", String(localized: "开着时，不能移除软件、删除存档，也不能格式化主机。")),
         "parental.change": (String(localized: "更改密码"), "key", String(localized: "换一个 4 位密码。")),
         "parental.clear": (String(localized: "清除家长控制"), "lock.slash", String(localized: "去掉密码和所有限制。")),
         "parental.forgot": (String(localized: "忘记密码"), "questionmark.circle", String(localized: "回答设置时选的秘密问题，答对就清除家长控制。")),
@@ -542,6 +637,13 @@ struct ConsoleAppTopScreen: View {
     /// they change.
     @AppStorage(LibraryTheme.storageKey) private var themeID = LibraryTheme.cream.rawValue
     @AppStorage(PencilBoxLook.key) private var pencilLook = PencilBoxLook.standard.id
+    /// Over the whole display its words are never under a caption's size;
+    /// in a console's screens they keep the LCD's.
+    @Environment(\.appWhole) private var whole
+    /// The first look keeps its strip and the row under it as they always
+    /// were: the capitals, the program's name at the strip's end, the whole
+    /// way to the page.
+    @ScreenStyle private var style
     var body: some View {
         GeometryReader { proxy in
             let s = max(0.55, min(1, proxy.size.width / 440))
@@ -563,7 +665,11 @@ struct ConsoleAppTopScreen: View {
                 } else {
                     SystemMenuBackdrop()
                     VStack(spacing: 0) {
-                        MenuStatusStrip(s: s, title: Self.stripTitle(model.app), trailing: model.app.title)
+                        // (Over the Duo's whole cover: its ends clear of the camera.)
+                        // The program named once, here; the row under it says where in it.
+                        MenuStatusStrip(s: s, title: style.isDrawn ? Self.stripTitle(model.app) : Self.firstStripTitle(model.app),
+                                        trailing: style.isDrawn ? nil : model.app.title,
+                                        clearance: MenuStatusStrip.clearance(cameras: DeviceFoldRegions.occlusions(proxy), width: proxy.size.width, height: 19 * s + 4, s: s))
                         header(s: s)
                         AppTopContent(model: model, ctx: ctx, s: s)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -577,7 +683,23 @@ struct ConsoleAppTopScreen: View {
             .environment(\.colorScheme, .light)
         }
     }
+    /// The program's short name, in the menu's language (in English the
+    /// capitals it always had).
     static func stripTitle(_ app: ConsoleApp) -> String {
+        switch app {
+        case .setup: return String(localized: "SETUP")
+        case .activity: return String(localized: "PLAY LOG")
+        case .theme: return String(localized: "THEMES")
+        case .manual: return String(localized: "MANUAL")
+        case .modes: return String(localized: "PLAY MODE")
+        case .pictureFrame: return String(localized: "FRAME")
+        case .tinBox: return String(localized: "PENCIL BOX")
+        default: return String(localized: "SETTINGS")
+        }
+    }
+    /// The strip's capitals as the first look always had them, whatever the
+    /// menu's language.
+    static func firstStripTitle(_ app: ConsoleApp) -> String {
         switch app {
         case .setup: return "SETUP"
         case .activity: return "PLAY LOG"
@@ -590,6 +712,8 @@ struct ConsoleAppTopScreen: View {
         }
     }
     @ViewBuilder private func header(s: Double) -> some View {
+        let size = AppMetrics.text(9, s, whole: whole)
+        let trail = style.isDrawn ? model.trail : model.stack.map(\.title).joined(separator: " › ")
         if let step = model.page.setupStep {
             HStack(spacing: 5 * s) {
                 ForEach(1...ConsoleAppModel.setupSteps, id: \.self) { index in
@@ -597,17 +721,21 @@ struct ConsoleAppTopScreen: View {
                         .frame(width: index == step ? 18 * s : 7 * s, height: 5 * s)
                 }
                 Spacer(minLength: 0)
-                Text("\(step) / \(ConsoleAppModel.setupSteps)").font(.system(size: 8 * s, weight: .bold, design: .monospaced))
+                Text("\(step) / \(ConsoleAppModel.setupSteps)").font(.system(size: AppMetrics.text(8, s, whole: whole), weight: .bold, design: .monospaced))
                     .foregroundStyle(SystemMenuStyle.inkSoft)
             }
             .padding(.horizontal, 14 * s).padding(.top, 8 * s)
             .accessibilityElement().accessibilityLabel("第 \(step) 步，共 \(ConsoleAppModel.setupSteps) 步")
         } else {
+            // On the program's first page nothing (the strip names it), the
+            // row kept: the page under it does not move when one goes in.
             HStack(spacing: 5 * s) {
-                Image(systemName: model.app.symbol).font(.system(size: 9 * s, weight: .bold))
-                Text(model.trail).font(.system(size: 9 * s, weight: .semibold, design: .rounded)).lineLimit(1).truncationMode(.head)
+                Image(systemName: model.app.symbol).font(.system(size: size, weight: .bold))
+                Text(trail.isEmpty ? " " : trail).font(.system(size: size, weight: .semibold, design: .rounded)).lineLimit(1).truncationMode(.head)
                 Spacer(minLength: 0)
             }
+            .opacity(trail.isEmpty ? 0 : 1)
+            .accessibilityHidden(trail.isEmpty)
             .foregroundStyle(SystemMenuStyle.inkSoft)
             .padding(.horizontal, 14 * s).padding(.top, 7 * s)
         }
@@ -623,6 +751,8 @@ struct ConsoleAppBottomScreen: View {
     var body: some View {
         GeometryReader { proxy in
             let s = max(0.55, min(1, proxy.size.width / 324))
+            // (A console's LCD is wider than tall; a phone's whole display under the upper screen is not.)
+            let tall = proxy.size.height > proxy.size.width * 1.2
             ZStack {
                 if model.page == .pictureFrame {
                     // 画框's lower screen is all its own: dim, no paper, no bar.
@@ -635,17 +765,23 @@ struct ConsoleAppBottomScreen: View {
                     VStack(spacing: 0) {
                         AppPageView(model: model, ctx: ctx, s: s, width: proxy.size.width)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .environment(\.appPageFromTop, tall)
                             .id(model.page)
                         if let toast = model.toast {
-                            Text(toast).font(.system(size: AppMetrics.text(9, s), weight: .bold, design: .rounded))
-                                .foregroundStyle(.white).padding(.horizontal, 10 * s).padding(.vertical, 4 * s)
-                                .background(SystemMenuStyle.ink.opacity(0.85), in: Capsule())
+                            // (In one of the looks on the look's card: StyleToast.)
+                            StyleToast(text: toast, size: AppMetrics.text(9, s), s: s)
                                 .padding(.bottom, 4 * s)
                                 .transition(.opacity)
                                 .accessibilityIdentifier("app-toast")
                         }
+                        // (Its height first: a page too tall for the screen gives way, not the way out.)
                         AppBar(model: model, ctx: ctx, s: s)
+                            .layoutPriority(1)
                     }
+                    #if DEBUG
+                    // (For the UI tests: where the cursor is, and whether it is drawn.)
+                    .overlay(alignment: .topLeading) { AppCursorMark(model: model) }
+                    #endif
                 }
                 if let dialog = model.dialog { AppDialogView(model: model, dialog: dialog, s: s) }
             }
@@ -659,30 +795,112 @@ struct ConsoleAppBottomScreen: View {
     }
 }
 
+#if DEBUG
+/// For the UI tests (a debug build's): where the cursor is and whether it
+/// is drawn (showsCursor), as the value of a mark of its own, 2 points
+/// square — `drawn:<id>`, `hidden:<id>`, or `none`. (An identifier put on
+/// the page's container instead replaced every element's own inside it.)
+private struct AppCursorMark: View {
+    @ObservedObject var model: ConsoleAppModel
+    @Environment(\.appWhole) private var whole
+    @ScreenStyle private var style
+    var body: some View {
+        Color.clear.frame(width: 2, height: 2)
+            .accessibilityElement()
+            .accessibilityLabel(Text(verbatim: "app cursor"))
+            .accessibilityValue(Text(verbatim: state))
+            .accessibilityIdentifier("app-cursor")
+            .allowsHitTesting(false)
+    }
+    private var state: String {
+        guard let focus = model.focus, !focus.isEmpty else { return "none" }
+        let drawn = model.showsCursor(on: focus, whole: whole, drawn: style.isDrawn)
+        return (drawn ? "drawn:" : "hidden:") + focus
+    }
+}
+#endif
+
 /// The two screens over the whole display, for LCDs too small to read
 /// (a phone's 掌机模式 and 桌面模式), as HOME does.
 struct ConsoleAppFullScreen: View {
     @ObservedObject var model: ConsoleAppModel
     var ctx: ConsoleAppContext
     @AppStorage(LibraryTheme.storageKey) private var themeID = LibraryTheme.cream.rawValue
+    /// Round 33: in one of the looks its colours, the bands round the two
+    /// screens its paper and a hairline between them.
+    @ScreenStyle private var style
     var body: some View {
         GeometryReader { proxy in
             let insets = proxy.safeAreaInsets
-            let topHeight = min(proxy.size.height * 0.42, proxy.size.width * 0.6 + 20)
-            let palette = LibraryTheme(rawValue: themeID)?.menu ?? MenuPalette.current
+            // A display wider than tall (the Duo open like a book): the upper
+            // screen lower, so that a page of seven rows and its bar still
+            // fit under it (the bar was pushed half out of the lower screen).
+            let wide = proxy.size.width > proxy.size.height
+            let full = min(proxy.size.height * (wide ? 0.36 : 0.42), proxy.size.width * 0.6 + 20)
+            // A tall phone display: an upper screen that only explains (the
+            // focused item's card, a colour's picture) is lower, its page under
+            // it the taller.
+            let tall = proxy.size.height > proxy.size.width * 1.6
             // (画框 has no paper round it: black to the display's edges.)
             let frame = model.page == .pictureFrame
+            // 画框 on a tall phone: the scenery is what it is for, so it takes
+            // most of the display (its sides a little cut: the painters cover
+            // the screen they are given), the panel compact under it.
+            // The box being opened, the same: the moment is upstairs, the
+            // pad under it only takes a swipe (UnboxPainter fills the taller
+            // screen, its sides cut).
+            let unbox = model.page == .unbox
+            // The iPhone Duo open, its halves above and below (a fold across
+            // the display): the two screens meet at the fold, the upper one
+            // down to it and the lower one from its far side, nothing on it
+            // (the first row of a list and the cards of 风格 were under it).
+            let fold = Self.foldAcross(DeviceFoldRegions.read(proxy)?.division, height: proxy.size.height)
+            // (In two steps, each typed: one expression of nested choices,
+            // literals and `??` is slow for the type checker.)
+            let usualTop: CGFloat = frame && tall ? min(proxy.size.height * 0.48, proxy.size.width * 0.88)
+                : unbox && tall ? min(proxy.size.height * 0.56, proxy.size.width * 1.1)
+                : (tall && Self.compactTop(model.page) ? min(full, max(170, proxy.size.width * 0.44)) : full)
+            let topHeight: CGFloat = fold?.minY ?? usualTop
+            let drawn = style.isDrawn
+            let palette = MenuPalette.of(style) ?? LibraryTheme(rawValue: themeID)?.menu ?? MenuPalette.current
             VStack(spacing: 0) {
                 ConsoleAppTopScreen(model: model, ctx: ctx)
                     .padding(.top, insets.top)
-                    .background(frame ? Color.black : palette.status)
+                    .background(frame ? Color.black : (drawn ? palette.paper : palette.status))
                     .frame(height: topHeight + insets.top)
-                Rectangle().fill(frame ? Color.black : palette.bar).frame(height: 4)
+                if let fold {
+                    // (The fold's own band: the paper, or the first drawing's bar.)
+                    Rectangle().fill(frame ? Color.black : (drawn ? palette.paper : palette.bar)).frame(height: fold.height)
+                        .overlay(alignment: .top) { if drawn, !frame { MenuHairline(style: style) } }
+                        .accessibilityHidden(true)
+                } else if drawn, !frame { MenuHairline(style: style) } else { Rectangle().fill(frame ? Color.black : palette.bar).frame(height: 4) }
                 ConsoleAppBottomScreen(model: model, ctx: ctx)
                     .padding(.bottom, insets.bottom)
-                    .background(frame ? Color.black : palette.bar)
+                    .background(frame ? Color.black : (drawn ? palette.paper : palette.bar))
             }
+            .environment(\.appWhole, true)
             .ignoresSafeArea()
+        }
+    }
+    /// A fold across the display, well inside it (the Duo open, its halves
+    /// above and below): where the two screens meet. Down the display (the
+    /// Duo as a book) the screens stay as they are.
+    static func foldAcross(_ division: CGRect?, height: CGFloat) -> CGRect? {
+        guard let division, division.width > division.height, division.minY > height * 0.25, division.maxY < height * 0.75 else { return nil }
+        return division
+    }
+    /// Pages whose upper screen is the card that explains the focused item
+    /// (AppTopContent's FocusCard) or a small picture: room to spare above.
+    /// The others (a clock, a text field, the manual, 画框's scenery, the
+    /// setup) keep the upper screen's full height.
+    static func compactTop(_ page: ConsoleAppModel.Page) -> Bool {
+        switch page {
+        case .profileName, .setupName, .parentalAnswer, .parentalForgot, .dateTime, .setupDateTime, .screen3D, .circlePad, .mic,
+             .about, .update, .setupWelcome, .setupLanguage, .setupBirthday, .setupCountry, .setupFinish, .profile, .activity,
+             .filter, .tvSet, .manual, .manualSection, .pro, .cartridgePass, .reel, .unbox, .pictureFrame, .tinBox:
+            return false
+        default:
+            return true
         }
     }
 }
@@ -693,8 +911,13 @@ private struct AppBar: View {
     @ObservedObject var model: ConsoleAppModel
     var ctx: ConsoleAppContext
     var s: Double
+    /// (Over the whole display in one of the looks the cursor shows on the
+    /// bar's buttons only while keys move it, as on the rows: showsCursor.)
+    @Environment(\.appWhole) private var whole
+    @ScreenStyle private var style
     var body: some View {
-        MenuBar(s: s, left: left, right: right, focus: model.focus, setFocus: { model.focus = $0 })
+        let shown = model.focus.flatMap { model.showsCursor(on: $0, whole: whole, drawn: style.isDrawn) ? $0 : nil }
+        MenuBar(s: s, left: left, right: right, focus: shown, setFocus: { model.focus = $0 })
     }
     private var left: MenuBarButton? {
         switch model.page {
@@ -715,6 +938,10 @@ private struct AppDialogView: View {
     @ObservedObject var model: ConsoleAppModel
     var dialog: ConsoleAppModel.Dialog
     var s: Double
+    /// (The cursor on 取消 only while keys are in use, over the whole
+    /// display in one of the looks: showsCursor.)
+    @Environment(\.appWhole) private var whole
+    @ScreenStyle private var style
     var body: some View {
         ZStack {
             Color.black.opacity(0.45).onTapGesture { model.dialog = nil }.accessibilityHidden(true)
@@ -722,13 +949,21 @@ private struct AppDialogView: View {
                 Text(dialog.title).font(.system(size: AppMetrics.text(12, s), weight: .bold, design: .rounded))
                 Text(dialog.message).font(.system(size: AppMetrics.text(9, s))).foregroundStyle(SystemMenuStyle.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 8 * s) {
-                    button(String(localized: "取消"), id: "dialog.cancel", color: SystemMenuStyle.inkSoft, identifier: "dialog-cancel") { model.dialog = nil }
-                    button(dialog.confirm, id: "dialog.confirm", color: dialog.destructive ? SystemMenuStyle.stop : SystemMenuStyle.go,
-                           identifier: dialog.identifier) {
-                        let action = dialog.action
-                        model.dialog = nil
-                        action()
+                // Two buttons a finger high, apart enough not to take one for the other.
+                let cancel = button(String(localized: "取消"), id: "dialog.cancel", color: SystemMenuStyle.inkSoft, identifier: "dialog-cancel") { model.dialog = nil }
+                let go = button(dialog.confirm, id: "dialog.confirm", color: dialog.destructive ? SystemMenuStyle.stop : SystemMenuStyle.go,
+                                identifier: dialog.identifier) {
+                    let action = dialog.action
+                    model.dialog = nil
+                    action()
+                }
+                HStack(spacing: max(12, 8 * s)) {
+                    if dialog.confirmFirst {
+                        go
+                        cancel
+                    } else {
+                        cancel
+                        go
                     }
                 }
             }
@@ -744,9 +979,9 @@ private struct AppDialogView: View {
         Button { model.focus = id; action() } label: {
             Text(title).font(.system(size: AppMetrics.text(10, s), weight: .bold, design: .rounded)).foregroundStyle(.white)
                 .lineLimit(1).minimumScaleFactor(0.85)
-                .frame(maxWidth: .infinity).frame(height: 28 * s)
+                .frame(maxWidth: .infinity).frame(height: max(AppMetrics.touch, 28 * s))
                 .background(color, in: Capsule())
-                .overlay { if model.focus == id { MenuCursorRing(shape: Capsule(), s: s, color: .white) } }
+                .overlay { if model.showsCursor(on: id, whole: whole, drawn: style.isDrawn) { MenuCursorRing(shape: Capsule(), s: s, color: .white) } }
         }
         .buttonStyle(MenuPressStyle())
         .accessibilityLabel(title)
@@ -772,6 +1007,9 @@ enum AppMetrics {
     static let caption = 11.0
     /// `points` at the screen's scale, never under `caption`.
     static func text(_ points: Double, _ s: Double) -> Double { max(caption, points * s) }
+    /// The same over the whole display (`whole`, see `appWhole`); in a
+    /// console's screens, drawn as the LCD is, `points` at its scale.
+    static func text(_ points: Double, _ s: Double, whole: Bool) -> Double { whole ? text(points, s) : points * s }
 }
 
 /// The name of the row a control stands in: AppRow says it to what it holds
@@ -784,6 +1022,30 @@ extension EnvironmentValues {
     var appRowTitle: String {
         get { self[AppRowTitleKey.self] }
         set { self[AppRowTitleKey.self] = newValue }
+    }
+    var appPageFromTop: Bool {
+        get { self[AppPageFromTopKey.self] }
+        set { self[AppPageFromTopKey.self] = newValue }
+    }
+}
+
+/// Whether a page that stands in the middle of the lower screen (a console's
+/// LCD) starts at its top instead: the screens over the whole of a tall phone
+/// display, where the middle left as much empty above a short list as under it.
+private struct AppPageFromTopKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+/// Round 33: the program's screens over the whole display (ConsoleAppFullScreen):
+/// its pages are drawn as lists there, in the looks; the console's own
+/// screens keep the LCD's tiles.
+private struct AppWholeKey: EnvironmentKey {
+    static let defaultValue = false
+}
+extension EnvironmentValues {
+    var appWhole: Bool {
+        get { self[AppWholeKey.self] }
+        set { self[AppWholeKey.self] = newValue }
     }
 }
 
@@ -798,6 +1060,9 @@ struct AppBigButton: View {
     /// before it is cut. More on a page that scrolls, for a note that says
     /// what the button will do (whole, in a longer language too).
     var noteLines = 1
+    /// Round 33: what it is set to, at its end (风格's look), in a list of
+    /// 系统设置 over the whole display.
+    var value: String? = nil
     /// How tall at least (design points; round 30: the first page of 系统设置
     /// has five; with Zero EMU Pro it has six, each lower still, its mark
     /// smaller).
@@ -805,7 +1070,53 @@ struct AppBigButton: View {
     var s: Double
     @ObservedObject var model: ConsoleAppModel
     var action: () -> Void
+    /// Round 33: over the whole display in one of the looks, a row of a
+    /// list: its icon, its name, its value, a chevron; the row the cursor is
+    /// on marked the look's way.
+    @Environment(\.appWhole) private var whole
+    @ScreenStyle private var style
     var body: some View {
+        if whole && style.isDrawn { listRow } else { tile }
+    }
+    private var listRow: some View {
+        let focused = model.showsCursor(on: id, whole: whole, drawn: style.isDrawn)
+        return Button { model.focus = id; action() } label: {
+            HStack(spacing: 12 * s) {
+                ZStack {
+                    if style == .pencil {
+                        PencilPatch(color: AppStyle.pencil(for: id), turn: Double(id.count * 11 % 50) - 25).frame(width: 30 * s, height: 30 * s)
+                    }
+                    Image(systemName: symbol).font(.system(size: 17 * s, weight: style == .white ? .light : .regular)).foregroundStyle(SystemMenuStyle.ink)
+                }
+                .frame(width: 30 * s, height: 30 * s)
+                VStack(alignment: .leading, spacing: 2 * s) {
+                    Text(title).font(.system(size: 16 * s, weight: focused ? (style == .pencil ? .bold : .semibold) : .regular))
+                        .foregroundStyle(SystemMenuStyle.ink).lineLimit(1).minimumScaleFactor(0.7)
+                    if let note {
+                        Text(note).font(.system(size: AppMetrics.text(11, s))).foregroundStyle(SystemMenuStyle.inkSoft)
+                            .lineLimit(noteLines).minimumScaleFactor(noteLines == 1 ? 0.85 : 1).multilineTextAlignment(.leading)
+                    }
+                }
+                Spacer(minLength: 4 * s)
+                if let value {
+                    Text(value).font(style == .white ? .system(size: 15 * s, design: .serif) : .system(size: 14.5 * s, weight: focused ? .semibold : .regular))
+                        .foregroundStyle(style == .glass && focused ? StylePaint.accent : (focused ? SystemMenuStyle.ink : SystemMenuStyle.inkSoft))
+                }
+                Image(systemName: "chevron.right").font(.system(size: 12 * s, weight: .semibold))
+                    .foregroundStyle(focused ? SystemMenuStyle.ink : SystemMenuStyle.inkSoft.opacity(0.8))
+            }
+            .padding(.horizontal, 12 * s)
+            .frame(maxWidth: .infinity, minHeight: max(height, 50) * s)
+            .background { StyleRowHighlight(style: style, on: focused) }
+            .overlay(alignment: .bottom) { if !focused { StyleRowRule(style: style).padding(.horizontal, 12 * s) } }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(MenuPressStyle())
+        .accessibilityLabel(title)
+        .accessibilityIdentifier("app.\(id)")
+        .id(id)
+    }
+    private var tile: some View {
         let shape = RoundedRectangle(cornerRadius: 10 * s, style: .continuous)
         let low = height < 32
         let mark = low ? height - 6 : 26
@@ -813,7 +1124,7 @@ struct AppBigButton: View {
         // not make the button taller where the column does not scroll: its
         // room comes out of the padding (the least height keeps the rest).
         let pad = note != nil && noteLines == 1 ? 1.0 : (low ? 3.0 : (height < 38 ? 4.0 : 6.0))
-        Button { model.focus = id; action() } label: {
+        return Button { model.focus = id; action() } label: {
             HStack(spacing: 9 * s) {
                 Image(systemName: symbol).font(.system(size: (low ? 12 : 13) * s, weight: .semibold))
                     .frame(width: mark * s, height: mark * s)
@@ -858,18 +1169,30 @@ struct AppRow<Trailing: View>: View {
     @ObservedObject var model: ConsoleAppModel
     var action: (() -> Void)?
     @ViewBuilder var trailing: () -> Trailing
+    /// Round 33: over the whole display in one of the looks, a row of a list:
+    /// no tile, a line under it, the row the cursor is on marked the look's
+    /// way.
+    @Environment(\.appWhole) private var whole
+    @ScreenStyle private var style
     var body: some View {
+        let list = whole && style.isDrawn
+        let focused = model.showsCursor(on: id, whole: whole, drawn: style.isDrawn)
         let shape = RoundedRectangle(cornerRadius: 9 * s, style: .continuous)
         let row = HStack(spacing: 8 * s) {
-            Text(title).font(.system(size: AppMetrics.text(10.5, s), weight: .semibold, design: .rounded)).lineLimit(2).minimumScaleFactor(0.8)
+            Text(title).font(list ? .system(size: 15.5 * s, weight: focused || selected ? .semibold : .regular)
+                              : .system(size: AppMetrics.text(10.5, s), weight: .semibold, design: .rounded))
+                .lineLimit(2).minimumScaleFactor(0.8)
             Spacer(minLength: 4 * s)
             trailing().environment(\.appRowTitle, title)
         }
-        .padding(.horizontal, 10 * s).padding(.vertical, 7 * s)
-        .frame(maxWidth: .infinity, minHeight: AppMetrics.row(s), alignment: .leading)
-        .background(shape.fill(selected ? SystemMenuStyle.accent.opacity(0.12) : SystemMenuStyle.tile))
-        .overlay(shape.strokeBorder(selected ? SystemMenuStyle.accent.opacity(0.5) : SystemMenuStyle.tileEdge.opacity(0.4), lineWidth: 1))
-        .overlay { if model.focus == id { MenuCursorRing(shape: shape, s: s) } }
+        .padding(.horizontal, (list ? 12 : 10) * s).padding(.vertical, 7 * s)
+        .frame(maxWidth: .infinity, minHeight: list ? max(AppMetrics.row(s), 48 * s) : AppMetrics.row(s), alignment: .leading)
+        .background {
+            if list { StyleRowHighlight(style: style, on: focused) } else { shape.fill(selected ? SystemMenuStyle.accent.opacity(0.12) : SystemMenuStyle.tile) }
+        }
+        .overlay { if !list { shape.strokeBorder(selected ? SystemMenuStyle.accent.opacity(0.5) : SystemMenuStyle.tileEdge.opacity(0.4), lineWidth: 1) } }
+        .overlay(alignment: .bottom) { if list, !focused { StyleRowRule(style: style).padding(.horizontal, 12 * s) } }
+        .overlay { if !list, focused { MenuCursorRing(shape: shape, s: s) } }
         .contentShape(Rectangle().inset(by: -AppMetrics.rowGap * s / 2))
         .id(id)
         Group {
@@ -908,7 +1231,54 @@ struct AppValue: View {
 struct AppSwitch: View {
     var isOn: Bool
     var s: Double
+    /// Round 33: in one of the looks drawn the look's way (it was a capsule
+    /// of the accent: a solid blue among 彩铅's pencil lines) — 彩铅 a drawn
+    /// outline, 开 on a patch of green pencil; 玻璃 开 in its accent; 白 开
+    /// black, in a black line. 关 is never filled: off, both words are grey
+    /// on the pale ground (a filled 关 read as a solid pill too, hardly told
+    /// from 开 in 玻璃). Over the whole display a finger's size larger, its
+    /// words a caption's. 复古 keeps its own (`first`).
+    @ScreenStyle private var style
+    @Environment(\.appWhole) private var whole
     var body: some View {
+        if style.isDrawn { drawn } else { first }
+    }
+    private var drawn: some View {
+        let width = (whole ? 30 : 24) * s, height = (whole ? 24 : 18) * s
+        return HStack(spacing: 0) {
+            // (关 drawn as the word not in use, whether or not it is: only 开 is filled)
+            cell(String(localized: "关"), chosen: false, lit: false, width: width, height: height)
+            cell(String(localized: "开"), chosen: isOn, lit: isOn, width: width, height: height)
+        }
+        .font(.system(size: whole ? AppMetrics.text(11, s) : 9 * s, weight: .semibold))
+        .padding(2 * s)
+        .background { track(height: height + 4 * s) }
+        .accessibilityValue(isOn ? "开" : "关")
+    }
+    @ViewBuilder private func track(height: Double) -> some View {
+        switch style {
+        case .pencil: SketchShape.rounded(height / 2).stroke(StylePaint.graphite, lineWidth: 1.2).padding(0.6)
+        case .glass: Capsule().fill(Color.white).overlay(Capsule().stroke(StylePaint.navy.opacity(0.18), lineWidth: 0.5))
+        case .white, .retro: Capsule().fill(Color.white).overlay(Capsule().stroke(Color.black, lineWidth: 1).padding(0.5))
+        }
+    }
+    /// `lit`: 开 chosen, the one that stands out (关 chosen is quiet).
+    private func cell(_ word: String, chosen: Bool, lit on: Bool, width: Double, height: Double) -> some View {
+        Text(word).fontWeight(chosen ? .bold : .regular)
+            .frame(width: width, height: height)
+            .foregroundStyle(chosen ? (on && style != .pencil ? Color.white : SystemMenuStyle.ink) : SystemMenuStyle.inkSoft)
+            .background {
+                if chosen {
+                    switch style {
+                    case .pencil: PencilMarker(color: on ? StylePaint.green : StylePaint.graphitePatch).padding(.horizontal, 1).padding(.vertical, 2)
+                    case .glass: Capsule().fill(on ? StylePaint.accent : StylePaint.navy.opacity(0.08))
+                    case .white, .retro: Capsule().fill(on ? Color.black : Color.black.opacity(0.08))
+                    }
+                }
+            }
+    }
+    /// 复古's, as it always was.
+    private var first: some View {
         HStack(spacing: 0) {
             Text("关").frame(width: 24 * s, height: 18 * s)
                 .background(isOn ? Color.clear : SystemMenuStyle.inkSoft, in: Capsule())
@@ -934,6 +1304,9 @@ struct AppStepper: View {
     /// It steps through choices (a layout, a look), not along a scale: the
     /// arrows are 上一项 and 下一项 to assistive access, not 减少 and 增加.
     var choices = false
+    /// The arrows (-1, 1) with nowhere to go now: drawn faint (still
+    /// pressed through to `step`, which says why).
+    var ends: Set<Int> = []
     var step: (Int) -> Void
     /// The row it stands in (AppRow says so): what the arrows change.
     @Environment(\.appRowTitle) private var rowTitle
@@ -954,6 +1327,7 @@ struct AppStepper: View {
         let reach = max(0, (AppMetrics.touch - 22 * s) / 2)
         return Button { step(delta) } label: {
             Image(systemName: delta < 0 ? "chevron.left" : "chevron.right").frame(width: 22 * s, height: 22 * s)
+                .opacity(ends.contains(delta) ? 0.3 : 1)
                 .padding(reach)
                 .contentShape(Rectangle())
         }
@@ -1030,12 +1404,16 @@ struct AppScroll<Content: View>: View {
     @ObservedObject var model: ConsoleAppModel
     var s: Double
     @ViewBuilder var content: () -> Content
+    /// H-05: in one of the looks a page longer than its screen says so at
+    /// its foot (ScrollMoreFade); 复古 as it was.
+    @ScreenStyle private var style
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 6 * s) { content() }
                     .padding(.horizontal, 12 * s).padding(.vertical, 8 * s)
             }
+            .modifier(ScrollMoreFade(on: style.isDrawn, s: s))
             .onChange(of: model.focus) { _, focus in
                 guard let focus, !focus.hasPrefix("app.bar"), !focus.hasPrefix("dialog") else { return }
                 withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(focus, anchor: .center) }
@@ -1046,6 +1424,47 @@ struct AppScroll<Content: View>: View {
                 guard let focus = model.focus, !focus.hasPrefix("app.bar"), !focus.hasPrefix("dialog") else { return }
                 proxy.scrollTo(focus, anchor: .center)
             }
+        }
+    }
+}
+
+/// H-05 (round 33): in one of the looks a scroll view says there is more
+/// under its foot — its last lines fade into what is behind them, a finger's
+/// breadth high — and stops saying so once its end is in sight, the last row
+/// whole there with nothing over it. (A list cut at a gap between two rows
+/// read as ended: 说明书's contents looked like eight sections.) `on` false
+/// (复古): the scroll view as it was.
+struct ScrollMoreFade: ViewModifier {
+    var on: Bool
+    var s: Double
+    /// More under the foot: assumed until the scroll view has said (a fade
+    /// over a short page's empty foot shows nothing).
+    @State private var more = true
+    @ViewBuilder func body(content: Content) -> some View {
+        if on {
+            content
+                // (The Mac preview is built for macOS 14, which does not
+                // have this: there the fade simply stays.)
+                #if os(iOS)
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    // (What is left under the part in sight, insets counted.)
+                    geometry.contentSize.height + geometry.contentInsets.bottom - geometry.contentOffset.y - geometry.containerSize.height > 2
+                } action: { _, below in
+                    withAnimation(.easeOut(duration: 0.2)) { more = below }
+                }
+                #endif
+                .mask {
+                    VStack(spacing: 0) {
+                        Color.black
+                        ZStack {
+                            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                            Color.black.opacity(more ? 0 : 1)
+                        }
+                        .frame(height: max(16, 24 * s))
+                    }
+                }
+        } else {
+            content
         }
     }
 }
@@ -1064,7 +1483,7 @@ struct AppPageView: View {
         case .root: RootPage(model: model, s: s)
         case .internet: InternetPage(model: model, s: s)
         case .parental: ParentalPage(model: model, s: s)
-        case .parentalPIN(let purpose): PinPage(model: model, purpose: purpose, s: s)
+        case .parentalPIN(let purpose): PinPage(model: model, ctx: ctx, purpose: purpose, s: s)
         case .parentalQuestion: QuestionPage(model: model, s: s)
         case .parentalAnswer, .parentalForgot: AnswerPage(model: model, s: s)
         case .parentalRestrictions: RestrictionsPage(model: model, s: s)
@@ -1093,6 +1512,7 @@ struct AppPageView: View {
         case .rendering: RenderingPage(model: model, s: s)
         case .haptics: HapticsPage(model: model, s: s)
         case .homeRow: HomeRowPage(model: model, s: s)
+        case .style: StylePage(model: model, s: s, width: width)
         case .about: AboutPage(model: model, s: s)
         case .licenses: LicensesPage(model: model, s: s)
         case .eula: EulaPage(model: model, s: s)
@@ -1128,15 +1548,25 @@ struct AppPageView: View {
 
     /// The bar's right-hand button for the page on screen.
     static func rightButton(model: ConsoleAppModel) -> MenuBarButton? {
-        func next(_ title: String = String(localized: "下一步"), enabled: Bool = true, _ action: @escaping () -> Void) -> MenuBarButton {
+        func next(_ title: String = String(localized: "下一步"), enabled: Bool = true, refusal: String = "", _ action: @escaping () -> Void) -> MenuBarButton {
             MenuBarButton(id: ConsoleAppModel.barRight, title: title, symbol: "chevron.right",
-                          color: enabled ? SystemMenuStyle.go : SystemMenuStyle.inkSoft.opacity(0.6)) { if enabled { action() } }
+                          color: enabled ? SystemMenuStyle.go : SystemMenuStyle.inkSoft.opacity(0.6), enabled: enabled) {
+                if enabled { action() } else { model.refuse(refusal) }
+            }
+        }
+        /// 确定 on a page that keeps what was typed; not before it can be kept.
+        func confirm(enabled: Bool, refusal: String, _ action: @escaping () -> Void) -> MenuBarButton {
+            MenuBarButton(id: ConsoleAppModel.barRight, title: String(localized: "确定"), symbol: "checkmark",
+                          color: enabled ? SystemMenuStyle.go : SystemMenuStyle.inkSoft.opacity(0.6), enabled: enabled) {
+                if enabled { action() } else { model.refuse(refusal) }
+            }
         }
         switch model.page {
         case .setupWelcome: return next { model.push(.setupLanguage) }
         case .setupLanguage: return next { model.push(.setupDateTime) }
         case .setupDateTime: return next { model.push(.setupName) }
-        case .setupName: return next(enabled: model.draft.nameIsValid) { model.draft = model.draft.cleaned; model.push(.setupBirthday) }
+        case .setupName:
+            return next(enabled: model.draft.nameIsValid, refusal: Self.nameRefusal(model.draft)) { model.draft = model.draft.cleaned; model.push(.setupBirthday) }
         case .setupBirthday: return next { model.push(.setupCountry) }
         case .setupCountry: return next { model.push(.setupFinish) }
         case .setupFinish:
@@ -1146,25 +1576,14 @@ struct AppPageView: View {
                 model.leave()
             }
         case .profileName:
-            return MenuBarButton(id: ConsoleAppModel.barRight, title: String(localized: "确定"), symbol: "checkmark",
-                                 color: model.draft.nameIsValid ? SystemMenuStyle.go : SystemMenuStyle.inkSoft.opacity(0.6)) {
-                guard model.draft.nameIsValid else { return }
+            return confirm(enabled: model.draft.nameIsValid, refusal: Self.nameRefusal(model.draft)) {
                 ConsoleSettings.shared.profile.userName = ConsoleProfile.cleanName(model.draft.userName)
                 model.say(String(localized: "用户名已保存"))
                 model.pop()
             }
-        case .profileBirthday:
-            return MenuBarButton(id: ConsoleAppModel.barRight, title: String(localized: "确定"), symbol: "checkmark", color: SystemMenuStyle.go) {
-                ConsoleSettings.shared.profile.birthMonth = model.draft.birthMonth
-                ConsoleSettings.shared.profile.birthDay = model.draft.birthDay
-                model.say(String(localized: "生日已保存"))
-                model.pop()
-            }
         case .parentalAnswer:
             let ok = !ParentalControls.normalized(model.answer).isEmpty
-            return MenuBarButton(id: ConsoleAppModel.barRight, title: String(localized: "确定"), symbol: "checkmark",
-                                 color: ok ? SystemMenuStyle.go : SystemMenuStyle.inkSoft.opacity(0.6)) {
-                guard ok else { return }
+            return confirm(enabled: ok, refusal: String(localized: "先在上屏写答案")) {
                 var parental = ConsoleSettings.shared.parental
                 parental.pin = model.firstPin
                 parental.answer = model.answer.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1177,9 +1596,7 @@ struct AppPageView: View {
             }
         case .parentalForgot:
             let ok = !ParentalControls.normalized(model.answer).isEmpty
-            return MenuBarButton(id: ConsoleAppModel.barRight, title: String(localized: "确定"), symbol: "checkmark",
-                                 color: ok ? SystemMenuStyle.go : SystemMenuStyle.inkSoft.opacity(0.6)) {
-                guard ok else { return }
+            return confirm(enabled: ok, refusal: String(localized: "先在上屏写答案")) {
                 if ConsoleSettings.shared.parental.answers(model.answer) {
                     ConsoleSettings.shared.parental = ParentalControls()
                     model.answer = ""
@@ -1207,6 +1624,10 @@ struct AppPageView: View {
             return nil
         }
     }
+    /// What a name that cannot be kept is missing.
+    static func nameRefusal(_ profile: ConsoleProfile) -> String {
+        profile.nameLength == 0 ? String(localized: "先在上屏写名字") : String(localized: "名字最多 10 个字")
+    }
 }
 
 // MARK: Root and the big menus
@@ -1214,22 +1635,32 @@ struct AppPageView: View {
 private struct RootPage: View {
     @ObservedObject var model: ConsoleAppModel
     var s: Double
+    @Environment(\.appPageFromTop) private var fromTop
+    /// Round 33: over the whole display, 风格 first.
+    @Environment(\.appWhole) private var whole
     /// Round 30: TV输出 among them (a page of its own). Zero EMU Pro last:
     /// six fit as lower buttons (6 × 29 + 5 × 4 + 2 × 5 = 204 of the 213
     /// above the bar, what five took before).
-    private let items: [(String, ConsoleAppModel.Page)] = [("root.internet", .internet), ("root.parental", .parental), ("root.data", .data), ("root.tv", .tv), ("root.other", .other), ("root.pro", .pro)]
+    private static let six: [(String, ConsoleAppModel.Page)] = [("root.internet", .internet), ("root.parental", .parental), ("root.data", .data), ("root.tv", .tv), ("root.other", .other), ("root.pro", .pro)]
+    /// 风格 first wherever the program is drawn: in the console's screens
+    /// (opened from HOME, or on the Duo's console) it had no way to the
+    /// look. There the seven are a little lower (7 × 25 + 6 × 3 + 2 × 5 =
+    /// 203 of the 213).
+    private var items: [(String, ConsoleAppModel.Page)] { [("root.style", .style)] + Self.six }
     @ObservedObject private var pro = ProStore.shared
+    @ScreenStyle private var style
     var body: some View {
         register()
-        return VStack(spacing: 4 * s) {
+        let list = whole && style.isDrawn
+        return VStack(spacing: list ? 0 : (whole ? 4 : 3) * s) {
             ForEach(items, id: \.0) { id, page in
                 let info = AppItemInfo.catalog[id]!
                 AppBigButton(id: id, title: id == "root.pro" && pro.isPro ? String(localized: "典藏卡带 · 已开通") : info.title, symbol: info.symbol,
-                             height: 29, s: s, model: model) { model.push(page) }
+                             value: id == "root.style" ? style.title : nil, height: whole ? 29 : 25, s: s, model: model) { model.push(page) }
             }
         }
-        .padding(.horizontal, 14 * s).padding(.vertical, 5 * s)
-        .frame(maxHeight: .infinity, alignment: .center)
+        .padding(.horizontal, (list ? 8 : 14) * s).padding(.top, fromTop ? 10 * s : 5 * s).padding(.bottom, 5 * s)
+        .frame(maxHeight: .infinity, alignment: fromTop ? .top : .center)
     }
     private func register() {
         // Only the page on screen says what it holds (a page on its way
@@ -1396,8 +1827,18 @@ private struct ParentalPage: View {
 /// The PIN pad: four dots, the digits 0-9 and 删除.
 private struct PinPage: View {
     @ObservedObject var model: ConsoleAppModel
+    /// (格式化, once the PIN is right, works on the library it holds.)
+    var ctx: ConsoleAppContext
     var purpose: ConsoleAppModel.PinPurpose
     var s: Double
+    /// Over the whole display the keys are as tall as the page has room for,
+    /// up to a finger's height (they were 24 points with room to spare above
+    /// and under them; a phone on its side has less); in a console's screens
+    /// the LCD's.
+    @Environment(\.appWhole) private var whole
+    /// (Its cursor over the whole display in one of the looks only while
+    /// keys are in use: showsCursor.)
+    @ScreenStyle private var screenStyle
     private static let keys = [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["del", "0", "ok"]]
     private var prompt: String {
         switch purpose {
@@ -1406,34 +1847,41 @@ private struct PinPage: View {
         case .unlock: return String(localized: "输入家长控制的密码")
         case .change: return String(localized: "输入新的 4 位密码")
         case .changeConfirm: return String(localized: "再输一次新密码")
+        case .format: return String(localized: "格式化前，输入家长控制的密码")
         }
     }
     var body: some View {
         register()
-        return VStack(spacing: 6 * s) {
-            Text(model.pinNote ?? prompt).font(.system(size: AppMetrics.text(10, s), weight: .bold, design: .rounded))
-                .foregroundStyle(model.pinNote == nil ? SystemMenuStyle.ink : SystemMenuStyle.stop)
-                .accessibilityIdentifier("pin-prompt")
-            HStack(spacing: 10 * s) {
-                ForEach(0..<4, id: \.self) { index in
-                    Circle().fill(index < model.pin.count ? SystemMenuStyle.ink : Color.clear)
-                        .overlay(Circle().strokeBorder(SystemMenuStyle.ink, lineWidth: 1.5))
-                        .frame(width: 11 * s, height: 11 * s)
+        return GeometryReader { proxy in
+            // (Under the keys: the prompt's line, the dots, the gaps and the
+            // margins, 16 + 47 at the scale.)
+            let room = (Double(proxy.size.height) - 16 - 47 * s) / 4
+            let keyHeight = whole ? min(AppMetrics.touch, max(24 * s, room)) : 24 * s
+            VStack(spacing: 6 * s) {
+                Text(model.pinNote ?? prompt).font(.system(size: AppMetrics.text(10, s), weight: .bold, design: .rounded))
+                    .foregroundStyle(model.pinNote == nil ? SystemMenuStyle.ink : SystemMenuStyle.stop)
+                    .accessibilityIdentifier("pin-prompt")
+                HStack(spacing: 10 * s) {
+                    ForEach(0..<4, id: \.self) { index in
+                        Circle().fill(index < model.pin.count ? SystemMenuStyle.ink : Color.clear)
+                            .overlay(Circle().strokeBorder(SystemMenuStyle.ink, lineWidth: 1.5))
+                            .frame(width: 11 * s, height: 11 * s)
+                    }
                 }
-            }
-            .accessibilityElement().accessibilityLabel("已输入 \(model.pin.count) 位").accessibilityIdentifier("pin-dots")
-            VStack(spacing: 4 * s) {
-                ForEach(Self.keys, id: \.self) { row in
-                    HStack(spacing: 4 * s) {
-                        ForEach(row, id: \.self) { key in keyButton(key) }
+                .accessibilityElement().accessibilityLabel("已输入 \(model.pin.count) 位").accessibilityIdentifier("pin-dots")
+                VStack(spacing: 4 * s) {
+                    ForEach(Self.keys, id: \.self) { row in
+                        HStack(spacing: 4 * s) {
+                            ForEach(row, id: \.self) { key in keyButton(key, height: keyHeight) }
+                        }
                     }
                 }
             }
+            .padding(.horizontal, 30 * s).padding(.vertical, 6 * s)
+            .frame(width: proxy.size.width, height: proxy.size.height)
         }
-        .padding(.horizontal, 30 * s).padding(.vertical, 6 * s)
-        .frame(maxHeight: .infinity)
     }
-    private func keyButton(_ key: String) -> some View {
+    private func keyButton(_ key: String, height: Double) -> some View {
         let id = "pin.\(key)"
         let shape = RoundedRectangle(cornerRadius: 7 * s, style: .continuous)
         return Button { model.focus = id; press(key) } label: {
@@ -1442,12 +1890,12 @@ private struct PinPage: View {
                 else if key == "ok" { Image(systemName: "checkmark") }
                 else { Text(key) }
             }
-            .font(.system(size: 12 * s, weight: .bold, design: .rounded))
-            .frame(maxWidth: .infinity).frame(height: 24 * s)
+            .font(.system(size: whole ? max(15, 12 * s) : 12 * s, weight: .bold, design: .rounded))
+            .frame(maxWidth: .infinity).frame(height: height)
             .foregroundStyle(key == "ok" ? .white : SystemMenuStyle.ink)
             .background(shape.fill(key == "ok" ? SystemMenuStyle.go : SystemMenuStyle.tile))
             .overlay(shape.strokeBorder(SystemMenuStyle.tileEdge.opacity(0.5), lineWidth: 1))
-            .overlay { if model.focus == id { MenuCursorRing(shape: shape, s: s) } }
+            .overlay { if model.showsCursor(on: id, whole: whole, drawn: screenStyle.isDrawn) { MenuCursorRing(shape: shape, s: s) } }
         }
         .buttonStyle(MenuPressStyle())
         .accessibilityLabel(key == "del" ? String(localized: "删除") : key == "ok" ? String(localized: "确定") : key)
@@ -1486,6 +1934,15 @@ private struct PinPage: View {
             if ConsoleSettings.shared.parental.unlocks(entered) {
                 model.unlocked = true
                 model.replace(with: .parentalRestrictions)
+            } else {
+                model.pinNote = String(localized: "密码不对")
+                ConsoleHaptics.shared.play(.sliderStop, .press)
+            }
+        case .format:
+            if ConsoleSettings.shared.parental.unlocks(entered) {
+                // Back on 格式化主机, its two questions come at once.
+                model.pop()
+                FormatPage.ask(model: model, ctx: ctx)
             } else {
                 model.pinNote = String(localized: "密码不对")
                 ConsoleHaptics.shared.play(.sliderStop, .press)
@@ -1648,6 +2105,7 @@ private struct DataPage: View {
     @ObservedObject var model: ConsoleAppModel
     var ctx: ConsoleAppContext
     var s: Double
+    @Environment(\.appPageFromTop) private var fromTop
     private var items: [(String, ConsoleAppModel.Page)] {
         [("data.software", .dataSoftware), ("data.states", .dataStates), ("data.storage", .dataStorage), ("data.sync", .dataSync), ("data.backup", .dataBackup)]
             + (AzaharSession.isCoreAvailable && !ctx.testFiles.isEmpty ? [("data.tests", .dataTests)] : [])
@@ -1661,7 +2119,7 @@ private struct DataPage: View {
             }
         }
         .padding(.horizontal, 14 * s).padding(.vertical, 10 * s)
-        .frame(maxHeight: .infinity)
+        .frame(maxHeight: .infinity, alignment: fromTop ? .top : .center)
     }
     private func note(_ id: String) -> String? {
         switch id {
@@ -1802,10 +2260,11 @@ private struct StatesPage: View {
         var list: [Entry] = []
         for game in ctx.games {
             let file = gameFile(game)
-            // Every 存档位 with something in it (the first keeps the id it had).
+            // Every 存档位 with something in it (the first keeps the id it had),
+            // each with its number, the first too (as 存档位's page counts them).
             for slot in SaveStates.usedSlots(for: file).sorted() {
                 let manual = SaveStates.manual(for: file, slot: slot)
-                list.append(Entry(id: slot == 1 ? "state.m.\(game.id)" : "state.m\(slot).\(game.id)", title: slot == 1 ? game.title : "\(game.title) · \(slot)", kind: "即时存档", url: manual,
+                list.append(Entry(id: slot == 1 ? "state.m.\(game.id)" : "state.m\(slot).\(game.id)", title: "\(game.title) · \(slot)", kind: "即时存档", url: manual,
                                   date: SaveStates.readInfo(for: manual)?.saved, bytes: fileSize(manual)))
             }
             let resume = SaveStates.resume(for: file)
@@ -1814,7 +2273,46 @@ private struct StatesPage: View {
                                   date: SaveStates.resumeDate(for: file), bytes: fileSize(resume)))
             }
         }
+        // The states of games no longer in the library (deleting a card keeps
+        // them, for the same file imported again): listed after the rest, so
+        // what the storage page counts can be found here and given back.
+        let kept = Set(ctx.games.map { SaveStates.base(gameFile($0)) })
+        let names = ((try? FileManager.default.contentsOfDirectory(atPath: SaveStates.folder.path)) ?? []).sorted()
+        for name in names where name.hasSuffix(".state") {
+            let resume = name.hasSuffix(".resume.state")
+            var base = String(name.dropLast(resume ? ".resume.state".count : ".state".count))
+            var slot = 1
+            if !resume, let mark = base.range(of: ".s", options: .backwards), let n = Int(base[mark.upperBound...]), n >= 2, n <= StateSlots.most {
+                slot = n
+                base = String(base[..<mark.lowerBound])
+            }
+            guard !base.isEmpty, !kept.contains(base) else { continue }
+            let url = SaveStates.folder.appendingPathComponent(name)
+            let title = String(localized: "\(Self.formerTitle(base))（已不在游戏库里）")
+            // (Each 存档位 with its number, the first too, as the 存档位 page counts them.)
+            list.append(Entry(id: "state.gone.\(name)", title: resume ? title : "\(title) · \(slot)", kind: resume ? "继续进度" : "即时存档", url: url,
+                              date: SaveStates.readInfo(for: url)?.saved, bytes: fileSize(url)))
+        }
+        // A 继续上次 another version of the core saved, kept aside by the play
+        // view (no longer offered, not read): listed too, so that what it
+        // takes can be seen here and given back.
+        for name in names where name.hasSuffix(".resume.state.kept") {
+            let base = String(name.dropLast(".resume.state.kept".count))
+            guard !base.isEmpty else { continue }
+            let url = SaveStates.folder.appendingPathComponent(name)
+            let owner = ctx.games.first { SaveStates.base(gameFile($0)) == base }?.title ?? Self.formerTitle(base)
+            let title = String(localized: "\(owner)（另一个版本的核心存的，现在读不了）")
+            list.append(Entry(id: "state.kept.\(name)", title: title, kind: "继续进度", url: url,
+                              date: SaveStates.readInfo(for: url)?.saved, bytes: fileSize(url)))
+        }
         return list
+    }
+    /// The name a game gone from the library had: 游戏记录 keeps it (by the
+    /// copy's name, whose stem the states share), else a short form of its id.
+    private static func formerTitle(_ base: String) -> String {
+        let logged = PlayLog.shared.entries.values.first { $0.id.hasPrefix(base + ".") }?.title
+        if let logged, !logged.isEmpty, logged != base { return logged }
+        return String(localized: "已删除的游戏 \(String(base.prefix(6)))")
     }
     var body: some View {
         let list = entries
@@ -1824,11 +2322,20 @@ private struct StatesPage: View {
             if list.isEmpty { AppNote(text: String(localized: "还没有即时存档。游戏里按 HOME，点「保存进度」就会存一个。"), s: s) }
             ForEach(list) { entry in
                 AppRow(id: entry.id, title: "\(entry.title) · \(shownName(entry.kind))", s: s, model: model, action: { delete(entry) }) {
-                    AppValue(text: [entry.date?.formatted(date: .numeric, time: .shortened), sizeText(entry.bytes)].compactMap { $0 }.joined(separator: " · "), s: s, opens: false)
+                    // What a touch on the row does, at its end: it deletes
+                    // (asked first). It read as a line to look at.
+                    HStack(spacing: 6 * s) {
+                        AppValue(text: [entry.date?.formatted(date: .numeric, time: .shortened), sizeText(entry.bytes)].compactMap { $0 }.joined(separator: " · "), s: s, opens: false)
+                        if !settings.parental.restrictDelete {
+                            Image(systemName: "trash").font(.system(size: 12 * s, weight: .semibold)).foregroundStyle(SystemMenuStyle.inkSoft)
+                                .accessibilityHidden(true)
+                        }
+                    }
                 }
+                .accessibilityHint(settings.parental.restrictDelete ? Text("家长控制限制了删除") : Text("删除（会先问一次）"))
             }
             if !list.isEmpty {
-                AppNote(text: settings.parental.restrictDelete ? String(localized: "家长控制限制了删除。") : String(localized: "点一项可以删除它。"), s: s)
+                AppNote(text: settings.parental.restrictDelete ? String(localized: "家长控制限制了删除。") : String(localized: "点一项可以删除它（会先问一次）。"), s: s)
             }
         }
     }
@@ -2007,28 +2514,40 @@ private struct NamePage: View {
 private struct BirthdayPage: View {
     @ObservedObject var model: ConsoleAppModel
     var s: Double
+    /// Over the whole display no keys are drawn: the note speaks of touch only.
+    @Environment(\.appWhole) private var whole
     var body: some View {
         register()
         return AppScroll(model: model, s: s) {
-            AppNote(text: String(localized: "用十字键左右，或者点箭头。生日那天，有的软件会祝你生日快乐。"), s: s)
+            AppNote(text: whole ? String(localized: "点箭头改月和日。生日那天，有的软件会祝你生日快乐。")
+                                : String(localized: "用十字键左右，或者点箭头。生日那天，有的软件会祝你生日快乐。"), s: s)
             AppRow(id: "birthday.month", title: String(localized: "月"), s: s, interactive: true, model: model, action: nil) {
-                AppStepper(text: String(localized: "\(model.draft.birthMonth) 月"), s: s) { model.draft.stepBirthday(month: $0); ConsoleSounds.shared.play(.move) }
+                AppStepper(text: String(localized: "\(model.draft.birthMonth) 月"), s: s) { step(month: $0) }
             }
             AppRow(id: "birthday.day", title: String(localized: "日"), s: s, interactive: true, model: model, action: nil) {
-                AppStepper(text: String(localized: "\(model.draft.birthDay) 日"), s: s) { model.draft.stepBirthday(day: $0); ConsoleSounds.shared.play(.move) }
+                AppStepper(text: String(localized: "\(model.draft.birthDay) 日"), s: s) { step(day: $0) }
             }
         }
+    }
+    private func step(month delta: Int) { model.draft.stepBirthday(month: delta); keep(); ConsoleSounds.shared.play(.move) }
+    private func step(day delta: Int) { model.draft.stepBirthday(day: delta); keep(); ConsoleSounds.shared.play(.move) }
+    /// 用户信息 keeps the birthday as it is changed, as it keeps the country
+    /// (返回 lost it: only 确定 kept it); the setup keeps it at 完成.
+    private func keep() {
+        guard model.page == .profileBirthday else { return }
+        ConsoleSettings.shared.profile.birthMonth = model.draft.birthMonth
+        ConsoleSettings.shared.profile.birthDay = model.draft.birthDay
+        model.say(String(localized: "生日：\(model.draft.birthdayText)"))
     }
     private func register() {
         // Only the page on screen says what it holds (a page on its way
         // out can still be drawn once more).
         guard model.page == .profileBirthday || model.page == .setupBirthday else { return }
-        let right = model.page == .setupBirthday || model.page == .profileBirthday
+        let right = model.page == .setupBirthday
         model.layout = [["birthday.month"], ["birthday.day"], right ? [ConsoleAppModel.barLeft, ConsoleAppModel.barRight] : [ConsoleAppModel.barLeft]]
         model.handlers = [ConsoleAppModel.barLeft: { model.pop() },
                           ConsoleAppModel.barRight: { AppPageView.rightButton(model: model)?.action() }]
-        model.adjusters = ["birthday.month": { model.draft.stepBirthday(month: $0); ConsoleSounds.shared.play(.move) },
-                           "birthday.day": { model.draft.stepBirthday(day: $0); ConsoleSounds.shared.play(.move) }]
+        model.adjusters = ["birthday.month": { step(month: $0) }, "birthday.day": { step(day: $0) }]
         model.registered(initial: "birthday.month")
     }
 }
@@ -2252,13 +2771,18 @@ private struct CirclePadPage: View {
     var ctx: ConsoleAppContext
     var s: Double
     @ObservedObject private var settings = ConsoleSettings.shared
+    /// Over the whole display no console's stick is drawn: a small one to
+    /// drag, and the note says so (it asked for the console's stick).
+    @Environment(\.appWhole) private var whole
     var body: some View {
         register()
         return AppScroll(model: model, s: s) {
-            AppNote(text: String(localized: "推一推掌机的摇杆（或外接手柄的左摇杆），上屏显示它推到了哪里。死区是中间不算数的范围：摇杆回不到正中时调大一点。"), s: s)
+            AppNote(text: whole ? String(localized: "拖一拖下面的小摇杆（或推外接手柄的左摇杆），上屏显示它推到了哪里。死区是中间不算数的范围：摇杆回不到正中时调大一点。")
+                                : String(localized: "推一推掌机的摇杆（或外接手柄的左摇杆），上屏显示它推到了哪里。死区是中间不算数的范围：摇杆回不到正中时调大一点。"), s: s)
             AppRow(id: "stick.deadzone", title: String(localized: "死区"), s: s, interactive: true, model: model, action: nil) {
                 AppStepper(text: "\(Int((settings.stickDeadzone * 100).rounded()))%", s: s) { adjust($0) }
             }
+            if whole { TrialStick(s: s) }
         }
     }
     private func adjust(_ delta: Int) {
@@ -2355,6 +2879,9 @@ private struct MicPage: View {
     /// The iPhone's microphone, on while this page is.
     @ObservedObject private var mic = MicListener.shared
     var s: Double
+    /// Over the whole display no console's MIC is drawn: a key here to hold,
+    /// and the words say so (they asked for the console's MIC).
+    @Environment(\.appWhole) private var whole
     var body: some View {
         register()
         return VStack(spacing: 10 * s) {
@@ -2364,6 +2891,7 @@ private struct MicPage: View {
                 .multilineTextAlignment(.center)
                 .accessibilityIdentifier("mic-state")
             AppNote(text: note, s: s)
+            if whole { MicHoldKey(session: session, s: s) }
         }
         .padding(.horizontal, 16 * s)
         .frame(maxHeight: .infinity)
@@ -2374,15 +2902,17 @@ private struct MicPage: View {
         switch mic.access {
         case .granted, .unknown: return String(localized: "对着 iPhone 吹气")
         case .denied: return String(localized: "麦克风没打开：设置 › Zero EMU › 麦克风")
-        case .unavailable: return String(localized: "按住掌机上的 MIC 吹气")
+        case .unavailable: return whole ? String(localized: "按住下面的 MIC，当作吹气") : String(localized: "按住掌机上的 MIC 吹气")
         }
     }
     private var note: String {
         switch mic.access {
         case .unavailable:
-            return String(localized: "这里没有麦克风：按住掌机上的 MIC，主机就收到一阵吹气的声音，要吹气的软件用它。")
+            return whole ? String(localized: "这里没有麦克风：按住下面的 MIC，主机就收到一阵吹气的声音，要吹气的软件用它。")
+                         : String(localized: "这里没有麦克风：按住掌机上的 MIC，主机就收到一阵吹气的声音，要吹气的软件用它。")
         default:
-            return String(localized: "对着 iPhone 吹气（箭头指着掌机上的 MIC；iPhone 的麦克风在 USB-C 口旁边），或者按住 MIC 孔，主机都收到一阵吹气的声音。Zero EMU 只听有没有在吹，不录音。")
+            return whole ? String(localized: "对着 iPhone 吹气（iPhone 的麦克风在 USB-C 口旁边），或者按住下面的 MIC，主机都收到一阵吹气的声音。Zero EMU 只听有没有在吹，不录音。")
+                         : String(localized: "对着 iPhone 吹气（箭头指着掌机上的 MIC；iPhone 的麦克风在 USB-C 口旁边），或者按住 MIC 孔，主机都收到一阵吹气的声音。Zero EMU 只听有没有在吹，不录音。")
         }
     }
     private func register() {
@@ -2438,13 +2968,18 @@ private struct Screen3DPage: View {
     @ObservedObject var session: DemoSession
     var s: Double
     @ObservedObject private var settings = ConsoleSettings.shared
+    /// Over the whole display no console's slider is drawn: one here to
+    /// drag, and the note says so (it asked for the upper screen's slider).
+    @Environment(\.appWhole) private var whole
     var body: some View {
         register()
         return AppScroll(model: model, s: s) {
             AppInfoLine(title: String(localized: "3D 滑块"), value: session.depth3D == 0 ? String(localized: "关") : "\(Int((session.depth3D * 100).rounded()))%", s: s)
+            if whole { Trial3DSlider(session: session, s: s) }
             AppNote(text: settings.parental.restrict3D
                     ? String(localized: "家长控制限制了 3D 影像：滑块推不上去。")
-                    : String(localized: "推一推上屏右边的 3D 滑块，上屏的测试图分成红蓝两层。戴红蓝眼镜看，离得越远的越靠后。拉到底是 2D。"), s: s)
+                    : (whole ? String(localized: "拖一拖上面的 3D 滑块，上屏的测试图分成红蓝两层。戴红蓝眼镜看，离得越远的越靠后。拉到底是 2D。")
+                             : String(localized: "推一推上屏右边的 3D 滑块，上屏的测试图分成红蓝两层。戴红蓝眼镜看，离得越远的越靠后。拉到底是 2D。")), s: s)
         }
     }
     private func register() {
@@ -2455,6 +2990,142 @@ private struct Screen3DPage: View {
         model.handlers = [ConsoleAppModel.barLeft: { model.pop() }]
         model.adjusters = [:]
         model.registered(initial: ConsoleAppModel.barLeft)
+    }
+}
+
+// MARK: Stand-ins over the whole display
+
+/// 摇杆 over the whole display, where no console's stick is drawn: a small
+/// one to drag. It tells the upper screen's picture as the stick does
+/// (StickProbe); nothing goes to software.
+private struct TrialStick: View {
+    var s: Double
+    @State private var knob = CGSize.zero
+    var body: some View {
+        let radius = 44 * s
+        ZStack {
+            Circle().fill(SystemMenuStyle.tile)
+            Circle().strokeBorder(SystemMenuStyle.tileEdge, lineWidth: 1.5)
+            Circle().fill(SystemMenuStyle.inkSoft.opacity(0.85)).frame(width: radius * 0.9, height: radius * 0.9)
+                .overlay(Circle().strokeBorder(SystemMenuStyle.ink.opacity(0.4), lineWidth: 1))
+                .offset(knob)
+        }
+        .frame(width: radius * 2, height: radius * 2)
+        .contentShape(Circle())
+        .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+            var x = Double(drag.location.x) - radius, y = Double(drag.location.y) - radius
+            let length = (x * x + y * y).squareRoot()
+            if length > radius { x *= radius / length; y *= radius / length }
+            knob = CGSize(width: x, height: y)
+            StickProbe.shared.report(Point(x: x / radius, y: y / radius))
+        }.onEnded { _ in
+            withAnimation(.easeOut(duration: 0.2)) { knob = .zero }
+            StickProbe.shared.report(Point(x: 0, y: 0))
+        })
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 6 * s)
+        .accessibilityElement()
+        .accessibilityLabel(Text("试一试的摇杆"))
+        .accessibilityIdentifier("trial-stick")
+    }
+}
+
+/// 3D 画面 over the whole display, where no console's slider is drawn: one
+/// to drag across (the console's own 3D slider, as pushing it would set it;
+/// parental controls keep it down).
+private struct Trial3DSlider: View {
+    @ObservedObject var session: DemoSession
+    var s: Double
+    @ScreenStyle private var style
+    var body: some View {
+        let restricted = ConsoleSettings.shared.parental.restrict3D
+        HStack(spacing: 10 * s) {
+            Text("3D").font(.system(size: AppMetrics.text(11, s), weight: .heavy, design: .rounded)).foregroundStyle(SystemMenuStyle.ink)
+            GeometryReader { proxy in
+                let width = Double(proxy.size.width)
+                ZStack(alignment: .leading) {
+                    Capsule().fill(SystemMenuStyle.tileEdge.opacity(0.5)).frame(height: 4)
+                    Capsule().fill(style.isDrawn ? SystemMenuStyle.ink.opacity(0.7) : SystemMenuStyle.accent).frame(width: max(0, width * session.depth3D), height: 4)
+                    knob.offset(x: max(0, width - 13) * session.depth3D)
+                }
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                    session.setDepth3D(min(1, max(0, Double(drag.location.x) / max(1, width))))
+                })
+            }
+            .frame(height: AppMetrics.touch)
+        }
+        .padding(.horizontal, 10 * s)
+        .opacity(restricted ? 0.45 : 1)
+        .allowsHitTesting(!restricted)
+        .accessibilityElement()
+        .accessibilityLabel(Text("3D 滑块"))
+        .accessibilityValue(Text("\(Int((session.depth3D * 100).rounded()))%"))
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: session.setDepth3D(min(1, session.depth3D + 0.1))
+            case .decrement: session.setDepth3D(max(0, session.depth3D - 0.1))
+            @unknown default: break
+            }
+        }
+        .accessibilityIdentifier("trial-3d-slider")
+    }
+    /// The console's knob, in the look (the first drawing's as a plain white one).
+    @ViewBuilder private var knob: some View {
+        if style.isDrawn {
+            StyleSliderKnob(style: style)
+        } else {
+            RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.white)
+                .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(SystemMenuStyle.ink.opacity(0.35), lineWidth: 1))
+                .frame(width: 13, height: 19)
+        }
+    }
+}
+
+/// 麦克风测试 over the whole display, where no console's MIC is drawn: a key
+/// held as the MIC hole is (the console hears a breath while it is held).
+private struct MicHoldKey: View {
+    @ObservedObject var session: DemoSession
+    var s: Double
+    @ScreenStyle private var style
+    @State private var held = false
+    var body: some View {
+        HStack(spacing: 6 * s) {
+            Image(systemName: "mic.fill").font(.system(size: AppMetrics.text(12, s), weight: .bold))
+            Text("MIC").font(.system(size: AppMetrics.text(13, s), weight: .bold, design: .rounded))
+        }
+        .foregroundStyle(style.isDrawn ? StyleMenuButtonFace.ink(style, primary: held) : Color.white)
+        .frame(width: 120 * s, height: max(AppMetrics.touch, 40 * s))
+        .background {
+            if style.isDrawn {
+                StyleMenuButtonFace(style: style, primary: held)
+            } else {
+                Capsule().fill(held ? SystemMenuStyle.go : SystemMenuStyle.inkSoft)
+            }
+        }
+        .contentShape(Capsule())
+        .gesture(DragGesture(minimumDistance: 0).onChanged { _ in
+            guard !held else { return }
+            held = true
+            session.setMicBlowing(true)
+        }.onEnded { _ in
+            held = false
+            session.setMicBlowing(false)
+        })
+        .onDisappear { if held { held = false; session.setMicBlowing(false) } }
+        .accessibilityElement()
+        .accessibilityLabel(Text("按住当作吹气"))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction {
+            // (VoiceOver cannot hold: a breath of a second.)
+            session.setMicBlowing(true)
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                session.setMicBlowing(false)
+            }
+        }
+        .accessibilityIdentifier("trial-mic")
     }
 }
 
@@ -2494,14 +3165,36 @@ private struct BrightnessPage: View {
             AppRow(id: "brightness.level", title: String(localized: "亮度"), s: s, interactive: true, model: model, action: nil) {
                 AppStepper(text: "\(level) / 5", s: s) { step($0) }
             }
-            HStack(spacing: 4 * s) {
-                ForEach(1...5, id: \.self) { index in
-                    RoundedRectangle(cornerRadius: 3 * s).fill(index <= level ? SystemMenuStyle.accent : SystemMenuStyle.tileEdge.opacity(0.5))
-                        .frame(height: 8 * s + Double(index) * 2 * s)
+            // The five bars are what they look like: a bar touched is that
+            // level, and a finger moved along them goes with it (they were
+            // only drawn; the arrows above were the only way).
+            GeometryReader { proxy in
+                HStack(spacing: 4 * s) {
+                    ForEach(1...5, id: \.self) { index in
+                        RoundedRectangle(cornerRadius: 3 * s).fill(index <= level ? SystemMenuStyle.accent : SystemMenuStyle.tileEdge.opacity(0.5))
+                            .frame(height: 8 * s + Double(index) * 2 * s)
+                            .frame(maxHeight: .infinity, alignment: .bottom)
+                    }
+                }
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { touch in
+                    let along = Double(touch.location.x) / max(1, Double(proxy.size.width))
+                    set(min(5, max(1, Int(along * 5) + 1)))
+                })
+            }
+            .frame(height: max(AppMetrics.touch, 20 * s))
+            .padding(.horizontal, 10 * s)
+            .accessibilityElement()
+            .accessibilityLabel(Text("亮度"))
+            .accessibilityValue(Text(verbatim: "\(level) / 5"))
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: step(1)
+                case .decrement: step(-1)
+                @unknown default: break
                 }
             }
-            .frame(height: 20 * s, alignment: .bottom)
-            .padding(.horizontal, 10 * s)
+            .accessibilityIdentifier("brightness-bars")
             if ConsoleSettings.shared.powerSaving { AppNote(text: String(localized: "省电模式开着：最亮也只有 75%。"), s: s) }
         }
     }
@@ -2509,6 +3202,13 @@ private struct BrightnessPage: View {
         let level = min(5, max(1, BrightnessSteps.level(for: brightness) + delta))
         brightness = BrightnessSteps.levels[level - 1]
         ConsoleSounds.shared.play(.move)
+    }
+    /// A bar touched (or reached by the finger moving along them).
+    private func set(_ level: Int) {
+        guard level != BrightnessSteps.level(for: brightness) else { return }
+        brightness = BrightnessSteps.levels[level - 1]
+        ConsoleSounds.shared.play(.move)
+        model.focus = "brightness.level"
     }
     private func register() {
         // Only the page on screen says what it holds (a page on its way
@@ -2669,6 +3369,158 @@ private struct HomeRowPage: View {
     }
 }
 
+// MARK: 系统键盘
+
+/// The system keyboard over a text field. Its look is the presentation's
+/// (a window, a sheet), not a page's: the window is dark (LibraryView's
+/// preferredColorScheme), and a page's own light colorScheme does not
+/// reach the keyboard. In the looks, whose pages are light paper, every
+/// field asks for the light keyboard; in 复古 the default stays (dark in
+/// the window, as it always was). UIKit gives a field its appearance as
+/// the field goes into a window: set at the start and when the look
+/// changes, it holds for the fields shown after that.
+enum KeyboardLook {
+    @MainActor static func follow(_ style: AppStyle) {
+        // Not through UITextField's and UITextView's appearance proxies for
+        // now: with them set, UI test runs that typed into a field or a text
+        // view ended on an uncaught Objective-C exception. The keyboard keeps
+        // the window's own look meanwhile.
+        _ = style
+    }
+}
+
+// MARK: 风格
+
+/// Round 33: 风格 — one of four, side by side: 彩铅 (a first start's), 玻璃,
+/// 白, and 复古 (the console as it always was, its 机身配色 with it); at once.
+/// Stored in FoldArc.style.
+private struct StylePage: View {
+    @ObservedObject var model: ConsoleAppModel
+    var s: Double
+    /// The lower screen's width: in a console's screens (the page is in
+    /// 系统设置 there too now) the four cards are drawn a little smaller to
+    /// stand side by side in it (3 × 74 + 88 + 3 × 8 = 334 at the scale,
+    /// wider than the LCD's page).
+    var width: Double
+    private var fit: Double { min(1, max(0.5, (width - 24 * s) / (334 * s))) }
+    /// (Its cursor over the whole display in one of the looks only while
+    /// keys are in use: showsCursor.)
+    @Environment(\.appWhole) private var whole
+    @AppStorage(AppStyle.defaultsKey) private var styleID = AppStyle.first.rawValue
+    private static let looks: [AppStyle] = [.pencil, .glass, .white, .retro]
+    /// The look in use.
+    private var current: AppStyle { AppStyle(rawValue: styleID) ?? AppStyle.first }
+    /// The four side by side as cards (复古 one of them, like the others),
+    /// each a small picture of its handheld, the one in use larger and
+    /// lifted, marked the look's way.
+    var body: some View {
+        register()
+        return AppScroll(model: model, s: s) {
+            HStack(alignment: .top, spacing: 8 * s) {
+                ForEach(Self.looks) { look in card(look) }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 6 * s)
+            AppNote(text: String(localized: "点一下就换。游戏、存档和设置不会动。"), s: s)
+        }
+    }
+    private func card(_ look: AppStyle) -> some View {
+        let on = look.rawValue == styleID
+        let id = "style.\(look.rawValue)"
+        let corner = (on ? 18.0 : 15.0) * s
+        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+        return Button { model.focus = id; choose(look) } label: {
+            VStack(spacing: 8 * s) {
+                StyleMiniHandheld(style: look)
+                    .frame(width: (on ? 88 : 74) * s * fit)
+                    .clipShape(shape)
+                    .background { cardFrame(shape, on: on) }
+                    .overlay { if model.showsCursor(on: id, whole: whole, drawn: current.isDrawn) { MenuCursorRing(shape: shape, s: s) } }
+                cardLabel(look, on: on)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(MenuPressStyle())
+        .accessibilityLabel(look.title)
+        .accessibilityIdentifier("app.\(id)")
+        .accessibilityAddTraits(on ? [.isSelected] : [])
+        .id(id)
+    }
+    /// The card's edge, drawn the way of the look in use.
+    @ViewBuilder private func cardFrame(_ shape: RoundedRectangle, on: Bool) -> some View {
+        switch current {
+        case .pencil:
+            ZStack {
+                if on { PencilShadow().opacity(0.55).frame(height: 22 * s).frame(maxHeight: .infinity, alignment: .bottom).offset(y: 10 * s).padding(.horizontal, -8 * s) }
+                shape.fill(StylePaint.paper)
+                shape.stroke(StylePaint.graphite.opacity(on ? 1 : 0.55), lineWidth: on ? 1.5 : 1.25)
+            }
+        case .glass:
+            shape.fill(Color.white)
+                .shadow(color: StylePaint.navy.opacity(on ? 0.18 : 0.06), radius: on ? 17 : 5, x: 0, y: on ? 18 : 4)
+                .overlay(shape.stroke(StylePaint.navy.opacity(0.12), lineWidth: 0.5))
+        case .white:
+            shape.fill(Color.white)
+                .shadow(color: Color.black.opacity(on ? 0.12 : 0), radius: on ? 18 : 0, x: 0, y: on ? 16 : 0)
+                .overlay(shape.stroke(Color.black.opacity(on ? 0.12 : 0.14), lineWidth: 0.5))
+        case .retro:
+            // 复古's page in 主题's colours, as its other menus are (it was
+            // drawn 白's way): a tile, the one in use ringed in the accent.
+            shape.fill(SystemMenuStyle.tile)
+                .shadow(color: SystemMenuStyle.ink.opacity(0.2), radius: 0, y: 1.5 * s)
+                .overlay(shape.strokeBorder(on ? SystemMenuStyle.accent : SystemMenuStyle.tileEdge.opacity(0.5), lineWidth: on ? 2 : 1))
+        }
+    }
+    /// Its name under it, and 在用 under the one in use.
+    @ViewBuilder private func cardLabel(_ look: AppStyle, on: Bool) -> some View {
+        VStack(spacing: 2 * s) {
+            switch current {
+            case .pencil:
+                Text(look.title).font(.system(size: (on ? 16 : 15) * s, weight: on ? .bold : .regular))
+                    .foregroundStyle(on ? StylePaint.graphite : SystemMenuStyle.inkSoft)
+                    .padding(.horizontal, 8 * s)
+                    .background { if on { PencilMarker().padding(.top, 3 * s) } }
+            case .glass:
+                HStack(spacing: 6 * s) {
+                    if on {
+                        Image(systemName: "checkmark").font(.system(size: 9 * s, weight: .heavy)).foregroundStyle(Color.white)
+                            .frame(width: 18 * s, height: 18 * s).background(Circle().fill(StylePaint.accent))
+                    }
+                    Text(look.title).font(.system(size: (on ? 16 : 15) * s, weight: on ? .semibold : .regular))
+                        .foregroundStyle(on ? SystemMenuStyle.ink : SystemMenuStyle.inkSoft)
+                }
+            case .white:
+                Text(look.title).font(.system(size: (on ? 18 : 16) * s, design: .serif))
+                    .foregroundStyle(on ? Color.black : SystemMenuStyle.inkSoft)
+            case .retro:
+                Text(look.title).font(.system(size: (on ? 16 : 15) * s, weight: on ? .bold : .semibold, design: .rounded))
+                    .foregroundStyle(on ? SystemMenuStyle.accent : SystemMenuStyle.inkSoft)
+            }
+            Text(on ? String(localized: "在用") : " ").font(.system(size: 12 * s, weight: current == .glass ? .semibold : .regular, design: current == .retro ? .rounded : .default))
+                .foregroundStyle(current == .glass ? StylePaint.accent : SystemMenuStyle.inkSoft)
+        }
+    }
+    private func choose(_ style: AppStyle) {
+        guard style.rawValue != styleID else { return }
+        styleID = style.rawValue
+        KeyboardLook.follow(style)
+        ConsoleSounds.shared.play(.select)
+        NSLog("[style] %@", style.rawValue)
+        model.say(String(localized: "风格：\(style.title)"))
+    }
+    private func register() {
+        guard model.page == .style else { return }
+        let ids = Self.looks.map { "style.\($0.rawValue)" }
+        model.layout = [ids, [ConsoleAppModel.barLeft]]
+        var handlers: [String: () -> Void] = [ConsoleAppModel.barLeft: { model.pop() }]
+        for style in Self.looks { handlers["style.\(style.rawValue)"] = { choose(style) } }
+        model.handlers = handlers
+        model.adjusters = [:]
+        // The cursor starts on the one in use.
+        model.registered(initial: "style.\(current.rawValue)")
+    }
+}
+
 // MARK: 画面滤镜, 手柄
 
 /// 画面滤镜: one of five, at once (the upper screen shows it on a picture).
@@ -2714,6 +3566,8 @@ struct FilterTopCard: View {
     @ObservedObject var model: ConsoleAppModel
     var s: Double
     @AppStorage(ScreenFilter.defaultsKey) private var filterID = ScreenFilter.sharp.rawValue
+    /// Over the whole display its words never under a caption's size.
+    @Environment(\.appWhole) private var whole
     var body: some View {
         let chosen = ScreenFilter(rawValue: filterID) ?? .sharp
         let focused = model.focus.flatMap { focus in ScreenFilter.allCases.first { "filter.\($0.rawValue)" == focus } }
@@ -2735,10 +3589,10 @@ struct FilterTopCard: View {
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5 * s) {
                 Text(filter.title).font(.system(size: 17 * s, weight: .bold, design: .rounded))
-                Text(filter.summary).font(.system(size: 9.5 * s, weight: .medium)).foregroundStyle(SystemMenuStyle.inkSoft)
+                Text(filter.summary).font(.system(size: AppMetrics.text(9.5, s, whole: whole), weight: .medium)).foregroundStyle(SystemMenuStyle.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(filter == chosen ? "现在用的滤镜" : "按 A 换成这个")
-                    .font(.system(size: 9.5 * s, weight: .bold)).foregroundStyle(filter == chosen ? SystemMenuStyle.go : SystemMenuStyle.accent)
+                    .font(.system(size: AppMetrics.text(9.5, s, whole: whole), weight: .bold)).foregroundStyle(filter == chosen ? SystemMenuStyle.go : SystemMenuStyle.accent)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -3002,9 +3856,12 @@ private struct SyncPage: View {
                     AppValue(text: sync.iCloudAvailable ? "" : String(localized: "还不能用"), s: s, opens: false)
                 }
             }
-            AppRow(id: "sync.place.folder", title: String(localized: "存到「文件」里的文件夹"), s: s, selected: sync.place == .folder, model: model, action: { useFolder() }) {
+            // (Ticked only with a folder picked: the tick beside 「选一个」 said
+            // a place was chosen that was not.)
+            let folderChosen = sync.place == .folder && sync.folderName != nil
+            AppRow(id: "sync.place.folder", title: String(localized: "存到「文件」里的文件夹"), s: s, selected: folderChosen, model: model, action: { useFolder() }) {
                 HStack(spacing: 4 * s) {
-                    if sync.place == .folder { Image(systemName: "checkmark").font(.system(size: 10 * s, weight: .bold)).foregroundStyle(SystemMenuStyle.accent) }
+                    if folderChosen { Image(systemName: "checkmark").font(.system(size: 10 * s, weight: .bold)).foregroundStyle(SystemMenuStyle.accent) }
                     AppValue(text: sync.folderName ?? String(localized: "选一个"), s: s)
                 }
             }
@@ -3046,7 +3903,13 @@ private struct SyncPage: View {
             return String(localized: "正在同步 \(min(progress.done + 1, progress.total))/\(progress.total)") + (progress.current.isEmpty ? "" : " · \((progress.current as NSString).lastPathComponent)")
         }
         if let problem = sync.problem { return problem }
+        let chosen = sync.place == .iCloud || sync.folderName != nil
         let place = sync.place == .iCloud ? String(localized: "App 的 iCloud 空间") : (sync.folderName.map { String(localized: "「\($0)」文件夹") } ?? String(localized: "还没选文件夹"))
+        // Off: one sentence, what turning it on does (the time of a run from
+        // before, beside 没开 and 还没选文件夹, said three things at once).
+        guard sync.enabled else {
+            return chosen ? String(localized: "打开以后同步到：\(place)。") : String(localized: "打开时先选一个文件夹，最好在 iCloud 云盘里。")
+        }
         guard let last = sync.lastSync else { return String(localized: "同步到：\(place)") }
         let time = last.formatted(.dateTime.locale(UILanguage.locale).month().day().hour().minute(.twoDigits))
         return String(localized: "同步到：\(place) · 上次 \(time)") + (sync.lastReport.map { String(localized: "：\($0.repaired ? String(localized: "修复，") : "")\($0.summary)") } ?? "")
@@ -3125,7 +3988,7 @@ private struct StateSlotPage: View {
                 let filled = FileManager.default.fileExists(atPath: url.path)
                 let open = StateSlots.canSave(slot: slot, pro: pro.isPro)
                 AppRow(id: "states.slot", title: String(localized: "存档位"), s: s, interactive: true, model: model, action: nil) {
-                    AppStepper(text: "\(slot)", s: s) { step($0, game) }
+                    AppStepper(text: "\(slot)", s: s, ends: ends(slot, used: SaveStates.usedSlots(for: game))) { step($0, game) }
                 }
                 HStack(spacing: 6 * s) {
                     Image(systemName: !open ? "lock.fill" : (filled ? "clock.arrow.circlepath" : "circle.dashed")).font(.system(size: 11 * s, weight: .semibold))
@@ -3142,8 +4005,16 @@ private struct StateSlotPage: View {
                 let usedList = used.map { "\($0)" }.joined(separator: String(localized: "、"))
                 AppNote(text: used.isEmpty ? String(localized: "这个游戏还没有即时存档。") : String(localized: "有进度的存档位：\(usedList)"), s: s)
                     .accessibilityIdentifier("state-slot-used")
+                if !pro.isPro {
+                    // The way to 典藏卡带's page, said as such (it was the
+                    // stepper's › past the free places: the page changed
+                    // under the finger).
+                    AppRow(id: "states.pro", title: String(localized: "存档位 \(ProAccess.freeStateSlots + 1) 起要典藏卡带"), s: s, model: model, action: { model.push(.pro) }) {
+                        AppValue(text: String(localized: "看看"), s: s)
+                    }
+                }
                 AppNote(text: pro.isPro ? String(localized: "存档位不限个数（典藏卡带）。删除某一个里的进度：系统设置 › 数据管理 › 即时存档。")
-                        : String(localized: "前 \(ProAccess.freeStateSlots) 个存档位都能用；更多的要典藏卡带（往后再按一下就是典藏卡带的那一页）。删除某一个里的进度：系统设置 › 数据管理 › 即时存档。"), s: s)
+                        : String(localized: "前 \(ProAccess.freeStateSlots) 个存档位都能用。删除某一个里的进度：系统设置 › 数据管理 › 即时存档。"), s: s)
             } else {
                 AppNote(text: String(localized: "存档位是游戏里用的：现在没有正在运行的游戏。"), s: s)
             }
@@ -3165,13 +4036,31 @@ private struct StateSlotPage: View {
             NSLog("[states] slot %d -> %d", slot, next)
             revision += 1
         case .end: ConsoleHaptics.shared.play(.sliderStop, .press)
-        case .needsPro: model.push(.pro)
+        case .needsPro: model.refuse(String(localized: "存档位 \(ProAccess.freeStateSlots + 1) 起要典藏卡带"))
         }
+    }
+    /// The arrows with nowhere to go from `slot`: back from the first; on
+    /// from the last, or past the free places without 典藏卡带.
+    private func ends(_ slot: Int, used: Set<Int>) -> Set<Int> {
+        var ends: Set<Int> = []
+        if slot <= 1 { ends.insert(-1) }
+        switch StateSlots.step(from: slot, by: 1, pro: pro.isPro, used: used) {
+        case .to: break
+        case .end, .needsPro: ends.insert(1)
+        }
+        return ends
     }
     private func register(_ game: URL?) {
         guard model.page == .stateSlot else { return }
-        model.layout = (game == nil ? [] : [["states.slot"]]) + [[ConsoleAppModel.barLeft]]
-        model.handlers = [ConsoleAppModel.barLeft: { model.pop() }]
+        let offer = game != nil && !pro.isPro
+        // (A row at a time: array literals joined with `+` around choices
+        // are slow for the type checker.)
+        var rows: [[String]] = []
+        if game != nil { rows.append(["states.slot"]) }
+        if offer { rows.append(["states.pro"]) }
+        rows.append([ConsoleAppModel.barLeft])
+        model.layout = rows
+        model.handlers = [ConsoleAppModel.barLeft: { model.pop() }, "states.pro": { model.push(.pro) }]
         if let game { model.adjusters = ["states.slot": { delta in step(delta, game) }] } else { model.adjusters = [:] }
         model.registered(initial: game == nil ? nil : "states.slot")
     }
@@ -3189,6 +4078,8 @@ private struct ProPage: View {
     @ObservedObject private var pro = ProStore.shared
     /// 减弱动态效果: a purchase does not start the box's ceremony by itself.
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// (The plan there is, marked in the look's ink.)
+    @ScreenStyle private var screenStyle
     /// What the last purchase or 恢复购买 came to (kept by the model, so it
     /// is still there after the box and the films).
     private var message: String? {
@@ -3244,7 +4135,7 @@ private struct ProPage: View {
             }
             AppNote(text: String(localized: "月付带铜卡带，年付带银卡带，永久带金卡带，三张各放各的动画。月付、年付的卡带跟着订阅：订阅停了，卡带收回去；再订，卡带回来。金卡带一直在。"), s: s)
                 .accessibilityIdentifier("pro-cards-note")
-            AppNote(text: String(localized: "典藏卡带多出来的（铜、银、金都一样）：全部 \(ShellFinish.allCases.count) 种机身配色（免费 \(ProAccess.freeFinishes) 种）、相机的全部 \(CameraBody.allCases.count) 种机型（免费 \(ProAccess.freeBodies) 种）、每个游戏不限个数的存档位（免费 \(ProAccess.freeStateSlots) 个）、存档同步、TV模式（游戏画面上电视，iPhone 当手柄）、倍速。游戏、存档、备份和别的功能不用典藏卡带。"), s: s)
+            AppNote(text: String(localized: "典藏卡带多出来的（铜、银、金都一样）：全部 \(ShellFinish.allCases.count) 种机身配色（在复古风格里用，免费 \(ProAccess.freeFinishes) 种）、相机的全部 \(CameraBody.allCases.count) 种机型（免费 \(ProAccess.freeBodies) 种）、每个游戏不限个数的存档位（免费 \(ProAccess.freeStateSlots) 个）、存档同步、TV模式（游戏画面上电视，iPhone 当手柄）、倍速。游戏、存档、备份和别的功能不用典藏卡带。"), s: s)
             // (with no price on the page it stays where it was)
             if !selling { renewalNote }
             #if DEBUG
@@ -3255,14 +4146,23 @@ private struct ProPage: View {
             }
             #endif
         }
+        // A purchase that waited for approval (询问购买) or for its payment:
+        // when it comes, it is said as one made here, and its box is opened
+        // (before, only the status line changed, 在等批准 still under it).
+        .onChange(of: pro.holdings.plans) { _, _ in pendingCame() }
+        .onAppear { pendingCame() }
         .task {
             // What is owned is asked again as the page opens (not as a part
             // of this task: leaving the page must not cut the asking short).
             Task { @MainActor in await pro.refresh() }
             await pro.loadOffers()
-            // The prices have come: the cursor onto the first of them, if it
-            // was only where the page had put it.
-            if model.page == .pro, model.focus == nil || model.focus == "pro.restore", let first = self.rows.first { model.focus = first }
+            // The prices have come: the cursor onto the plan there is, else
+            // the first price, if it was only where the page had put it (it
+            // went onto 月付 over a 年付 there was, as if that were the one).
+            if model.page == .pro, model.focus == nil || model.focus == "pro.restore" {
+                let current = self.rows.first { row in pro.holdings.plans.contains { "pro.buy.\($0.rawValue)" == row } }
+                if let place = current ?? self.rows.first { model.place(place) }
+            }
         }
     }
     /// That 月付 and 年付 renew by themselves, when they are charged and how
@@ -3338,10 +4238,18 @@ private struct ProPage: View {
                 // What it is, with its price: how often it renews and that it
                 // can be cancelled, or that it is paid once. Never under a
                 // caption's size and not shrunk: on as many lines as it takes.
-                Text(pro.buying == plan ? String(localized: "正在购买…") : (owned ? String(localized: "现在的方案") : terms(plan)))
-                    .font(.system(size: AppMetrics.text(8, s), weight: .medium)).foregroundStyle(owned ? SystemMenuStyle.go : SystemMenuStyle.inkSoft)
-                    .multilineTextAlignment(.trailing)
-                    .fixedSize(horizontal: false, vertical: true)
+                if owned, pro.buying != plan {
+                    // The plan there is, said plainly and marked (in 白 it
+                    // was a line of small black print like the others).
+                    Label(String(localized: "现在的方案"), systemImage: "checkmark.circle.fill")
+                        .font(.system(size: AppMetrics.text(9.5, s), weight: .bold)).foregroundStyle(screenStyle.isDrawn ? SystemMenuStyle.ink : SystemMenuStyle.go)
+                        .accessibilityIdentifier("pro-current-plan")
+                } else {
+                    Text(pro.buying == plan ? String(localized: "正在购买…") : terms(plan))
+                        .font(.system(size: AppMetrics.text(8, s), weight: .medium)).foregroundStyle(SystemMenuStyle.inkSoft)
+                        .multilineTextAlignment(.trailing)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
     }
@@ -3360,6 +4268,8 @@ private struct ProPage: View {
         guard !pro.holdings.plans.contains(plan) else { model.say(String(localized: "这就是现在的方案")); return }
         ConsoleSounds.shared.play(.select)
         message = nil
+        // (A purchase asked for again is this one's to tell, not one waiting before.)
+        Self.notePending(nil)
         Task { @MainActor in
             switch await pro.buy(plan) {
             case .bought:
@@ -3377,9 +4287,29 @@ private struct ProPage: View {
                     model.push(.unbox)
                 }
             case .cancelled: break
-            case .pending: message = String(localized: "这笔购买在等批准或等付款完成；好了以后会自动开通。")
+            case .pending:
+                Self.notePending(plan)
+                message = String(localized: "这笔购买在等批准或等付款完成；好了以后会自动开通。")
             case .failed(let why): message = String(localized: "没有买成：\(why)")
             }
+        }
+    }
+    /// The plan of a purchase waiting for approval or payment, kept across
+    /// launches (the approval can come days later).
+    private static let pendingKey = "FoldArc.pro.pending"
+    private static func notePending(_ plan: ProPlan?) { UserDefaults.standard.set(plan?.rawValue, forKey: pendingKey) }
+    /// The purchase that waited has come: said, and the box opened as for a
+    /// purchase made here (减弱动态效果 on: only said).
+    private func pendingCame() {
+        guard let raw = UserDefaults.standard.string(forKey: Self.pendingKey), let plan = ProPlan(rawValue: raw),
+              pro.holdings.plans.contains(plan) else { return }
+        Self.notePending(nil)
+        NSLog("[pro] the purchase that waited has come: %@", plan.rawValue)
+        ConsoleSounds.shared.play(.launch)
+        message = String(localized: "\(Cartridge(plan: plan).title)到了，谢谢支持。它就在卡带架上。")
+        if UnboxRun.enabled, !reduceMotion, model.page == .pro {
+            UnboxRun.shared.start(Cartridge(plan: plan))
+            model.push(.unbox)
         }
     }
     private func restore() {
@@ -3435,7 +4365,10 @@ private struct ProPage: View {
         for cartridge in Cartridge.allCases { handlers["pro.reel.\(cartridge.rawValue)"] = { playReel(cartridge) } }
         model.handlers = handlers
         model.adjusters = [:]
-        model.registered(initial: rows.first)
+        // (The plan there is first, where the prices were in when the page
+        // came: 月付 was the cursor's then, over a 年付 there was.)
+        let current = rows.first { row in pro.holdings.plans.contains { "pro.buy.\($0.rawValue)" == row } }
+        model.registered(initial: current ?? rows.first)
     }
 }
 
@@ -3468,7 +4401,7 @@ private struct GoldReelPage: View {
                 }
                 .padding(.horizontal, 6 * s).padding(.vertical, 2 * s)
                 .accessibilityElement(children: .combine)
-                .accessibilityValue(Text(verbatim: "\(reel.cartridge.rawValue).\(reel.key)"))
+                .accessibilityValue(Text(verbatim: ReelSpeech.value("", key: "\(reel.cartridge.rawValue).\(reel.key)")))
                 .accessibilityIdentifier("gold-reel-status")
                 strip
                 AppRow(id: "reel.next", title: String(localized: "下一段"), s: s, model: model, action: { step(1) }) { AppValue(text: "R", s: s, opens: false) }
@@ -3678,7 +4611,7 @@ private struct CartridgePassTopCard: View {
         }
         .padding(.horizontal, 16 * s)
         .accessibilityElement(children: .combine)
-        .accessibilityValue(Text(verbatim: "\(cartridge.rawValue) \(reel.plan.code)\(launch ? " launch" : "")"))
+        .accessibilityValue(Text(verbatim: ReelSpeech.value("", key: "\(cartridge.rawValue) \(reel.plan.code)\(launch ? " launch" : "")")))
         .accessibilityIdentifier("cartridge-pass-top")
     }
 }
@@ -3717,6 +4650,9 @@ private struct CartridgePassPage: View {
 private struct ProTopCard: View {
     var s: Double
     @ObservedObject private var pro = ProStore.shared
+    /// Over the whole display its words never under a caption's size: a
+    /// line too long for the room takes two rather than shrinking.
+    @Environment(\.appWhole) private var whole
     var body: some View {
         HStack(alignment: .center, spacing: 14 * s) {
             // The three cards as they stand on the shelf: bronze, silver, gold
@@ -3736,11 +4672,12 @@ private struct ProTopCard: View {
                 ForEach(lines, id: \.symbol) { line in
                     HStack(spacing: 5 * s) {
                         Image(systemName: line.symbol).font(.system(size: 9 * s, weight: .bold)).foregroundStyle(SystemMenuStyle.accent).frame(width: 13 * s)
-                        Text(line.text).font(.system(size: 10 * s, weight: .medium)).foregroundStyle(SystemMenuStyle.inkSoft).lineLimit(1).minimumScaleFactor(0.7)
+                        Text(line.text).font(.system(size: AppMetrics.text(10, s, whole: whole), weight: .medium)).foregroundStyle(SystemMenuStyle.inkSoft)
+                            .lineLimit(whole ? 2 : 1).minimumScaleFactor(whole ? 1 : 0.7)
                     }
                 }
                 Text(pro.isPro ? String(localized: "已开通") : String(localized: "还没有开通"))
-                    .font(.system(size: 9.5 * s, weight: .bold)).foregroundStyle(pro.isPro ? SystemMenuStyle.go : SystemMenuStyle.accent)
+                    .font(.system(size: AppMetrics.text(9.5, s, whole: whole), weight: .bold)).foregroundStyle(pro.isPro ? SystemMenuStyle.go : SystemMenuStyle.accent)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -3749,7 +4686,7 @@ private struct ProTopCard: View {
         .accessibilityIdentifier("app-top-card")
     }
     private var lines: [(symbol: String, text: String)] {
-        [("paintpalette.fill", String(localized: "全部 \(ShellFinish.allCases.count) 种机身配色")),
+        [("paintpalette.fill", String(localized: "全部 \(ShellFinish.allCases.count) 种机身配色（复古风格）")),
          ("camera.fill", String(localized: "相机的全部 \(CameraBody.allCases.count) 种机型")),
          ("square.stack.3d.up.fill", String(localized: "即时存档的存档位不限个数")),
          ("icloud.fill", String(localized: "存档同步")),
@@ -3914,13 +4851,43 @@ private struct ModesPage: View {
         return kept.isOpen ? kept : .handheld
     }
     private func available(_ item: ScreenLayout) -> Bool { item != .immersive || pads.padName != nil || item == mode }
+    /// An iPhone with no hinge: 掌机模式 is two rows, the console laid out
+    /// for a phone and 掌机模式 · 经典 (PhoneHandheldLook); which is kept.
+    @AppStorage(PhoneHandheldLook.defaultsKey) private var storedLook = PhoneHandheldLook.large.rawValue
+    private var look: PhoneHandheldLook { PhoneHandheldLook(rawValue: storedLook) ?? .large }
+    private static let classicID = "mode.\(ScreenLayout.handheld.rawValue).\(PhoneHandheldLook.classic.rawValue)"
+    /// 掌机模式 · 经典 is the one in use (its row ticked, not 掌机模式's own).
+    private var classicInUse: Bool { ctx.phoneLooks && mode == ScreenLayout.handheld && look == PhoneHandheldLook.classic }
+    private func ticked(_ item: ScreenLayout) -> Bool { item == mode && !(item == ScreenLayout.handheld && classicInUse) }
+    #if os(iOS)
+    /// I-33: on the Duo's cover a game is drawn the cover's one way whatever
+    /// the mode (PlayView's coverGame: only 沉浸模式, with a controller,
+    /// differs there); the mode chosen is the open Duo's.
+    @ObservedObject private var displayRole = DisplayRoleMonitor.shared
+    #endif
+    private var onCover: Bool {
+        #if os(iOS)
+        return displayRole.onCover
+        #else
+        return false
+        #endif
+    }
+    /// What a mode chosen on the cover does (said first there, in place of
+    /// 换了马上生效: a mode chosen there read as one that did nothing).
+    static var coverNote: String { String(localized: "在外屏上换模式，画面不会变（接上手柄时的沉浸模式除外）。这里选的模式，打开 Duo 玩时用。") }
     var body: some View {
         register()
         return AppScroll(model: model, s: s) {
+            if onCover { AppNote(text: Self.coverNote, s: s).accessibilityIdentifier("modes-cover-note") }
             ForEach(ScreenLayout.allCases) { item in
-                ModeRow(mode: item, selected: item == mode, available: available(item), locked: !item.isOpen, s: s, model: model) { choose(item) }
+                ModeRow(mode: item, selected: ticked(item), available: available(item), locked: !item.isOpen, s: s, model: model) { choose(item) }
+                if ctx.phoneLooks, item == ScreenLayout.handheld {
+                    ModeRow(mode: ScreenLayout.handheld, look: PhoneHandheldLook.classic, selected: classicInUse, s: s, model: model) {
+                        choose(ScreenLayout.handheld, look: PhoneHandheldLook.classic)
+                    }
+                }
             }
-            if mode == .handheld, let play = ctx.play {
+            if mode == .handheld, let play = ctx.play, play.hasFold {
                 AppRow(id: "modes.guides", title: String(localized: "屏幕边缘参考线"), s: s, model: model, action: { toggleGuides() }) {
                     AppSwitch(isOn: play.showGuides.wrappedValue, s: s)
                 }
@@ -3955,12 +4922,16 @@ private struct ModesPage: View {
                 }
             }
             if lidRow {
-                AppRow(id: "modes.lid", title: String(localized: "合上掌机（看外屏）"), s: s, model: model, action: { closeLid() }) {
-                    AppValue(text: "", s: s)
+                // (Only an iPhone with no hinge has this row: it has no outer screen; what it sees is the lid.
+                // 「合上掌机」 read as switching it off: it is a look at the lid, the game waiting.)
+                AppRow(id: "modes.lid", title: String(localized: "看看机盖"), s: s, model: model, action: { closeLid() }) {
+                    AppValue(text: String(localized: "游戏先停着"), s: s)
                 }
             }
-            AppNote(text: ctx.play == nil ? String(localized: "在这里选的模式，下次开始游戏时用。游戏里按 HOME 也能换，马上生效。")
-                                          : String(localized: "换了马上生效。下次开始游戏也用这个模式。"), s: s)
+            if !onCover {
+                AppNote(text: ctx.play == nil ? String(localized: "在这里选的模式，下次开始游戏时用。游戏里按 HOME 也能换，马上生效。")
+                                              : String(localized: "换了马上生效。下次开始游戏也用这个模式。"), s: s)
+            }
         }
     }
     private var lidRow: Bool { ctx.play?.closeLid != nil && (mode == .handheld || mode == .tabletop) }
@@ -3977,8 +4948,12 @@ private struct ModesPage: View {
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("modes-tv-status")
     }
-    private func choose(_ item: ScreenLayout) {
-        guard item != mode else { return }
+    /// `next`: which 掌机模式 on an iPhone with no hinge (the row that is
+    /// plain 掌机模式 is the console laid out for a phone).
+    private func choose(_ item: ScreenLayout, look next: PhoneHandheldLook = .large) {
+        let looks = ctx.phoneLooks && item == ScreenLayout.handheld
+        let sameLook = !looks || next == look
+        guard item != mode || !sameLook else { return }
         // TV模式 is Zero EMU Pro's: its row opens Pro's page.
         guard item.isOpen else {
             NSLog("[pro] TV模式 asked for without Pro")
@@ -3992,17 +4967,20 @@ private struct ModesPage: View {
         }
         ConsoleSounds.shared.play(.select)
         ConsoleHaptics.shared.play(.smallButton, .press)
-        NSLog("[modes] %@ chosen (%@)", item.rawValue, ctx.play == nil ? "for the next game" : "in the game")
-        if let play = ctx.play {
-            play.setMode(item)
-        } else {
-            storedMode = item.rawValue
-            TVOutput.shared.setTVMode(item == .tv)
+        NSLog("[modes] %@ chosen (%@)", looks ? "\(item.rawValue), \(next.rawValue)" : item.rawValue, ctx.play == nil ? "for the next game" : "in the game")
+        if looks { storedLook = next.rawValue }
+        if item != mode {
+            if let play = ctx.play {
+                play.setMode(item)
+            } else {
+                storedMode = item.rawValue
+                TVOutput.shared.setTVMode(item == .tv)
+            }
         }
         // b41: TV模式 chosen, the cursor goes on to 选电视 (the TV is chosen
         // before one is connected).
         if item == .tv { model.focus = "modes.tvSet" }
-        model.say(String(localized: "换成了「\(item.title)」"))
+        model.say(String(localized: "换成了「\(looks ? next.title : item.title)」"))
     }
     private func toggleGuides() {
         guard let play = ctx.play else { return }
@@ -4038,11 +5016,18 @@ private struct ModesPage: View {
     }
     private func register() {
         guard model.page == .modes else { return }
-        var layout = ScreenLayout.allCases.map { ["mode.\($0.rawValue)"] }
+        var layout: [[String]] = []
         var handlers: [String: () -> Void] = [ConsoleAppModel.barLeft: { model.pop() }]
         var adjusters: [String: (Int) -> Void] = [:]
-        for item in ScreenLayout.allCases { handlers["mode.\(item.rawValue)"] = { choose(item) } }
-        if mode == .handheld, let play = ctx.play {
+        for item in ScreenLayout.allCases {
+            layout.append(["mode.\(item.rawValue)"])
+            handlers["mode.\(item.rawValue)"] = { choose(item) }
+            if ctx.phoneLooks, item == ScreenLayout.handheld {
+                layout.append([Self.classicID])
+                handlers[Self.classicID] = { choose(ScreenLayout.handheld, look: PhoneHandheldLook.classic) }
+            }
+        }
+        if mode == .handheld, let play = ctx.play, play.hasFold {
             layout.append(["modes.guides"])
             handlers["modes.guides"] = { toggleGuides() }
             adjusters["modes.guides"] = { delta in if play.showGuides.wrappedValue != (delta > 0) { toggleGuides() } }
@@ -4070,13 +5055,16 @@ private struct ModesPage: View {
         model.layout = layout + [[ConsoleAppModel.barLeft]]
         model.handlers = handlers
         model.adjusters = adjusters
-        model.registered(initial: "mode.\(mode.rawValue)")
+        model.registered(initial: classicInUse ? Self.classicID : "mode.\(mode.rawValue)")
     }
 }
 
 /// One way to play: its mark, its name and what it is, ticked when chosen.
 private struct ModeRow: View {
     var mode: ScreenLayout
+    /// 掌机模式 · 经典's row, beside 掌机模式's own on an iPhone with no
+    /// hinge (PhoneHandheldLook): its name, what it is, its own id.
+    var look: PhoneHandheldLook? = nil
     var selected: Bool
     /// 11-07: 沉浸模式 with no controller connected cannot be chosen (it
     /// says what it needs instead of what it is).
@@ -4086,20 +5074,78 @@ private struct ModeRow: View {
     var s: Double
     @ObservedObject var model: ConsoleAppModel
     var action: () -> Void
+    /// Over the whole display in one of the looks, a row of the page's list
+    /// like the rows under it (it was a card with a frame and fills of the
+    /// accent): the mode in use ticked in the look's ink and a little larger.
+    @Environment(\.appWhole) private var whole
+    @ScreenStyle private var style
     var body: some View {
-        let id = "mode.\(mode.rawValue)"
+        let id = look.map { "mode.\(mode.rawValue).\($0.rawValue)" } ?? "mode.\(mode.rawValue)"
+        let title = look?.title ?? mode.title, summary = look?.summary ?? mode.summary
+        let symbol = look == PhoneHandheldLook.classic ? "rectangle.split.1x2" : mode.symbol
+        Group {
+            if whole && style.isDrawn {
+                listRow(id: id, title: title, summary: summary, symbol: symbol)
+            } else {
+                card(id: id, title: title, summary: summary, symbol: symbol)
+            }
+        }
+        .id(id)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityHint(available ? summary : String(localized: "要先接上外置手柄"))
+        .accessibilityValue(available ? (locked ? String(localized: "典藏卡带") : "") : String(localized: "没接手柄"))
+        .accessibilityIdentifier("app.\(id)")
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+    }
+    /// What the mode needs before it can be chosen (沉浸模式 with no controller).
+    private var needs: String { String(localized: "要先接上外置手柄（蓝牙或 USB-C）：接上以后，整块屏幕只放游戏的两块屏。") }
+    private func listRow(id: String, title: String, summary: String, symbol: String) -> some View {
+        let focused = model.showsCursor(on: id, whole: whole, drawn: style.isDrawn)
+        return Button { model.focus = id; action() } label: {
+            HStack(spacing: 12 * s) {
+                ZStack {
+                    if style == .pencil {
+                        PencilPatch(color: AppStyle.pencil(for: id), turn: Double(id.count * 11 % 50) - 25).frame(width: 30 * s, height: 30 * s)
+                    }
+                    Image(systemName: symbol).font(.system(size: 17 * s, weight: style == .white ? .light : .regular)).foregroundStyle(SystemMenuStyle.ink)
+                }
+                .frame(width: 30 * s, height: 30 * s)
+                VStack(alignment: .leading, spacing: 2 * s) {
+                    Text(title).font(.system(size: 15.5 * s, weight: selected || focused ? .semibold : .regular)).foregroundStyle(SystemMenuStyle.ink)
+                    Text(available ? summary : needs).font(.system(size: AppMetrics.text(11, s))).foregroundStyle(SystemMenuStyle.inkSoft)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 4 * s)
+                if locked { ProLockBadge(size: 12 * s) }
+                if selected {
+                    Image(systemName: "checkmark").font(.system(size: 15 * s, weight: style == .white ? .regular : .semibold)).foregroundStyle(SystemMenuStyle.ink)
+                }
+            }
+            .scaleEffect(selected ? 1.03 : 1, anchor: .leading)
+            .padding(.horizontal, 12 * s).padding(.vertical, 7 * s)
+            .frame(maxWidth: .infinity, minHeight: max(AppMetrics.touch, 52 * s), alignment: .leading)
+            .background { StyleRowHighlight(style: style, on: focused) }
+            .overlay(alignment: .bottom) { if !focused { StyleRowRule(style: style).padding(.horizontal, 12 * s) } }
+            .contentShape(Rectangle())
+            .opacity(available ? 1 : 0.55)
+        }
+        .buttonStyle(MenuPressStyle())
+    }
+    private func card(id: String, title: String, summary: String, symbol: String) -> some View {
         let shape = RoundedRectangle(cornerRadius: 9 * s, style: .continuous)
-        Button { model.focus = id; action() } label: {
+        return Button { model.focus = id; action() } label: {
             HStack(spacing: 8 * s) {
-                Image(systemName: mode.symbol).font(.system(size: 12 * s, weight: .semibold))
+                Image(systemName: symbol).font(.system(size: 12 * s, weight: .semibold))
                     .frame(width: 26 * s, height: 26 * s)
                     .foregroundStyle(selected ? .white : SystemMenuStyle.ink)
                     .background(selected ? SystemMenuStyle.accent : SystemMenuStyle.paperDeep, in: RoundedRectangle(cornerRadius: 6 * s, style: .continuous))
                 VStack(alignment: .leading, spacing: 1.5 * s) {
-                    Text(mode.title).font(.system(size: AppMetrics.text(10.5, s), weight: .bold, design: .rounded))
+                    Text(title).font(.system(size: AppMetrics.text(10.5, s), weight: .bold, design: .rounded))
                     // What the mode is, whole: at a caption's size it takes
                     // more than the two lines it was cut to (the page scrolls).
-                    Text(available ? mode.summary : String(localized: "要先接上外置手柄（蓝牙或 USB-C）：接上以后，整块屏幕只放游戏的两块屏。"))
+                    Text(available ? summary : needs)
                         .font(.system(size: AppMetrics.text(8, s), weight: .medium)).foregroundStyle(SystemMenuStyle.inkSoft)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
@@ -4118,13 +5164,6 @@ private struct ModeRow: View {
             .opacity(available ? 1 : 0.55)
         }
         .buttonStyle(MenuPressStyle())
-        .id(id)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(mode.title)
-        .accessibilityHint(available ? mode.summary : String(localized: "要先接上外置手柄"))
-        .accessibilityValue(available ? (locked ? String(localized: "典藏卡带") : "") : String(localized: "没接手柄"))
-        .accessibilityIdentifier("app.\(id)")
-        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 }
 
@@ -4142,6 +5181,11 @@ private struct TVSetPage: View {
     var s: Double
     @ObservedObject private var tv = TVOutput.shared
     private static let rows: [[TVSet]] = [Array(TVSet.allCases.prefix(4)), Array(TVSet.allCases.dropFirst(4))]
+    /// In one of the looks the TV in use is marked the look's way and a
+    /// little larger (彩铅 a box drawn round it, 玻璃 and 白 a plate), as the
+    /// camera's bodies are; no frame and tick of colour.
+    @ScreenStyle private var style
+    @Environment(\.appWhole) private var whole
     var body: some View {
         register()
         return AppScroll(model: model, s: s) {
@@ -4178,18 +5222,32 @@ private struct TVSetPage: View {
             }
             .padding(.horizontal, 4 * s).padding(.top, 6 * s).padding(.bottom, 4 * s)
             .frame(maxWidth: .infinity)
-            .background(shape.fill(selected ? SystemMenuStyle.accent.opacity(0.12) : SystemMenuStyle.tile))
-            .overlay(shape.strokeBorder(selected ? SystemMenuStyle.accent.opacity(0.6) : SystemMenuStyle.tileEdge.opacity(0.4), lineWidth: selected ? 1.5 : 1))
+            .background {
+                if style.isDrawn {
+                    StyleCardGround(style: style, corner: 8 * s, chosen: selected)
+                } else {
+                    shape.fill(selected ? SystemMenuStyle.accent.opacity(0.12) : SystemMenuStyle.tile)
+                }
+            }
+            .overlay {
+                if style.isDrawn {
+                    StyleChosenOutline(style: style, corner: 8 * s, chosen: selected)
+                } else {
+                    shape.strokeBorder(selected ? SystemMenuStyle.accent.opacity(0.6) : SystemMenuStyle.tileEdge.opacity(0.4), lineWidth: selected ? 1.5 : 1)
+                }
+            }
             .overlay(alignment: .topTrailing) {
-                if selected {
+                if selected, !style.isDrawn {
                     Image(systemName: "checkmark.circle.fill").font(.system(size: 9 * s)).foregroundStyle(SystemMenuStyle.accent)
                         .background(Circle().fill(.white)).padding(2.5 * s)
                 }
             }
-            .overlay { if model.focus == id { MenuCursorRing(shape: shape, s: s) } }
+            .overlay { if model.showsCursor(on: id, whole: whole, drawn: style.isDrawn) { MenuCursorRing(shape: shape, s: s) } }
+            .scaleEffect(selected && style.isDrawn ? 1.06 : 1)
             .contentShape(shape)
         }
         .buttonStyle(MenuPressStyle())
+        .zIndex(selected ? 1 : 0)
         .id(id)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("电视：\(set.title)")
@@ -4738,20 +5796,37 @@ private struct FormatPage: View {
     var body: some View {
         register()
         return AppScroll(model: model, s: s) {
-            AppNote(text: String(localized: "格式化会删除：游戏库里的游戏副本和图标、即时存档和继续进度、主机存储（SD 卡、系统存储、软件自己的存档）、演示的进度、游戏记录，和所有系统设置（用户信息、家长控制、触摸屏、声音、亮度、画面渲染、主题）。「文件」里你自己的原文件不会动；机身配色、音量和 3D 滑块也不变。删掉就找不回来了。"), s: s)
+            // (L-5: 相册 named — the camera's pictures and videos are on the console's SD card, which goes; what
+            // is in the iPhone's Photos already stays.)
+            AppNote(text: String(localized: "格式化会删除：游戏库里的游戏副本和图标、即时存档和继续进度、主机存储（SD 卡、系统存储、软件自己的存档）、相册里的照片和录像、游戏笔记、铅笔盒里的照片、便条和明信片、演示的进度、游戏记录，和所有系统设置（用户信息、家长控制、触摸屏、声音、亮度、画面渲染、画面滤镜、手柄、配色）。存档同步会关掉：已经同步到 iCloud 或文件夹里的存档不删。已经存进 iPhone「照片」的照片和录像不受影响；「文件」里你自己的原文件不会动；风格、机身配色、手柄样式、音量和 3D 滑块也不变。删掉就找不回来了。"), s: s)
             if settings.parental.restrictDelete {
                 AppNote(text: String(localized: "家长控制限制了删除，不能格式化。"), s: s)
             } else if let suspended = ctx.suspended {
                 AppNote(text: String(localized: "「\(suspended)」正在运行（暂停在主菜单下面）。格式化要先关闭它：按 HOME，在主菜单里选它、「关闭软件」。"), s: s)
                     .accessibilityIdentifier("format-blocked")
             } else {
-                AppBigButton(id: "format.start", title: String(localized: "格式化"), symbol: "trash", s: s, model: model) { ask() }
+                if settings.parental.isOn {
+                    AppNote(text: String(localized: "家长控制开着：格式化前要输入密码。"), s: s)
+                }
+                AppBigButton(id: "format.start", title: String(localized: "格式化"), symbol: "trash", s: s, model: model) { start() }
             }
         }
     }
-    private func ask() {
-        model.confirm(.init(title: String(localized: "格式化主机？"), message: String(localized: "游戏副本、存档、主机存储和所有设置都会删掉。"), confirm: String(localized: "继续"), identifier: "format-first") {
-            model.confirm(.init(title: String(localized: "真的要格式化吗？"), message: String(localized: "这是最后一次确认。格式化以后，主机会回到第一次开机的样子。"), confirm: String(localized: "格式化"), identifier: "format-confirm") {
+    /// 格式化: with parental controls on, their PIN first, whatever they
+    /// restrict — the format takes them away with everything else (with
+    /// only 3D restricted it went through without the PIN).
+    private func start() {
+        guard settings.parental.isOn else { Self.ask(model: model, ctx: ctx); return }
+        model.pin = ""
+        model.pinNote = nil
+        model.push(.parentalPIN(.format))
+    }
+    /// The two questions. The second has its buttons the other way round
+    /// (Dialog.confirmFirst): its 格式化 stood where 继续 had been, and two
+    /// quick taps went through both.
+    static func ask(model: ConsoleAppModel, ctx: ConsoleAppContext) {
+        model.confirm(.init(title: String(localized: "格式化主机？"), message: String(localized: "游戏副本、存档、主机存储、游戏笔记、铅笔盒里的东西和所有设置都会删掉；存档同步会关掉。"), confirm: String(localized: "继续"), identifier: "format-first") {
+            model.confirm(.init(title: String(localized: "真的要格式化吗？"), message: String(localized: "这是最后一次确认。格式化以后，主机会回到第一次开机的样子。"), confirm: String(localized: "格式化"), identifier: "format-confirm", confirmFirst: true) {
                 ConsoleFormatter.formatEverything(games: ctx.games, remove: ctx.remove)
                 model.leave()
             })
@@ -4763,7 +5838,7 @@ private struct FormatPage: View {
         guard model.page == .format else { return }
         let can = !settings.parental.restrictDelete && ctx.suspended == nil
         model.layout = (can ? [["format.start"]] : []) + [[ConsoleAppModel.barLeft]]
-        model.handlers = [ConsoleAppModel.barLeft: { model.pop() }, "format.start": ask]
+        model.handlers = [ConsoleAppModel.barLeft: { model.pop() }, "format.start": start]
         model.adjusters = [:]
         model.registered(initial: ConsoleAppModel.barLeft)
     }
@@ -4779,20 +5854,36 @@ enum ConsoleFormatter {
         let console = Storage.filesFolder.appendingPathComponent("Azahar", isDirectory: true)
         NSLog("[system] format%@: %d games, states %@, console storage %@", dryRun ? " (dry run)" : "", games.count, SaveStates.folder.path, console.path)
         guard !dryRun else { return }
+        // 存档同步 off and forgotten before anything goes: its next run would
+        // bring every save deleted here back from the other side (a save
+        // missing on one side comes back from the other). What was synced
+        // there stays there.
+        SaveSyncModel.shared.forgetAll()
         for game in games { remove(game) }
         let manager = FileManager.default
         try? manager.removeItem(at: SaveStates.folder)
         try? manager.removeItem(at: console)
         try? manager.removeItem(at: Storage.root.appendingPathComponent("demo-checkpoint.json"))
         PlayLog.shared.forgetAll()
+        // 游戏笔记 (its sheets and saved copies; the pad reads its folder when
+        // it opens) and 铅笔盒 (a new box): a format said it deleted all the
+        // console's data, and they stayed.
+        try? manager.removeItem(at: StickyPadFiles.folder)
+        PencilBoxStore.shared.forgetAll()
         // The console's settings and the card it read. What is the console's
         // body stays as it is (a format does not repaint the shell or move
         // its sliders): the finish, the volume and 3D sliders, the play mode.
         for key in ["FoldArc.insertedCard", "FoldArc.insertedCardOut", "FoldArc.libraryTheme",
                     "foldarc.brightness", "foldarc.haptics", ConsoleHaptics.strengthKey, ConsoleHomeShortcut.hiddenKey,
-                    "FoldArc.renderer", "FoldArc.resolutionFactor", "FoldArc.retroPixels"] {
+                    "FoldArc.renderer", "FoldArc.resolutionFactor", "FoldArc.retroPixels",
+                    ScreenFilter.defaultsKey, GamepadLayout.autoModeKey,
+                    // (the film's frames not developed yet: their pictures went with the
+                    // card, and new ones that reuse a name would stay hidden)
+                    CameraRoll.rollKey] {
             UserDefaults.standard.removeObject(forKey: key)
         }
+        // (the controller's layout through its owner, which holds it)
+        GameControllerInput.shared.setLayout(.byPosition)
         ConsoleSettings.shared.forgetEverything()
         // 11-23: a new console again: its hints come once more (OnceHint)
         OnceHint.forgetAll()
@@ -4863,7 +5954,17 @@ private struct AppTopContent: View {
     @ObservedObject var model: ConsoleAppModel
     var ctx: ConsoleAppContext
     var s: Double
+    /// Never taller than the room under the strip: a card taller than it
+    /// (手柄样式's on the Duo's cover, over the whole display) made the
+    /// column taller than the screen, and the strip went up over its top
+    /// edge, half cut; now the card's own edges are what is cut.
     var body: some View {
+        GeometryReader { proxy in
+            content.frame(width: proxy.size.width, height: proxy.size.height)
+        }
+        .clipped()
+    }
+    @ViewBuilder private var content: some View {
         switch model.page {
         case .profileName, .setupName: TextEntry(model: model, s: s, title: String(localized: "用户名"), placeholder: String(localized: "最多 10 个字"), secret: false)
         case .parentalAnswer, .parentalForgot:
@@ -4877,7 +5978,9 @@ private struct AppTopContent: View {
         case .setupWelcome, .setupLanguage, .setupBirthday, .setupCountry, .setupFinish: SetupCard(model: model, s: s)
         case .profile: ProfileCard(s: s)
         case .activity: ActivityTopCard(model: model, ctx: ctx, s: s)
-        case .theme: ThemeTopCard(model: model, s: s)
+        case .theme:
+            // (主题's 风格 row says what 风格 is, as 系统设置's does.)
+            if model.focus == "theme.style" { FocusCard(model: model, s: s) } else { ThemeTopCard(model: model, s: s) }
         case .finish: FinishTopCard(model: model, s: s)
         case .skins: SkinsTopCard(model: model, s: s)
         case .deleteStyle: DeleteStyleTopCard(model: model, s: s)
@@ -4896,10 +5999,42 @@ private struct AppTopContent: View {
 private struct FocusCard: View {
     @ObservedObject var model: ConsoleAppModel
     var s: Double
+    /// Round 33: over the whole display in one of the looks, the item's name
+    /// as the page's title and what it is under it.
+    @Environment(\.appWhole) private var whole
+    @ScreenStyle private var style
+    #if os(iOS)
+    /// I-33: 游玩模式 on the Duo's cover says what a mode chosen there does.
+    @ObservedObject private var displayRole = DisplayRoleMonitor.shared
+    #endif
     var body: some View {
         // The focused item explains itself; on a page whose items have no
         // words of their own (a switch, the bar's 返回) the page does.
         let info = model.focus.flatMap { AppItemInfo.catalog[$0] ?? HomeRowPage.info($0) } ?? AppItemInfo.catalog[AppItemInfo.key(for: model.page) ?? ""]
+        if whole && style.isDrawn {
+            // I-27: the cursor not drawn (a finger in use: showsCursor), the
+            // page itself — its name and what it is for (the first row's name
+            // read as the page's); the item under the cursor once keys have
+            // brought the cursor into sight.
+            let keyed = model.focus.map { model.showsCursor(on: $0, whole: whole, drawn: style.isDrawn) } ?? false
+            let title: String = keyed ? (info?.title ?? model.page.title) : model.page.title
+            let text: String = keyed ? (info?.text ?? pageText) : pageAbout
+            VStack(alignment: .leading, spacing: 9 * s) {
+                Text(title)
+                    .font(style == .white ? .system(size: 32 * s, weight: .regular, design: .serif) : .system(size: 30 * s, weight: .bold))
+                    .foregroundStyle(SystemMenuStyle.ink).lineLimit(1).minimumScaleFactor(0.6)
+                Text(text).font(.system(size: AppMetrics.text(14, s))).foregroundStyle(SystemMenuStyle.inkSoft)
+                    .lineSpacing(3 * s).lineLimit(4)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 24 * s)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("app-top-card")
+        } else {
+            card(info)
+        }
+    }
+    private func card(_ info: (title: String, symbol: String, text: String)?) -> some View {
         HStack(alignment: .center, spacing: 16 * s) {
             ZStack {
                 RoundedRectangle(cornerRadius: 16 * s, style: .continuous).fill(SystemMenuStyle.tile)
@@ -4940,9 +6075,27 @@ private struct FocusCard: View {
         case .licenses: return String(localized: "Zero EMU 用到的开源软件和它们的许可证。")
         case .eula: return String(localized: "使用 Zero EMU 的条件。")
         case .tv: return String(localized: "接上电视：控制中心 ›「屏幕镜像」选 Apple TV 或支持 AirPlay 的电视，或用转接线接 HDMI。")
-        case .modes: return String(localized: "选一种玩法。在游戏里换马上生效；在游戏库里换，下次开始游戏时用。")
+        case .modes: return onCover ? ModesPage.coverNote : String(localized: "选一种玩法。在游戏里换马上生效；在游戏库里换，下次开始游戏时用。")
         default: return ""
         }
+    }
+    /// I-27: what the page is for, said to a finger — the words of the item
+    /// that opens it, else `pageText` (without the keys where that named them).
+    private var pageAbout: String {
+        switch model.page {
+        case .root: return String(localized: "主机的各种设置。点一项打开。")
+        case .other: return String(localized: "第 \(model.otherPage + 1) 页，共 \(OtherPage.pages.count) 页。点下屏的箭头翻页。")
+        case .theme: return String(localized: "风格、手柄样式、删除方式和铅笔盒的样子，都在这里换。")
+        default: return AppItemInfo.catalog[AppItemInfo.key(for: model.page) ?? ""]?.text ?? pageText
+        }
+    }
+    /// On the iPhone Duo's cover now (I-33).
+    private var onCover: Bool {
+        #if os(iOS)
+        return displayRole.onCover
+        #else
+        return false
+        #endif
     }
 }
 
@@ -5197,14 +6350,14 @@ enum ManualText {
     static let groups: [(title: String, sections: [Section])] = [
         (String(localized: "游戏库"), [
             Section(title: String(localized: "开机"), symbol: "power", text: String(localized: "第一次开机先做初始设置（语言、日期和时间、用户名、生日、国家/地区）。设好以后，掌机里插着卡带时打开 Zero EMU 会直接进那个软件；没插卡带（或没插到底）就停在游戏库。在游戏库里按台子上掌机的电源键也是开机：插着游戏卡带，就接着上次开这个游戏；没插卡带，掌机拿起来铺满屏幕，进主菜单，相机、相册这些都在大屏上用（在里面按 HOME 回主菜单）；在主菜单再按一下电源键，掌机放回台子。")),
-            Section(title: String(localized: "挑卡带"), symbol: "rectangle.stack", text: String(localized: "在下面的架子上左右滑动，或点两边的卡带；中间那张面对你，它背后的光是它标签的颜色。")),
-            Section(title: String(localized: "插卡带"), symbol: "arrow.up.square", text: String(localized: "把中间那张往上拖起来，掌机会转到背面、打开卡槽；放到掌机上就插进去，咔嗒一声，掌机转回原来的样子。插着的卡带不在架子上。点卡带上的 ▶，它会自己插进掌机并开启。")),
+            Section(title: String(localized: "挑卡带"), symbol: "rectangle.stack", text: String(localized: "在下面的架子上左右滑动，或点两边的卡带；中间那张面对你。")),
+            Section(title: String(localized: "插卡带"), symbol: "arrow.up.square", text: String(localized: "把中间那张往上拖起来（或按住它一会儿），掌机会转到背面、打开卡槽；放到掌机上就插进去，咔嗒一声，掌机转回原来的样子。插着的卡带不在架子上。点一下中间那张，它会自己插进掌机；再按掌机的 A，或点主菜单底栏的「开启」（玩到一半离开过的是「继续上次」），就开始玩。")),
             Section(title: String(localized: "manual.start.title"), symbol: "play.fill", text: String(localized: "插好后，掌机下屏主菜单的第一个图标就是这张卡带：点一下选中（上屏显示它），再点一下、点「开启」或按掌机上的 A 键开始。有上次的进度时是「继续上次」和「重新开始」。")),
             Section(title: String(localized: "拔卡带"), symbol: "arrow.down.square", text: String(localized: "长按掌机翻到背面，按住露出来的卡带往外拉：拉到哪就停在哪，没插到底时掌机读不到它；推回去到底会咔嗒一声接上。拉出来以后放到架子上；轻点卡带它会自己出来回到架子上。")),
-            Section(title: String(localized: "主菜单"), symbol: "square.grid.2x2", text: String(localized: "掌机下屏的主菜单一页两排各四个图标：卡带、相机、相册、设置；导入、游戏记录、主题、说明书——「游玩模式」和「画框」在第二页：在下屏左右滑动翻页（或点底栏中间的小圆点，十字键走过一排的头尾也会翻过去）。最上面一排是小图标：游戏笔记、铅笔盒、屏幕亮度、画面滤镜（游戏暂停时前面还有保存进度、读取进度），点一下就开。十字键或摇杆移动选择，A 打开，B 返回。在游戏库里、按电源键或两指放大进掌机、游戏里按 HOME，看到的都是同一个主菜单；只有「导入」只在游戏库里有（导入的卡带落在游戏库的架子上）。没插卡带时其他的也能用。")),
+            Section(title: String(localized: "主菜单"), symbol: "square.grid.2x2", text: String(localized: "掌机下屏的主菜单一页两排各四个图标：卡带、相机、相册、设置；导入、游戏记录、主题、说明书——「游玩模式」和「画框」在第二页：在下屏左右滑动翻页（或点底栏中间的小圆点，十字键走过一排的头尾也会翻过去）。最上面一排是小图标：游戏笔记、屏幕亮度、画面滤镜（游戏暂停时前面还有保存进度、读取进度；铅笔盒可以在 系统设置 › 其他设置 › 主菜单顶上的按键 里加上），点一下就开。十字键或摇杆移动选择，A 打开，B 返回。在游戏库里、按电源键或两指放大进掌机、游戏里按 HOME，看到的都是同一个主菜单；只有「导入」只在游戏库里有（导入的卡带落在游戏库的架子上）。没插卡带时其他的也能用。")),
             Section(title: String(localized: "相机"), symbol: "camera.fill", text: String(localized: "主菜单的「相机」（或点一下掌机的 L、R 肩键）直接在掌机上打开：卡带收起来，掌机放大铺平，上屏是取景，下屏是相机的按钮（手机屏幕小，相机铺满屏幕）。按 L、R 或 A 拍照；下屏可以换内侧（iPhone 前置）/ 外侧（iPhone 后置）相机，选镜头：普通、闪闪（按住 MIC 吹气）、合体（先外侧拍对方、再内侧拍自己）、白日梦、暗处、针孔、不可思议；还有 3 秒 / 10 秒定时、手动调整（胶片、亮度、对比度、锐度）。十字键开关水平仪，B 返回，HOME 回到主菜单。iPhone 的「相机控制」键也能用：相机开着时按下就拍照（音量键、设成相机的操作按钮一样），轻按滑出的小菜单里能换镜头和变焦；相机关了就还给系统。相机开着时合上 iPhone Duo，外屏就是相机的操作台：左边是取景，右手拇指下面是拍照键，取景下面一排镜头；在取景上左右划换镜头，两指捏合放大（也可以点取景上的 1、2、4，用外侧还有 .5；当前那颗是蓝的、写着倍数，横着拿时这排竖着靠在取景挨着拍照键的那一边），「相册」翻看刚拍的；取景下面右边的「切换机型」打开和里面一样的机型菜单（取景下面那排镜头不变），点哪台取景里马上就是它的样子，★ 固定到镜头栏，「收起」关上；最下面一排是老相机的设置——闪光（关、自动、开、防红眼）、白平衡（自动、日光、阴天、白炽灯、荧光灯；设错了光，照片就偏那个颜色）、ISO（自动、100 到 1600：越高越亮、噪点越多）、曝光补偿（±2，半档一级）、日期（印在照片右下角），所有镜头都用，里面的「调整」也有这一排；相机控制键、音量键照样能拍。半开着立起来像帐篷、外屏朝外时，外屏整个是画面，给被拍的人看：点一下画面倒数 3 秒（定时设得更长就按定时）再拍，倒数时再点一下取消。底栏的「机型」（或按 Y）是模拟的老相机：原生、老 CCD、暖金胶卷、即显相纸、一次性胶卷、磁带 DV、银盐黑白、千禧像素、00后梦核、冷蓝 CCD、闪光直拍、正片、褪色老照片、交叉冲印、玩具相机、电影卷、放学路上、微机课、生日那晚、VCD 截图（色调、颗粒、暗角、漏光、日期印、相纸都是 Zero EMU 自己做的，不是哪个牌子的），十字键在卡片间走、A 用、X 固定到镜头栏（最多四台，接在九个镜头后面，再点一下回到原生）、B 返回；L、R（或卡片下面的 − ＋）调这台机型的浓淡：25% 到 150%，100% 是原样，每台各记各的，外屏的机型菜单里也有；机型和镜头叠着用。镜头里的「两联」按两次（两张竖着的半格并排成一张），「四连拍」按四次（四张拼在一张相纸上），拍够了才存进相册；中途按 B 这一张重新拼。照片是 640 × 480 的 JPEG，存在「文件」App 的 我的 iPhone › Zero EMU › Azahar › sdmc › DCIM › 100FOLDA，下屏「相册」里可以看和删除。快门声不受音量滑块影响。")),
             Section(title: String(localized: "相册"), symbol: "photo.on.rectangle.angled", text: String(localized: "主菜单的「相册」直接打开相机拍的照片（相机里的「相册」是同一个）：下屏翻看，上屏放大，X 或「删除」删掉一张，B 回主菜单。「导入」从 iPhone 的「照片」里挑一张（只有挑的那张会交给 Zero EMU），上屏马上是它被机型冲出来的样子：下屏点机型换一台，L、R 或 − ＋ 调浓淡，「保存」存成相册里的一张新照片（原来那张不动；竖着的照片还是竖着，日期印在侧边），「不保存」就什么都不留。相机拍的照片都在这里（游戏笔记的存稿留在游戏笔记里，不进相册；想放进 iPhone 的「照片」，在存稿里点「存到照片」）。照片放在主机的「SD 卡」文件夹里——iPhone 没有 SD 卡，Zero EMU 用一个文件夹模拟 3DS 的 SD 卡（「文件」› Zero EMU › Azahar › sdmc），游戏自己的存档也在那里，相机里的「SD 卡 · 剩余」说的就是它：按 iPhone 实际还剩的空间和照片的大小算还能拍多少张。")),
-            Section(title: String(localized: "游戏笔记"), symbol: "pencil.and.outline", text: String(localized: "主菜单最上面一排的小图标「游戏笔记」：下屏是一叠便签，用起来就像真的一叠，想记多少张都行。用手指或 Apple Pencil 在翻开的这一张上写字画画（iPhone Duo 支持 USB-C 的 Apple Pencil；笔不分轻重）。左下角是黑笔、红笔、第三支笔和橡皮：点第三支笔打开「更多颜色」，十二种颜色里挑一种；十字键左右换笔，上打开更多颜色，下拿橡皮，Y 撤销。两个手指在纸上往上推（触控板上两指往上滑也行），这一张就翻过去折在上面，下一张露出来；写过的最后一张翻过去，下面就是新的一页（没写字的空白页不留），「新的一张」（A）直接翻到新的一页。两个手指往下拉，折过去的那张翻回来（L / R 也能翻；手机上纸下面有「上一张」「下一张」）。「撕掉」（X）把这一张撕掉扔了，存稿里它的那几份也一起撕掉。写的东西离开这一张就存好，下次打开还停在你翻到的那一张；「保存」（START）把这一张的样子存成一份存稿，留在游戏笔记里（不进相册）。有存稿时便签右上角夹着一个别针，点它打开存稿：一页八张，上屏放大看，「放回便签」（A）把它放回便签本，「存到照片」（Y）把这份存稿的图片存进 iPhone 的「照片」（第一次会问能不能添加，存稿里的还在），「撕掉」（X）撕掉这份存稿。游戏暂停时按 HOME 打开它，「截屏」（或 SELECT）把游戏的上屏、下屏画面放到纸下面，照着画面做记号。")),
+            Section(title: String(localized: "游戏笔记"), symbol: "pencil.and.outline", text: String(localized: "主菜单最上面一排的小图标「游戏笔记」：下屏是一叠便签，用起来就像真的一叠，想记多少张都行。用手指或 Apple Pencil 在翻开的这一张上写字画画（iPhone Duo 支持 USB-C 的 Apple Pencil；笔不分轻重）。左下角是黑笔、红笔、第三支笔和橡皮：点第三支笔打开「更多颜色」，十二种颜色里挑一种；十字键左右换笔，上打开更多颜色，下拿橡皮，Y 撤销。两个手指在纸上往上推（触控板上两指往上滑也行），这一张就翻过去折在上面，下一张露出来；写过的最后一张翻过去，下面就是新的一页（没写字的空白页不留），「新的一张」（A）直接翻到新的一页。两个手指往下拉，折过去的那张翻回来（L / R 也能翻；手机上纸下面有「上一张」「下一张」）。「撕掉」（X）把这一张撕掉扔了，存稿里它的那几份还在。写的东西离开这一张就存好，下次打开还停在你翻到的那一张；「存一份」（START）把这一张的样子另存成一份存稿，留在游戏笔记里（不进相册），便签本上的这一张还在。有存稿时便签右上角夹着一个别针，点它打开存稿：一页八张，上屏放大看，「放回便签」（A）把它放回便签本，「存到照片」（Y）把这份存稿的图片存进 iPhone 的「照片」（第一次会问能不能添加，存稿里的还在），「撕掉」（X）撕掉这份存稿。游戏暂停时按 HOME 打开它，「截屏」（或 SELECT）把游戏的上屏、下屏画面放到纸下面，照着画面做记号。")),
             Section(title: String(localized: "系统设置"), symbol: "gearshape.fill", text: String(localized: "主菜单的「设置」直接在掌机的两块屏上打开：互联网设置、家长控制、数据管理、TV输出、其他设置（用户信息、日期和时间、手柄、语言、声音、麦克风、触摸屏、摇杆、画面滤镜、3D、省电、亮度、画面渲染、震动、关于本机、格式化），和典藏卡带。十字键或摇杆选，A 确定，B 返回，HOME 回到主菜单。")),
             Section(title: String(localized: "游戏记录、主题、说明书"), symbol: "book.closed.fill", text: String(localized: "也在掌机的两块屏上打开：下屏是列表，上屏是选中那一项的详情。游戏记录记每个软件玩了多久（在前台、开着盖的时间才算）；主题换配色：游戏库的纸面，和掌机屏幕上的主菜单、设置这些程序（游戏库里的掌机和游戏里的掌机一样；相机、相册、游戏笔记保持原样）；也换掌机的机身配色（游戏库里的掌机马上换，游戏里的掌机也一样；两种颜色的配色，面板是第二种颜色，铰链、边框和背面是第一种）；说明书就是你正在看的这个。")),
             Section(title: String(localized: "触控笔"), symbol: "pencil", text: String(localized: "掌机背面右边插着触控笔：翻到背面点一下就拔出来拿在手里，再点一下收回去。拿着它的时候，点掌机下屏会看到笔尖点在那里。")),
@@ -5212,12 +6365,13 @@ enum ManualText {
             Section(title: String(localized: "看掌机"), symbol: "rotate.3d", text: String(localized: "拖动旋转，两指缩放（游戏库里任何地方两指都行）。掌机上的按键点了就是按下去：十字键和摇杆移动主菜单的光标，A 打开，B 和 HOME 返回；3D 滑块和音量滑块可以拖。在掌机旁边的空白处连点两下，掌机回到正面。两指放大时下面的卡带跟着变小直到消失，放到最大就进入掌机：掌机铺满屏幕，屏幕上是同一个主菜单；HOME 回到游戏库。放大到哪里，主菜单都照样能点、能打开；打开的程序关掉以后，掌机回到打开前那么大、那个角度。")),
             Section(title: String(localized: "充电"), symbol: "bolt.fill", text: String(localized: "iPhone 在充电时，掌机背面的充电口插着充电线，正面的充电灯亮橙色，充满了就灭（线还插着）。在游戏库里插上或拔掉充电器，掌机会转过来让你看到插头插进去或拔出来，再转回去。")),
             Section(title: String(localized: "音量"), symbol: "speaker.wave.2.fill", text: String(localized: "上屏左边的 VOL 滑块就是 iPhone 自己的音量：往上大、往下小，按 iPhone 的音量键它跟着动，在 iPhone 上直接拖滑钮就是调系统音量，两边永远是同一个数。iOS 不让软件自己改系统音量，只能用系统的音量滑块，所以 Zero EMU 把系统滑块放在滑钮下面。模拟器里没有系统的音量滑块，那里的 VOL 是 Zero EMU 自己的音量（游戏和掌机的声音），手指照样能拖，按侧面的音量键它也跟着动。按起来上下反了的话，到 iPhone 的 设置 › 声音与触感 关掉“固定位置音量控制”（Fixed Position Volume Controls），按键就跟着方向走。")),
-            Section(title: String(localized: "游玩模式、TV模式"), symbol: "rectangle.on.rectangle", text: String(localized: "主菜单的「游玩模式」选怎么玩：掌机模式（iPhone 就是掌机，折痕当铰链）、桌面模式（整台掌机摆在屏幕上，铰链能开合）、手柄模式（画面在上，按键放大排在下面）、TV模式（电视上放游戏画面，iPhone 拿在手里当手柄，按键和下屏都在 iPhone 上）、沉浸模式（接上外置手柄以后，整块屏幕只放游戏的两块屏，没有机身和按键：竖着拿上下各一半，横着拿左右各一半，iPhone Duo 上都不压在折痕上；手柄的 HOME 打开主菜单，点一下屏幕上黑的地方也会出来 HOME 和 POWER；没接手柄选不了，玩着手柄断了先换成手柄模式，连上又回来）。在游戏里换马上生效，在游戏库里换就是下次开始游戏用的模式。TV模式要先接电视：控制中心 ›「屏幕镜像」选 Apple TV 或支持 AirPlay 的电视，或用转接线接 HDMI。「选电视」选电视上画哪台电视：七台旧电视，游戏的上屏装在它的屏幕里，「画面」可以选当年的画面（显像管的扫描线、早期液晶的发虚）或最好的画面；或者现代电视，不画外壳，两块屏怎么摆（上下两屏、左右并排、只显示上屏）也在这里选。没接电视也能先选好；TV模式里 iPhone 上也有「选电视」的按钮。别的模式下接电视，电视上和 iPhone 一模一样（屏幕镜像）。系统设置 › TV输出 看接没接上、怎么接。")),
+            Section(title: String(localized: "游玩模式、TV模式"), symbol: "rectangle.on.rectangle", text: String(localized: "主菜单的「游玩模式」选怎么玩：掌机模式（iPhone 就是掌机：iPhone Duo 上折痕当铰链，上下两半各一块屏；没有折痕的 iPhone 上两块屏横着铺满，按键在下面，那里还有「掌机模式 · 整台翻盖」：一整台折叠掌机画在屏幕上，屏和按键小一些）、桌面模式（整台掌机摆在屏幕上，铰链能开合）、手柄模式（画面在上，按键放大排在下面）、TV模式（电视上放游戏画面，iPhone 拿在手里当手柄，按键和下屏都在 iPhone 上）、沉浸模式（接上外置手柄以后，整块屏幕只放游戏的两块屏，没有机身和按键：竖着拿上下各一半，横着拿左右各一半，iPhone Duo 上都不压在折痕上；手柄的 HOME 打开主菜单，点一下屏幕上黑的地方也会出来 HOME 和 POWER；没接手柄选不了，玩着手柄断了先换成手柄模式，连上又回来）。在游戏里换马上生效，在游戏库里换就是下次开始游戏用的模式。TV模式要先接电视：控制中心 ›「屏幕镜像」选 Apple TV 或支持 AirPlay 的电视，或用转接线接 HDMI。「选电视」选电视上画哪台电视：七台旧电视，游戏的上屏装在它的屏幕里，「画面」可以选当年的画面（显像管的扫描线、早期液晶的发虚）或最好的画面；或者现代电视，不画外壳，两块屏怎么摆（上下两屏、左右并排、只显示上屏）也在这里选。没接电视也能先选好；TV模式里 iPhone 上也有「选电视」的按钮。别的模式下接电视，电视上和 iPhone 一模一样（屏幕镜像）。系统设置 › TV输出 看接没接上、怎么接。")),
             Section(title: String(localized: "画框"), symbol: "photo.artframe", text: String(localized: "主菜单第二页的「画框」：上屏是一幅一直在动的风景，下屏是时间、几幅风景的小图和几个开关。选好就在放，不用另外开始。把 iPhone 立在桌上（iPhone Duo 半折着放），它就是一个会动的画框；iPhone Duo 开着画框合上，外屏就是这幅画（左右划换一幅），再打开回到画框。点小图换风景：「篝火旁的存档点」「黄昏小镇的屋顶」「下雨的电车站」和「云上的飞艇」。风景的光跟着手机的时间走：夜里是星星和灯火，清晨和傍晚天是粉的，白天亮起来；屋顶那一幅里塔上的钟走的是手机的时间，白天整点会敲钟；电车站那一幅每隔几分钟有一趟电车进站，停一会儿再开走，偶尔还会打雷；飞艇在云海上慢慢漂，偶尔有一群鸟飞过。每幅风景看上一会儿，铅笔盒里就多一张它的明信片。「声音」开着时每幅有自己的声音（柴火、风和风铃、雨声和蛙鸣、高空的风和远远的引擎、虫鸣、鸟叫），音量就是 iPhone 的音量；「早晚的光跟着手机的时间」关掉就一直是夜里；「多久以后熄屏」选了时间，到点两块屏全黑，碰一下屏幕或按任何键亮回来。开着画框时 iPhone 不会自动锁屏（熄屏以后照常）；一会儿没碰，下屏会自己变暗。B 或「返回」回主菜单。不用典藏卡带。")),
             Section(title: String(localized: "铅笔盒"), symbol: "pencil.and.ruler", text: String(localized: "游戏库右下角的小铅笔盒（主菜单里也有它的图标）：一只老铁皮文具盒。打开以后，上屏是盒盖里面，印着乘法口诀表，旁边是攒到的东西，还没攒到的用铅笔画个框，写着还差几张；下屏是盒子里的托盘，没贴出去的东西放在大格子里；托盘有三层，点红布条掀到下一层，下面两层是暖水瓶、搪瓷杯、算盘、小皮球这些老物件，点一下各有各的动静——弹珠在罐子里跳，电话响两声，青蛙蹦两下，风车转两圈——动完响完再贴到盒盖上；贴在盒盖上的，点它可以一直玩。盒盖里的课程表点一下拿出来放大，点哪一格就直接写在哪一格里，下面那排科目点一下也能填进去。亮面塑料那款的盒盖里有面小镜子，点一下打开——真的照得见（用的是朝着你的摄像头，第一次要允许用相机），再点一下关上。帆布那款盒盖里的网兜装着一张纸条和一块橡皮，隔着网点一下，它们会弹一下。自己的照片和便条多了，在松紧带那里左右划着翻页，点带子下面的小圆点也能翻。点一样东西，可以贴到盒盖上，或放回铅笔盒。底下的「照片」从掌机相册或 iPhone 照片里挑一张贴上（iPhone 照片只拿你选的那几张）；「游戏笔记」挑一页写过的便签贴上；「写便条」用手指或 Apple Pencil 写，也能打字，字是手写体（第一次用时 iPhone 会下载一次这种字体）。照片按住选「换一张」，在原来的位置换成别的照片。托盘里有一把尺子和两支铅笔，都能贴到盒盖上；按住一支铅笔拖到卷笔刀的口上，它就转着削起来，削下的木屑落进卷笔刀的小窗，削短了松手就换一支新的；点一下小窗里的木屑，贴一片到盒盖上；每款盒子的卷笔刀各装各的木屑，新换的一款里先有三片。点红按钮，笔架立起来，另外七支彩色铅笔插在上面（一共九种颜色）：点一支就拿到托盘里（托盘满了，先拿出来的那支插回笔架），把托盘里的铅笔拖到笔架上就插回去。日历旁边有一块 ZERO 布标，想贴就贴到盒盖上。松紧带可以拨一下，会弹一两下；它下面压着自己的照片和便条，竖着拿一页两样、横着拿一页三样。明信片在盒盖里有自己的一个槽，摞成一摞，只露最上面一张：往上划换下一张，划过最后一张又是第一张，往下划是上一张；点一下贴到盒盖上，槽里就换成下一张；按住能写背面、换照片。画框里的哪幅风景看过一会儿，就寄来一张那幅的明信片，放进槽里；贴到盒盖上点一下，它翻过来是背面，邮票上是那幅风景的小画，再点一下翻回来。背面朝上时，点邮编的格子或右边的横线，键盘就弹出来，字直接写在那里；点别的地方还是翻面。画框寄来的明信片不会扔掉。点槽上面的纸签「明信片」，出来一只小铁盒，明信片一张张竖在里面，各露出上面一截：点哪一张，它就抽出来变成一张大明信片——点一下翻面；背面点横线或邮编的格子，字就直接写在明信片上，点邮票换一张；正面底下能换照片、贴到盒盖上或拿回铅笔盒；点「完成」，槽里就翻到它。最前面空白的那张是新做一张：大明信片正面中间有「添加照片」，这张照片也当它的邮票，背面空着等你写，什么都没放就不留；自己做的可以扔掉。自己的照片放到明信片正面以后，在大明信片上直接拖动照片，就能挑露出来的部分，两指可以放大。开着铅笔盒合上手机，外屏就是这只铅笔盒的盒盖，样式和颜色跟里面的一样（开着掌机合上，外屏是同一配色的掌机外壳）：一根手指拖动；两根手指转动、缩放刚碰过的那一样；点一下，八音盒放小曲，老物件各动各的、各响各的，明信片翻个面，照片和便条放大看——照片左右划着换一张，便条再点一下就能打字接着写；按住出菜单（放回铅笔盒、摆正、大一点、小一点，还有朝上那一面能做的事：照片「换一张」，便条「写字」，明信片正面「换照片」、背面「写字」——背面的三条横线和邮编的六个格子都能填，邮票能换成别的风景或自己的照片）。按住盒盖上空着的地方，盒盖缩到一边，旁边出来一排小盒盖，四款盒子各一段：点一个就换上，贴着的东西都不动；点一下盒盖或「选好了」回去。这时盒盖底下有个「存为壁纸」，把外屏上这只盒盖（连同贴着的东西）存到「照片」里。再打开手机，铅笔盒还开着。没有外屏的 iPhone，把盒盖边上的搭扣往下拉（横着拿时往右拉），盒盖就跟着手指翻过来合上，点一下搭扣也行；合上后看到的是盒盖外面，摆法一样，点盒盖边上的搭扣或「打开盒盖」，盒盖再翻开。卡带架上自己导入的游戏多起来（演示卡不算），盒子里就多一样小东西——1 张：小红花印章，便签里也能盖；3 张：棒棒糖，相册编辑的贴画里也有；5 张：八音盒；8 张：作业本格子纸，便签和便条多一种纸；12 张：自行车、书包、落叶；18 张：作业本、墨水、毽子、纸风车、铁皮青蛙。得到的东西一直留着，删了游戏也不会收回。不用典藏卡带。")),
         ]),
         (String(localized: "游戏里"), [
-            Section(title: String(localized: "游戏里按 HOME"), symbol: "house.fill", text: String(localized: "游戏里按 HOME：游戏暂停，下屏是同一个主菜单，第一个图标是正在玩的软件（「继续游戏」「关闭软件」），上屏是它暂停时的画面。主菜单上面一排小图标：保存进度（把这个软件此刻的样子整个存下来，叫即时存档，和游戏自己的存档无关）、读取进度（回到上次保存进度的那一刻）、存档位（每个游戏有好几个，保存和读取用的是选中的那一个）、游戏笔记、屏幕亮度、画面滤镜、按键点屏、倍速；放哪几个，在系统设置 › 其他设置（第 5 页）›「主菜单顶上的按键」里选，铅笔盒也能放上来。相机、相册、设置、游戏记录、主题、说明书、游玩模式和小图标里的游戏笔记都可以在游戏暂停时直接打开，不换模式，HOME 回到主菜单；只有格式化主机和移除正在玩的软件要先关闭它。导入在游戏库的主菜单里。再按一次 HOME 继续游戏。按 POWER 不进菜单：保存进度（即时存档）后直接回游戏库，掌机带着游戏最后的画面缩回台子上；下次在游戏库里「继续上次」就接着玩。")),
+            Section(title: String(localized: "游戏里按 HOME"), symbol: "house.fill", text: String(localized: "游戏里按 HOME：游戏暂停，下屏是同一个主菜单，第一个图标是正在玩的软件（「继续游戏」「关闭软件」），上屏是它暂停时的画面。主菜单上面一排小图标：保存进度（把这个软件此刻的样子整个存下来，叫即时存档，和游戏自己的存档无关）、读取进度（回到上次保存进度的那一刻）、存档位（每个游戏有好几个，保存和读取用的是选中的那一个）、游戏笔记、屏幕亮度、画面滤镜、按键点屏、倍速；放哪几个，在系统设置 › 其他设置（第 5 页）›「主菜单顶上的按键」里选，铅笔盒也能放上来。相机、相册、设置、游戏记录、主题、说明书、游玩模式和小图标里的游戏笔记都可以在游戏暂停时直接打开，不换模式，HOME 回到主菜单；只有格式化主机和移除正在玩的软件要先关闭它。导入在游戏库的主菜单里。再按一次 HOME 继续游戏。按 POWER 不进菜单：把此刻的进度留给「继续上次」后直接回游戏库（存档位里的即时存档不会被换掉），掌机带着游戏最后的画面缩回台子上；下次在游戏库里「继续上次」就接着玩。保存进度、读取进度之后的几秒里，主菜单上有「撤销」。")),
+            Section(title: String(localized: "放大上屏"), symbol: "arrow.up.left.and.arrow.down.right", text: String(localized: "竖着拿 iPhone 用掌机模式时，或把 iPhone Duo 当掌机（合着、打开都行）时，可以把游戏的两块屏放大：每次进游戏，上屏下边会出来一个小圆键，几秒后自己收起；点一下上屏，它再出来。点这个键，两块屏变大，按键换一种排法；再叫出它点一下就还原。放大以后按 HOME，主菜单铺满整块屏幕。每种拿法各记各的。")),
         ] + PlayControls.game.map { Section(title: $0.0, symbol: "gamecontroller", text: $0.1) } + [
             Section(title: String(localized: "画面滤镜"), symbol: "camera.filters", text: String(localized: "系统设置 › 其他设置（第 3 页）› 画面滤镜：原样（像素方方正正）、柔和、扫描线、LCD 网格、老电视。只盖在游戏画面上，换了马上生效，电视上也一样。")),
         ]),
@@ -5242,7 +6396,7 @@ private struct ActivityAppPage: View {
     var s: Double
     @ObservedObject private var log = PlayLog.shared
     var body: some View {
-        let entries = ActivityTopCard.entries(log)
+        let entries = ActivityTopCard.entries(log, games: ctx.games)
         register(entries)
         return AppScroll(model: model, s: s) {
             if entries.isEmpty {
@@ -5271,12 +6425,13 @@ struct ActivityTopCard: View {
     var s: Double
     @ObservedObject private var log = PlayLog.shared
     private static let chinese = UILanguage.locale
-    static func entries(_ log: PlayLog) -> [PlayLog.Entry] { log.entries.values.sorted { $0.seconds > $1.seconds } }
+    /// One row per software by name (the same game in two files is one row: PlayLog.rows).
+    static func entries(_ log: PlayLog, games: [GameRecord]) -> [PlayLog.Entry] { log.rows(games: games) }
     static func title(of entry: PlayLog.Entry, games: [GameRecord]) -> String {
         games.first { $0.fileName == entry.id }?.title ?? entry.title
     }
     var body: some View {
-        let entries = Self.entries(log)
+        let entries = Self.entries(log, games: ctx.games)
         let longest = max(1, entries.first?.seconds ?? 1)
         let total = entries.reduce(0) { $0 + $1.seconds }
         let chosen = model.focus.flatMap { focus in entries.first { "activity.\($0.id)" == focus } }
@@ -5322,24 +6477,37 @@ private struct ThemeAppPage: View {
     @AppStorage("foldarc.finish") private var finish: ShellFinish = .aqua
     @AppStorage(DeleteStyle.key) private var deleteStyle = DeleteStyle.bin.rawValue
     @AppStorage(PencilBoxLook.key) private var pencilLook = PencilBoxLook.standard.id
+    /// Round 33: 机身配色 and the palettes are 复古's (the other looks draw
+    /// their own colours): in 彩铅, 玻璃 and 白 they are not shown.
+    @ScreenStyle private var style
     var body: some View {
         register()
         return AppScroll(model: model, s: s) {
+            // 风格 first: changing how things look starts here for most (it
+            // was only in 系统设置, and there only over the whole display).
+            AppRow(id: "theme.style", title: String(localized: "风格"), s: s, model: model, action: { model.push(.style) }) {
+                HStack(spacing: 5 * s) {
+                    Image(systemName: "paintbrush.pointed").font(.system(size: 11 * s, weight: .semibold)).foregroundStyle(SystemMenuStyle.inkSoft)
+                    AppValue(text: style.title, s: s)
+                }
+            }
             // Round 31: the console's colour is here too (it was a small icon
             // of HOME's, only in a game).
             Text("掌机").font(.system(size: AppMetrics.text(9.5, s), weight: .bold, design: .rounded)).foregroundStyle(SystemMenuStyle.inkSoft)
                 .padding(.leading, 4 * s).accessibilityAddTraits(.isHeader)
-            AppRow(id: "theme.finish", title: String(localized: "机身配色"), s: s, model: model, action: { model.push(.finish) }) {
-                HStack(spacing: 5 * s) {
-                    FinishSwatch(finish: finish, selected: false, size: 15 * s)
-                    AppValue(text: finish.name, s: s)
+            if !style.isDrawn {
+                AppRow(id: "theme.finish", title: String(localized: "机身配色"), s: s, model: model, action: { model.push(.finish) }) {
+                    HStack(spacing: 5 * s) {
+                        FinishSwatch(finish: finish, selected: false, size: 15 * s)
+                        AppValue(text: finish.name, s: s)
+                    }
                 }
             }
             // 11-07: the controller's styles.
             AppRow(id: "theme.skins", title: String(localized: "手柄样式"), s: s, model: model, action: { model.push(.skins) }) {
                 HStack(spacing: 5 * s) {
                     Image(systemName: "gamecontroller").font(.system(size: 11 * s, weight: .semibold)).foregroundStyle(SystemMenuStyle.inkSoft)
-                    AppValue(text: String(localized: "竖 \(ControllerSkin.stored(.upright).title(in: .upright)) · 横 \(ControllerSkin.stored(.across).title(in: .across))"), s: s)
+                    AppValue(text: SkinsAppPage.summary(duo: HingePosture.shared.status != nil, drawn: style.isDrawn), s: s)
                 }
             }
             // 11-11: what a
@@ -5362,19 +6530,23 @@ private struct ThemeAppPage: View {
                     AppValue(text: "\(look.style.title) · \(look.colour.name)", s: s)
                 }
             }
-            Text("配色（游戏库和主菜单）").font(.system(size: AppMetrics.text(9.5, s), weight: .bold, design: .rounded)).foregroundStyle(SystemMenuStyle.inkSoft)
-                .padding(.top, 2 * s).padding(.leading, 4 * s).accessibilityAddTraits(.isHeader)
-            ForEach(LibraryTheme.allCases) { theme in
-                let selected = theme.rawValue == themeID
-                AppRow(id: "theme.\(theme.rawValue)", title: theme.name, s: s, selected: selected, model: model, action: { choose(theme) }) {
-                    HStack(spacing: 6 * s) {
-                        ThemeSwatch(theme: theme, s: s)
-                        Image(systemName: selected ? "checkmark.circle.fill" : "circle").font(.system(size: 12 * s))
-                            .foregroundStyle(selected ? SystemMenuStyle.accent : SystemMenuStyle.tileEdge)
+            if !style.isDrawn {
+                Text("配色（游戏库和主菜单）").font(.system(size: AppMetrics.text(9.5, s), weight: .bold, design: .rounded)).foregroundStyle(SystemMenuStyle.inkSoft)
+                    .padding(.top, 2 * s).padding(.leading, 4 * s).accessibilityAddTraits(.isHeader)
+                ForEach(LibraryTheme.allCases) { theme in
+                    let selected = theme.rawValue == themeID
+                    AppRow(id: "theme.\(theme.rawValue)", title: theme.name, s: s, selected: selected, model: model, action: { choose(theme) }) {
+                        HStack(spacing: 6 * s) {
+                            ThemeSwatch(theme: theme, s: s)
+                            Image(systemName: selected ? "checkmark.circle.fill" : "circle").font(.system(size: 12 * s))
+                                .foregroundStyle(selected ? SystemMenuStyle.accent : SystemMenuStyle.tileEdge)
+                        }
                     }
                 }
+                AppNote(text: String(localized: "这几种配色换游戏库的纸面，也换掌机屏幕上主菜单和程序的颜色（游戏库里、游戏里都是；相机、相册、游戏笔记不变）。机身配色换掌机的颜色，游戏库里的掌机和游戏里的掌机一起换。手柄样式是手柄模式、外屏上的按键怎么摆。"), s: s)
+            } else {
+                AppNote(text: String(localized: "手柄样式是手柄模式、外屏上的按键怎么摆。配色和机身配色在复古风格里用。"), s: s)
             }
-            AppNote(text: String(localized: "这几种配色换游戏库的纸面，也换掌机屏幕上主菜单和程序的颜色（游戏库里、游戏里都是；相机、相册、游戏笔记不变）。机身配色换掌机的颜色，游戏库里的掌机和游戏里的掌机一起换。手柄样式是手柄模式、外屏上的按键怎么摆。"), s: s)
         }
     }
     private func choose(_ theme: LibraryTheme) {
@@ -5386,8 +6558,17 @@ private struct ThemeAppPage: View {
     private func register() {
         guard model.page == .theme else { return }
         let ids = LibraryTheme.allCases.map { "theme.\($0.rawValue)" }
-        model.layout = [["theme.finish"], ["theme.skins"], ["theme.delete"], ["theme.pencil"]] + ids.map { [$0] } + [[ConsoleAppModel.barLeft]]
-        var handlers: [String: () -> Void] = [ConsoleAppModel.barLeft: { model.leave() }, "theme.finish": { model.push(.finish) },
+        guard !style.isDrawn else {
+            model.layout = [["theme.style"], ["theme.skins"], ["theme.delete"], ["theme.pencil"], [ConsoleAppModel.barLeft]]
+            model.handlers = [ConsoleAppModel.barLeft: { model.leave() }, "theme.style": { model.push(.style) }, "theme.skins": { model.push(.skins) },
+                              "theme.delete": { model.push(.deleteStyle) }, "theme.pencil": { model.push(.pencilBox) }]
+            model.adjusters = [:]
+            model.registered(initial: "theme.style")
+            return
+        }
+        model.layout = [["theme.style"], ["theme.finish"], ["theme.skins"], ["theme.delete"], ["theme.pencil"]] + ids.map { [$0] } + [[ConsoleAppModel.barLeft]]
+        var handlers: [String: () -> Void] = [ConsoleAppModel.barLeft: { model.leave() }, "theme.style": { model.push(.style) },
+                                              "theme.finish": { model.push(.finish) },
                                               "theme.skins": { model.push(.skins) }, "theme.delete": { model.push(.deleteStyle) },
                                               "theme.pencil": { model.push(.pencilBox) }]
         for theme in LibraryTheme.allCases { handlers["theme.\(theme.rawValue)"] = { choose(theme) } }
@@ -5411,26 +6592,39 @@ private struct SkinsAppPage: View {
     /// 11-07: the Duo upright — the console (掌机机身) or a style.
     @AppStorage(DuoUprightLook.key) private var duoUpright = DuoUprightLook.console
     @ObservedObject private var hinge = HingePosture.shared
+    /// Round 33: in a drawn look 横着拿 and 外屏 have no 圆润 (ControllerSkin.offered).
+    @ScreenStyle private var style
     /// 外屏 only where there is one (a hinge reports: an iPhone Duo).
     static func places(duo: Bool) -> [ControllerSkin.Place] { duo ? [.upright, .across, .cover] : [.upright, .across] }
     private var duo: Bool { hinge.status != nil }
     private var places: [ControllerSkin.Place] { Self.places(duo: duo) }
     /// A place's rows: its styles; on the Duo 竖着拿 the console first.
-    static func options(_ place: ControllerSkin.Place, duo: Bool) -> [String] {
-        let styles = ControllerSkin.allCases.map(\.rawValue)
+    static func options(_ place: ControllerSkin.Place, duo: Bool, drawn: Bool) -> [String] {
+        let styles = ControllerSkin.offered(in: place, drawn: drawn).map(\.rawValue)
         return place == .upright && duo ? [DuoUprightLook.console] + styles : styles
     }
     static func title(_ option: String, in place: ControllerSkin.Place) -> String {
         if option == DuoUprightLook.console { return DuoUprightLook.title + String(localized: "（默认）") }
         return ControllerSkin(rawValue: option)?.title(in: place) ?? option
     }
+    /// What each place has, as this page ticks it (the Duo upright: the
+    /// console or a style; a 圆润 kept from 复古 shown as the look draws it),
+    /// in a line for 主题's row: it read the stored styles, and said 经典
+    /// where the page ticked 掌机机身 or 手柄.
+    static func summary(duo: Bool, drawn: Bool) -> String {
+        let upright = duo ? (DuoUprightLook.style?.title(in: .upright) ?? DuoUprightLook.title) : ControllerSkin.stored(.upright).title(in: .upright)
+        let across = ControllerSkin.stored(.across).shown(in: .across, drawn: drawn).title(in: .across)
+        guard duo else { return String(localized: "竖 \(upright) · 横 \(across)") }
+        let cover = ControllerSkin.stored(.cover).shown(in: .cover, drawn: drawn).title(in: .cover)
+        return String(localized: "竖 \(upright) · 横 \(across) · 外 \(cover)")
+    }
     private func chosen(_ place: ControllerSkin.Place) -> String {
         switch place {
         case .upright:
             if duo { return ControllerSkin(rawValue: duoUpright)?.rawValue ?? DuoUprightLook.console }
             return (ControllerSkin(rawValue: upright) ?? .classic).rawValue
-        case .across: return (ControllerSkin(rawValue: across) ?? .classic).rawValue
-        case .cover: return (ControllerSkin(rawValue: cover) ?? .classic).rawValue
+        case .across: return (ControllerSkin(rawValue: across) ?? .classic).shown(in: .across, drawn: style.isDrawn).rawValue
+        case .cover: return (ControllerSkin(rawValue: cover) ?? .classic).shown(in: .cover, drawn: style.isDrawn).rawValue
         }
     }
     var body: some View {
@@ -5439,7 +6633,7 @@ private struct SkinsAppPage: View {
             ForEach(places, id: \.self) { place in
                 Text(place.title).font(.system(size: AppMetrics.text(9.5, s), weight: .bold, design: .rounded)).foregroundStyle(SystemMenuStyle.inkSoft)
                     .padding(.leading, 4 * s).padding(.top, place == places.first ? 0 : 2 * s).accessibilityAddTraits(.isHeader)
-                ForEach(Self.options(place, duo: duo), id: \.self) { option in
+                ForEach(Self.options(place, duo: duo, drawn: style.isDrawn), id: \.self) { option in
                     let selected = chosen(place) == option
                     AppRow(id: "skins.\(place.rawValue).\(option)", title: Self.title(option, in: place), s: s, selected: selected, model: model,
                            action: { choose(option, for: place) }) {
@@ -5450,6 +6644,9 @@ private struct SkinsAppPage: View {
             }
             AppNote(text: duo ? String(localized: "竖着拿、横着拿和外屏各选各的。竖着拿默认是掌机机身；选了别的样式，Duo 竖过来就换成那一款。上屏是光标停着的那一种，游戏里换了马上生效。")
                               : String(localized: "竖着拿、横着拿各选各的；上屏是光标停着的那一种。游戏里换了马上生效。"), s: s)
+            if style.isDrawn {
+                AppNote(text: duo ? String(localized: "横着拿和外屏的圆润在复古风格里用。") : String(localized: "横着拿的圆润在复古风格里用。"), s: s)
+            }
         }
     }
     private func choose(_ option: String, for place: ControllerSkin.Place) {
@@ -5472,11 +6669,12 @@ private struct SkinsAppPage: View {
     }
     private func register() {
         guard model.page == .skins else { return }
-        let rows = places.flatMap { place in Self.options(place, duo: duo).map { "skins.\(place.rawValue).\($0)" } }
+        let drawn = style.isDrawn
+        let rows = places.flatMap { place in Self.options(place, duo: duo, drawn: drawn).map { "skins.\(place.rawValue).\($0)" } }
         model.layout = rows.map { [$0] } + [[ConsoleAppModel.barLeft]]
         var handlers: [String: () -> Void] = [ConsoleAppModel.barLeft: { model.pop() }]
         for place in places {
-            for option in Self.options(place, duo: duo) { handlers["skins.\(place.rawValue).\(option)"] = { choose(option, for: place) } }
+            for option in Self.options(place, duo: duo, drawn: drawn) { handlers["skins.\(place.rawValue).\(option)"] = { choose(option, for: place) } }
         }
         model.handlers = handlers
         model.adjusters = [:]
@@ -5534,6 +6732,10 @@ struct DeleteStyleTopCard: View {
     var s: Double
     @AppStorage(DeleteStyle.key) private var styleID = DeleteStyle.bin.rawValue
     @AppStorage("FoldArc.libraryTheme") private var themeID = LibraryTheme.cream.rawValue
+    /// Round 33: the library's look (风格), the shelf's ground with it.
+    @ScreenStyle private var screenStyle
+    /// Over the whole display its words never under a caption's size.
+    @Environment(\.appWhole) private var whole
     /// Renders: the demo still, this far into its loop; and whose.
     var still: Double? = nil
     var previewStyle: DeleteStyle? = nil
@@ -5546,14 +6748,14 @@ struct DeleteStyleTopCard: View {
     var body: some View {
         let style = focused
         HStack(spacing: 12 * s) {
-            DeleteStyleDemo(style: style, theme: LibraryTheme(rawValue: themeID) ?? .cream, size: CGSize(width: 170 * s, height: 150 * s), scale: 0.5 * s, still: still)
+            DeleteStyleDemo(style: style, theme: LibraryLook(LibraryTheme(rawValue: themeID) ?? .cream, style: screenStyle), size: CGSize(width: 170 * s, height: 150 * s), scale: 0.5 * s, still: still)
                 .overlay(RoundedRectangle(cornerRadius: 4 * s, style: .continuous).strokeBorder(SystemMenuStyle.ink.opacity(0.3), lineWidth: 1))
                 .id(style)
             VStack(alignment: .leading, spacing: 4 * s) {
                 Text(style.title).font(.system(size: 15 * s, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.7)
-                Text(style.blurb).font(.system(size: 9.5 * s, weight: .medium)).foregroundStyle(SystemMenuStyle.inkSoft)
+                Text(style.blurb).font(.system(size: AppMetrics.text(9.5, s, whole: whole), weight: .medium)).foregroundStyle(SystemMenuStyle.inkSoft)
                     .lineLimit(5).fixedSize(horizontal: false, vertical: true)
-                Text(chosen == style ? "现在用的" : "按 A 换成这个").font(.system(size: 9 * s, weight: .semibold))
+                Text(chosen == style ? "现在用的" : "按 A 换成这个").font(.system(size: AppMetrics.text(9, s, whole: whole), weight: .semibold))
                     .foregroundStyle(SystemMenuStyle.accent)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -5573,6 +6775,10 @@ private struct PencilLookPage: View {
     @ObservedObject var model: ConsoleAppModel
     var s: Double
     @AppStorage(PencilBoxLook.key) private var lookID = PencilBoxLook.standard.id
+    /// (Its cursor over the whole display in one of the looks only while
+    /// keys are in use: showsCursor.)
+    @ScreenStyle private var screenStyle
+    @Environment(\.appWhole) private var whole
     private var chosen: PencilBoxLook { PencilBoxLook(id: lookID) }
     static func itemID(_ look: PencilBoxLook) -> String { "pencil.\(look.id)" }
     var body: some View {
@@ -5590,7 +6796,8 @@ private struct PencilLookPage: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(SystemMenuStyle.tile.opacity(0.6), in: RoundedRectangle(cornerRadius: 8 * s, style: .continuous))
             }
-            AppNote(text: String(localized: "选好的马上换上：打开的铅笔盒、外屏上的盒盖、游戏库角落里的小盒子都跟着变。格子里的东西、贴在盒盖上的、夹在绑带下的照片和便条都不动。"), s: s)
+            AppNote(text: DeviceShape.hasHinge ? String(localized: "选好的马上换上：打开的铅笔盒、外屏上的盒盖、游戏库角落里的小盒子都跟着变。格子里的东西、贴在盒盖上的、夹在绑带下的照片和便条都不动。")
+                                               : String(localized: "选好的马上换上：打开的铅笔盒、游戏库角落里的小盒子都跟着变。格子里的东西、贴在盒盖上的、夹在绑带下的照片和便条都不动。"), s: s)
         }
     }
     private func swatch(_ look: PencilBoxLook) -> some View {
@@ -5598,7 +6805,7 @@ private struct PencilLookPage: View {
         let selected = look == chosen
         return Button { model.focus = id; choose(look) } label: {
             PencilColourSwatch(colour: look.colour, style: look.style, selected: selected, size: 20 * s)
-                .overlay { if model.focus == id { MenuCursorRing(shape: Circle(), s: s) } }
+                .overlay { if model.showsCursor(on: id, whole: whole, drawn: screenStyle.isDrawn) { MenuCursorRing(shape: Circle(), s: s) } }
         }
         .buttonStyle(.plain)
         .id(id)
@@ -5637,11 +6844,35 @@ struct PencilColourSwatch: View {
     var style: PencilBoxStyle
     var selected: Bool
     var size: Double
+    /// In one of the looks the one chosen is ringed in the look's ink and a
+    /// little larger (no ring and tick of colour); the first look keeps them.
+    @ScreenStyle private var look
     var body: some View {
+        if look.isDrawn {
+            dot.overlay(Circle().strokeBorder(SystemMenuStyle.ink.opacity(0.3), lineWidth: 1))
+                .overlay { if selected { StyleSwatchRing(style: look).padding(-2.5) } }
+                .padding(2)
+                .scaleEffect(selected ? 1.12 : 1)
+                .accessibilityHidden(true)
+        } else {
+            dot.overlay(Circle().strokeBorder(selected ? SystemMenuStyle.accent : SystemMenuStyle.ink.opacity(0.3), lineWidth: selected ? max(1.5, size * 0.1) : 1))
+                .overlay(alignment: .bottomTrailing) {
+                    if selected {
+                        Image(systemName: "checkmark.circle.fill").font(.system(size: size * 0.42, weight: .bold)).foregroundStyle(SystemMenuStyle.accent)
+                            .background(Circle().fill(Color.white).padding(size * 0.04))
+                            .offset(x: size * 0.12, y: size * 0.12)
+                    }
+                }
+                .padding(2)
+                .accessibilityHidden(true)
+        }
+    }
+    /// The colour itself, with the grain of its material.
+    private var dot: some View {
         let c = colour.rgb
         let light = Color(red: min(1, c.x * 0.7 + 0.3), green: min(1, c.y * 0.7 + 0.3), blue: min(1, c.z * 0.7 + 0.3))
         let deep = Color(red: c.x * 0.72, green: c.y * 0.72, blue: c.z * 0.72)
-        ZStack {
+        return ZStack {
             Circle().fill(LinearGradient(colors: [light, Color(red: c.x, green: c.y, blue: c.z), deep], startPoint: .topLeading, endPoint: .bottomTrailing))
             switch style {
             case .plastic: Circle().fill(Color.white.opacity(0.75)).frame(width: size * 0.22, height: size * 0.14).offset(x: -size * 0.18, y: -size * 0.22)
@@ -5655,16 +6886,6 @@ struct PencilColourSwatch: View {
             }
         }
         .frame(width: size, height: size)
-        .overlay(Circle().strokeBorder(selected ? SystemMenuStyle.accent : SystemMenuStyle.ink.opacity(0.3), lineWidth: selected ? max(1.5, size * 0.1) : 1))
-        .overlay(alignment: .bottomTrailing) {
-            if selected {
-                Image(systemName: "checkmark.circle.fill").font(.system(size: size * 0.42, weight: .bold)).foregroundStyle(SystemMenuStyle.accent)
-                    .background(Circle().fill(Color.white).padding(size * 0.04))
-                    .offset(x: size * 0.12, y: size * 0.12)
-            }
-        }
-        .padding(2)
-        .accessibilityHidden(true)
     }
 }
 
@@ -5674,6 +6895,8 @@ struct PencilLookTopCard: View {
     @ObservedObject var model: ConsoleAppModel
     var s: Double
     @AppStorage(PencilBoxLook.key) private var lookID = PencilBoxLook.standard.id
+    /// Over the whole display its words never under a caption's size.
+    @Environment(\.appWhole) private var whole
     private var chosen: PencilBoxLook { PencilBoxLook(id: lookID) }
     private var focused: PencilBoxLook {
         if let focus = model.focus, focus.hasPrefix("pencil.") { return PencilBoxLook(id: String(focus.dropFirst("pencil.".count))) }
@@ -5689,10 +6912,10 @@ struct PencilLookTopCard: View {
             .id(look.id)
             VStack(alignment: .leading, spacing: 4 * s) {
                 Text(look.style.title).font(.system(size: 14 * s, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.7)
-                Text(look.colour.name).font(.system(size: 11 * s, weight: .semibold)).foregroundStyle(SystemMenuStyle.inkSoft)
-                Text(look.style.blurb).font(.system(size: 8.5 * s, weight: .medium)).foregroundStyle(SystemMenuStyle.inkSoft)
+                Text(look.colour.name).font(.system(size: AppMetrics.text(11, s, whole: whole), weight: .semibold)).foregroundStyle(SystemMenuStyle.inkSoft)
+                Text(look.style.blurb).font(.system(size: AppMetrics.text(8.5, s, whole: whole), weight: .medium)).foregroundStyle(SystemMenuStyle.inkSoft)
                     .lineLimit(5).fixedSize(horizontal: false, vertical: true)
-                Text(look == chosen ? String(localized: "现在用的") : String(localized: "按 A 换成这个")).font(.system(size: 9 * s, weight: .bold))
+                Text(look == chosen ? String(localized: "现在用的") : String(localized: "按 A 换成这个")).font(.system(size: AppMetrics.text(9, s, whole: whole), weight: .bold))
                     .foregroundStyle(look == chosen ? SystemMenuStyle.go : SystemMenuStyle.accent)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -5784,6 +7007,11 @@ struct SkinsTopCard: View {
     /// An iPhone Duo (it has a hinge): its own shapes in the previews.
     @ObservedObject private var hinge = HingePosture.shared
     private var duo: Bool { hinge.status != nil }
+    /// Round 33: a 圆润 is 手柄 across, 经典 on the cover in a drawn look (ControllerSkin.shown).
+    @ScreenStyle private var style
+    /// Over the whole display its words never under a caption's size (the
+    /// lines that takes beside a preview across, on a phone's narrow display).
+    @Environment(\.appWhole) private var whole
     /// The place and the option under the cursor: a style, or (the Duo
     /// upright) the console.
     private var focused: (ControllerSkin.Place, String) {
@@ -5792,12 +7020,12 @@ struct SkinsTopCard: View {
             if parts.count == 3, let place = ControllerSkin.Place(rawValue: parts[1]),
                parts[2] == DuoUprightLook.console || ControllerSkin(rawValue: parts[2]) != nil { return (place, parts[2]) }
         }
-        return (.across, ControllerSkin.stored(.across).rawValue)
+        return (.across, ControllerSkin.stored(.across).shown(in: .across, drawn: style.isDrawn).rawValue)
     }
     /// What is in use there now.
     private func current(_ place: ControllerSkin.Place) -> String {
         if place == .upright, duo { return DuoUprightLook.style?.rawValue ?? DuoUprightLook.console }
-        return ControllerSkin.stored(place).rawValue
+        return ControllerSkin.stored(place).shown(in: place, drawn: style.isDrawn).rawValue
     }
     var body: some View {
         let (place, option) = focused
@@ -5806,9 +7034,9 @@ struct SkinsTopCard: View {
             preview(place, option)
             VStack(alignment: .leading, spacing: 4 * s) {
                 Text("\(place.title) · \(skin?.title(in: place) ?? DuoUprightLook.title)").font(.system(size: 15 * s, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.7)
-                Text(skin?.blurb(in: place) ?? DuoUprightLook.blurb).font(.system(size: 9.5 * s, weight: .medium)).foregroundStyle(SystemMenuStyle.inkSoft)
-                    .lineLimit(4).fixedSize(horizontal: false, vertical: true)
-                Text(current(place) == option ? "现在用的" : "按 A 换成这个").font(.system(size: 9 * s, weight: .semibold))
+                Text(skin?.blurb(in: place) ?? DuoUprightLook.blurb).font(.system(size: AppMetrics.text(9.5, s, whole: whole), weight: .medium)).foregroundStyle(SystemMenuStyle.inkSoft)
+                    .lineLimit(whole ? 6 : 4).fixedSize(horizontal: false, vertical: true)
+                Text(current(place) == option ? "现在用的" : "按 A 换成这个").font(.system(size: AppMetrics.text(9, s, whole: whole), weight: .semibold))
                     .foregroundStyle(SystemMenuStyle.accent)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -5868,10 +7096,14 @@ struct ThemeTopCard: View {
     var s: Double
     @AppStorage("FoldArc.libraryTheme") private var themeID = LibraryTheme.cream.rawValue
     @AppStorage("foldarc.finish") private var finish: ShellFinish = .aqua
+    /// Round 33: in the looks there are no palettes here to show.
+    @ScreenStyle private var style
+    /// Over the whole display its words never under a caption's size.
+    @Environment(\.appWhole) private var whole
     var body: some View {
         if model.focus == "theme.finish" {
             FinishCard(finish: finish, chosen: true, s: s)
-        } else if model.focus == "theme.skins" {
+        } else if model.focus == "theme.skins" || (style.isDrawn && !(model.focus?.hasPrefix("theme.") ?? false)) {
             SkinsTopCard(model: model, s: s)
         } else if model.focus == "theme.delete" {
             DeleteStyleTopCard(model: model, s: s)
@@ -5889,7 +7121,10 @@ struct ThemeTopCard: View {
                 RoundedRectangle(cornerRadius: 8 * s, style: .continuous)
                     .fill(LinearGradient(colors: [theme.paper, theme.paperDeep], startPoint: .top, endPoint: .bottom))
                 VStack(spacing: 6 * s) {
+                    // (A part of the small picture, at its scale, as its
+                    // screen and tiles are: not words to read.)
                     Text("12:00").font(.system(size: 7 * s, weight: .semibold, design: .rounded)).foregroundStyle(theme.inkSoft)
+                        .accessibilityHidden(true)
                     // 11-07: the console's screen as the menus will be in
                     // this palette (MenuPalette), in a dark bezel.
                     themeScreen(theme.menu)
@@ -5909,7 +7144,7 @@ struct ThemeTopCard: View {
             VStack(alignment: .leading, spacing: 5 * s) {
                 Text(theme.name).font(.system(size: 18 * s, weight: .bold, design: .rounded))
                 Text(theme.rawValue == themeID ? "现在用的配色：游戏库和主菜单" : "按 A 换成这个配色")
-                    .font(.system(size: 10 * s, weight: .semibold)).foregroundStyle(SystemMenuStyle.inkSoft)
+                    .font(.system(size: AppMetrics.text(10, s, whole: whole), weight: .semibold)).foregroundStyle(SystemMenuStyle.inkSoft)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -6155,6 +7390,11 @@ private struct ManualSectionPage: View {
     @ObservedObject var model: ConsoleAppModel
     var index: Int
     var s: Double
+    /// (The cursor on a paragraph only while keys are in use, over the whole
+    /// display in one of the looks: showsCursor. The page puts it on the
+    /// first one as it opens.)
+    @Environment(\.appWhole) private var whole
+    @ScreenStyle private var style
     static func paragraphs(_ text: String) -> [String] {
         // Sentences, two at a time.
         var sentences: [String] = []
@@ -6178,7 +7418,7 @@ private struct ManualSectionPage: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 8 * s).padding(.vertical, 5 * s)
-                    .overlay { if model.focus == id { MenuCursorRing(shape: shape, s: s) } }
+                    .overlay { if model.showsCursor(on: id, whole: whole, drawn: style.isDrawn) { MenuCursorRing(shape: shape, s: s) } }
                     .contentShape(shape)
                     .onTapGesture { model.focus = id }
                     .id(id)
@@ -6192,7 +7432,7 @@ private struct ManualSectionPage: View {
     private func turn(_ delta: Int) {
         let next = index + delta
         guard ManualText.sections.indices.contains(next) else { ConsoleHaptics.shared.play(.sliderStop, .press); return }
-        model.replace(with: .manualSection(next))
+        model.replace(with: .manualSection(next), returnTo: "manual.\(next)")
         ConsoleSounds.shared.play(.move)
     }
     private func register(_ count: Int) {
@@ -6209,10 +7449,18 @@ private struct ManualSectionPage: View {
 struct ManualTopCard: View {
     @ObservedObject var model: ConsoleAppModel
     var s: Double
+    /// Over the whole display its words never under a caption's size, and
+    /// the section's beginning in the lines that leaves room for.
+    @Environment(\.appWhole) private var whole
+    /// I-27: over the whole display in one of the looks, the contents' card
+    /// names the section under the cursor only while the cursor is drawn
+    /// (keys in use: showsCursor); to a finger it says what the manual is.
+    @ScreenStyle private var style
     var body: some View {
         let open: Int? = { if case .manualSection(let index) = model.page { return index } else { return nil } }()
         let focused = model.focus.flatMap { focus -> Int? in
-            guard focus.hasPrefix("manual."), !focus.hasPrefix("manual.p.") else { return nil }
+            guard focus.hasPrefix("manual."), !focus.hasPrefix("manual.p."),
+                  model.showsCursor(on: focus, whole: whole, drawn: style.isDrawn) else { return nil }
             return Int(focus.dropFirst("manual.".count))
         }
         let index = open ?? focused
@@ -6229,14 +7477,17 @@ struct ManualTopCard: View {
                     Text(ManualText.section(index).title).font(.system(size: 16 * s, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.7)
                     if open != nil {
                         Text("第 \(index + 1) 节，共 \(ManualText.sections.count) 节 · 十字键往下看，B 回到目录")
-                            .font(.system(size: 9.5 * s, weight: .semibold)).foregroundStyle(SystemMenuStyle.inkSoft)
+                            .font(.system(size: AppMetrics.text(9.5, s, whole: whole), weight: .semibold)).foregroundStyle(SystemMenuStyle.inkSoft)
                     } else {
-                        Text(ManualText.section(index).text).font(.system(size: 9.5 * s, weight: .medium)).foregroundStyle(SystemMenuStyle.inkSoft)
-                            .lineLimit(6).fixedSize(horizontal: false, vertical: true)
+                        Text(ManualText.section(index).text).font(.system(size: AppMetrics.text(9.5, s, whole: whole), weight: .medium)).foregroundStyle(SystemMenuStyle.inkSoft)
+                            .lineLimit(whole ? 10 : 6).fixedSize(horizontal: false, vertical: true)
                     }
                 } else {
                     Text("说明书").font(.system(size: 16 * s, weight: .bold, design: .rounded))
-                    Text("游戏库、掌机和游戏里的用法。十字键选一节，A 打开。").font(.system(size: 9.5 * s, weight: .medium)).foregroundStyle(SystemMenuStyle.inkSoft)
+                    // (To a finger over the whole display in one of the looks: no keys named.)
+                    let fingers = whole && style.isDrawn && !model.focusKeyed
+                    Text(fingers ? String(localized: "游戏库、掌机和游戏里的用法。点一节打开。") : String(localized: "游戏库、掌机和游戏里的用法。十字键选一节，A 打开。"))
+                        .font(.system(size: AppMetrics.text(9.5, s, whole: whole), weight: .medium)).foregroundStyle(SystemMenuStyle.inkSoft)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

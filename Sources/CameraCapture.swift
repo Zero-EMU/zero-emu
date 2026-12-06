@@ -1055,6 +1055,17 @@ enum CameraRoll {
         return Storage.consoleStorage().appendingPathComponent("Azahar/sdmc/DCIM", isDirectory: true)
     }
 
+    /// The film's frames not developed yet (CameraAppModel's roll), by name.
+    static let rollKey = "camera.roll.frames"
+    /// What a person may see of the card: all of it but the frames still on
+    /// a film camera's roll (seen once the roll is developed) — for the
+    /// album's neighbours (游戏笔记's pictures, 铅笔盒's).
+    static func listShown(in dcim: URL = CameraRoll.dcim) -> [CameraPhoto] {
+        let onRoll = Set(UserDefaults.standard.stringArray(forKey: rollKey) ?? [])
+        let all = list(in: dcim)
+        return onRoll.isEmpty ? all : all.filter { !onRoll.contains($0.name) }
+    }
+
     static func list(in dcim: URL = CameraRoll.dcim) -> [CameraPhoto] {
         let fm = FileManager.default
         let keys: [URLResourceKey] = [.isDirectoryKey, .creationDateKey, .contentModificationDateKey]
@@ -1671,7 +1682,9 @@ final class CameraFeed: NSObject, @unchecked Sendable {
         if let directionsWatch { NotificationCenter.default.removeObserver(directionsWatch) }
     }
 
-    func configure(_ next: Settings) {
+    /// `applyZoom` false: the zoom is the one the camera itself already has
+    /// (the system's zoom slider moved it), not set on it again.
+    func configure(_ next: Settings, applyZoom: Bool = true) {
         lock.lock()
         let changedLens = next.lens != settings.lens, changedZoom = next.zoom != settings.zoom
         let changedAngle = next.angle != settings.angle
@@ -1683,11 +1696,14 @@ final class CameraFeed: NSObject, @unchecked Sendable {
         #endif
         if changedLens { queue.async { self.afterimage = nil; self.face = nil; if next.lens != .sparkle { self.sparkles = SparkleField() } } }
         #if os(iOS)
-        if changedZoom && zoomsItself { applyDeviceZoom() }
+        if changedZoom && zoomsItself && applyZoom { applyDeviceZoom() }
         #endif
     }
     func setBlowing(_ value: Bool) { lock.lock(); blowing = value; lock.unlock() }
     func take(_ next: Request) { lock.lock(); request = next; lock.unlock() }
+    /// A recording left going when the camera stopped (the model ends its
+    /// videos first; this is the last guard): its finished file, to be kept.
+    var onOrphanVideo: (@Sendable (Swift.Result<URL, CameraFailure>) -> Void)?
 
     // MARK: 录像 (11-06)
 
@@ -1743,7 +1759,9 @@ final class CameraFeed: NSObject, @unchecked Sendable {
     // MARK: Starting and stopping
 
     func start(side: CameraSide) {
-        lock.lock(); running = true; lock.unlock()
+        // (A picture asked for just before the camera stopped, and never
+        // taken, is not taken now with this first frame.)
+        lock.lock(); running = true; request = nil; lock.unlock()
         #if DEBUG
         let now = ProcessInfo.processInfo.systemUptime
         lock.lock(); openedAt = now; lock.unlock()
@@ -1763,10 +1781,12 @@ final class CameraFeed: NSObject, @unchecked Sendable {
     func stop() {
         lock.lock(); running = false; let orphan = recorder; recorder = nil; lock.unlock()
         // (The model ends a recording before it stops the camera; one left
-        // going is finished here so that its file is complete.)
+        // going is finished here so that its file is complete, and handed
+        // on to be kept — onto the card, into Photos.)
         if let orphan {
             NSLog("[camera] video: still recording when the camera stopped")
-            queue.async { orphan.finish { _ in } }
+            let keep = onOrphanVideo
+            queue.async { orphan.finish { result in keep?(result) } }
             #if os(iOS)
             sessionQueue.async { self.removeMicrophone() }
             #endif
@@ -1884,6 +1904,12 @@ final class CameraFeed: NSObject, @unchecked Sendable {
     /// a new connection begins at it.
     private var lastSystemAngle: Double?
     private var zoomWatch: NSKeyValueObservation?
+    /// The zoom factor FoldArc itself last set on the device (under the
+    /// lock): its own echo is not the system's zoom slider.
+    private var appliedZoomFactor: CGFloat?
+    /// The device in use, for the frame queue (under the lock; `input` is
+    /// the session queue's own).
+    private var currentDevice: AVCaptureDevice?
     /// The iPhone Duo's black pictures: a camera the system has
     /// suspended (AVCaptureDevice.isSuspended: "some devices disallow data
     /// capture due to a feature on the device") sends black frames; that is
@@ -1900,6 +1926,8 @@ final class CameraFeed: NSObject, @unchecked Sendable {
             guard let base, let device = self.input?.device else { return }
             let factor = min(max(CGFloat(zoom * base), device.minAvailableVideoZoomFactor), min(device.maxAvailableVideoZoomFactor, CGFloat(base * 8)))
             guard abs(device.videoZoomFactor - factor) > 0.001 else { return }
+            // (What FoldArc sets is not reported back as the system's zoom: zoomWatch.)
+            self.lock.lock(); self.appliedZoomFactor = factor; self.lock.unlock()
             do {
                 try device.lockForConfiguration()
                 device.videoZoomFactor = factor
@@ -1933,8 +1961,12 @@ final class CameraFeed: NSObject, @unchecked Sendable {
             if self.input == nil {
                 // The camera asked for cannot be had: the one before goes
                 // back in (its picture stays), and it is said; with none to
-                // go back to, the camera has failed.
-                if let before, session.canAddInput(before) { session.addInput(before); self.input = before }
+                // go back to, the camera has failed. (Put back, it is a new
+                // connection: its mirroring and angle are set again.)
+                if let before, session.canAddInput(before) {
+                    session.addInput(before); self.input = before
+                    self.configureConnection(for: before.device)
+                }
                 session.commitConfiguration()
                 self.lock.lock(); self.swapping = false; let stays = self.captureSide; self.lock.unlock()
                 NSLog("[camera] %@ camera: %@ cannot be used (%@); %@", side.rawValue, device.localizedName, why ?? "the session does not take it",
@@ -1961,22 +1993,7 @@ final class CameraFeed: NSObject, @unchecked Sendable {
             else if session.canSetSessionPreset(.hd1280x720) { session.sessionPreset = .hd1280x720 }
             else if session.canSetSessionPreset(.vga640x480) { session.sessionPreset = .vga640x480 }
             if !session.outputs.contains(self.output), session.canAddOutput(self.output) { session.addOutput(self.output) }
-            // Mirrored when it faces the person looking at the display (as a
-            // mirror is), by the direction map where there is one.
-            let front = CameraDirections.shared.isForward(device.uniqueID) ?? (device.position == .front)
-            if let connection = self.output.connection(with: .video), connection.isVideoMirroringSupported {
-                connection.automaticallyAdjustsVideoMirroring = false
-                connection.isVideoMirrored = front
-            }
-            // A new input makes a new connection, at the system's own angle:
-            // it begins at the one last known (the cover's hold, or what the
-            // system last said), so that its first frames are already the
-            // right way up; what the system says for this camera follows.
-            self.lock.lock(); let known = self.settings.angle ?? self.lastSystemAngle; self.lock.unlock()
-            if let known, let connection = self.output.connection(with: .video),
-               connection.isVideoRotationAngleSupported(known), connection.videoRotationAngle != known {
-                connection.videoRotationAngle = known
-            }
+            let front = self.configureConnection(for: device)
             session.commitConfiguration()
             // The rear dual camera zooms itself (0.5× is its ultra
             // wide): 1× is where its wide takes over.
@@ -1985,16 +2002,30 @@ final class CameraFeed: NSObject, @unchecked Sendable {
             self.lock.lock(); self.captureSide = front ? .inner : .outer; self.deviceZoomBase = base; self.swapping = false; self.lock.unlock()
             self.zoomWatch = nil
             let report = self.onEvent
-            self.suspendWatch = device.observe(\.isSuspended, options: [.initial, .new]) { device, _ in
+            // (The first reading says only a camera that is suspended: "not
+            // suspended" then would clear what the session's own interruption
+            // says — Split View, the heat. After it, each change is said.)
+            self.suspendWatch = device.observe(\.isSuspended, options: [.initial, .old, .new]) { device, change in
+                guard device.isSuspended || change.oldValue != nil else { return }
                 NSLog("[camera] %@ %@", device.localizedName, device.isSuspended ? "suspended by the system" : "not suspended")
                 report?(device.isSuspended ? .interrupted(String(localized: "系统暂停了这个镜头（画面会是黑的）")) : .resumed)
             }
             if let base {
                 // The handler is the feed's (set when the camera opens); the
-                // feed itself is not held by the watch.
+                // feed itself is not held by the watch. The zoom FoldArc set
+                // itself comes back here too: only another one (the system's
+                // zoom slider) is reported.
                 let report = self.onEvent
-                self.zoomWatch = device.observe(\.videoZoomFactor, options: [.new]) { device, _ in
-                    report?(.zoomed(Double(device.videoZoomFactor) / base))
+                self.lock.lock(); self.appliedZoomFactor = nil; self.lock.unlock()
+                // (`= self`, written out: the session queue's closure around this one holds the feed
+                // on purpose; said so, the compiler no longer remarks that this one does not.)
+                self.zoomWatch = device.observe(\.videoZoomFactor, options: [.new]) { [weak self = self] device, _ in
+                    let factor = device.videoZoomFactor
+                    if let self {
+                        self.lock.lock(); let applied = self.appliedZoomFactor; self.lock.unlock()
+                        if let applied, abs(factor - applied) < 0.01 { return }
+                    }
+                    report?(.zoomed(Double(factor) / base))
                 }
                 self.applyDeviceZoom()
             }
@@ -2034,8 +2065,32 @@ final class CameraFeed: NSObject, @unchecked Sendable {
             self.lock.lock(); let opened = self.openedAt; self.lock.unlock()
             CameraCost.note(String(format: "the session runs %.0f ms after opening", (ProcessInfo.processInfo.systemUptime - opened) * 1000))
             #endif
-            self.onEvent?(.running(test: false))
+            // (Interrupted still — Split View, the heat —: not said to run,
+            // so that what the interruption says stays on the picture.)
+            if !session.isInterrupted { self.onEvent?(.running(test: false)) }
         }
+    }
+
+    /// The video connection of a camera just put in (on the session queue,
+    /// inside its configuration): mirrored when it faces the person looking
+    /// at the display (as a mirror is), by the direction map where there is
+    /// one; and turned. A new input makes a new connection, at the system's
+    /// own angle: it begins at the one last known (the cover's hold, or what
+    /// the system last said), so that its first frames are already the right
+    /// way up; what the system says for this camera follows. True: it faces
+    /// the person.
+    @discardableResult private func configureConnection(for device: AVCaptureDevice) -> Bool {
+        let front = CameraDirections.shared.isForward(device.uniqueID) ?? (device.position == .front)
+        if let connection = output.connection(with: .video), connection.isVideoMirroringSupported {
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = front
+        }
+        lock.lock(); let known = settings.angle ?? lastSystemAngle; currentDevice = device; lock.unlock()
+        if let known, let connection = output.connection(with: .video),
+           connection.isVideoRotationAngleSupported(known), connection.videoRotationAngle != known {
+            connection.videoRotationAngle = known
+        }
+        return front
     }
 
     // 录像: the microphone joins the session while a video takes
@@ -2450,7 +2505,8 @@ extension CameraFeed: AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAud
         flatChecks = flat ? flatChecks + 1 : 0
         var message: String?
         if flatChecks >= 3 {
-            let device = input?.device
+            // (The session queue's `input` is not read here: its copy.)
+            lock.lock(); let device = currentDevice; lock.unlock()
             let lit = device.map { $0.iso < $0.activeFormat.maxISO * 0.6 && $0.exposureTargetOffset > -2 } ?? false
             message = lit ? String(localized: "摄像头没有送来画面\n（iPhone 自带的相机也黑的话，重启 iPhone 再试）") : String(localized: "画面一片黑：镜头被挡住了，或者太暗")
         }
@@ -2533,16 +2589,21 @@ extension CameraFeed: AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAud
     var available: Bool { motion.isDeviceMotionAvailable }
 
     /// `update` gets the roll in radians: positive when the right side of
-    /// the upper screen is low.
-    func start(_ update: @escaping @MainActor (Double) -> Void) {
+    /// the upper screen is low. `orientation`: the way the picture stands
+    /// against the iPhone (as an iPhone's interface would be turned for it);
+    /// the window's own by default — the cover's deck and the Duo's inner
+    /// display say theirs (CameraAppModel.levelOrientation).
+    func start(orientation: (@MainActor () -> UIInterfaceOrientation)? = nil, _ update: @escaping @MainActor (Double) -> Void) {
         guard motion.isDeviceMotionAvailable else { return }
         motion.deviceMotionUpdateInterval = 1.0 / 20
         motion.startDeviceMotionUpdates(to: .main) { data, _ in
             guard let g = data?.gravity else { return }
             let x = g.x, y = g.y
-            MainActor.assumeIsolated { update(Self.roll(x: x, y: y, orientation: Self.interfaceOrientation())) }
+            MainActor.assumeIsolated { update(Self.roll(x: x, y: y, orientation: orientation?() ?? Self.interfaceOrientation())) }
         }
     }
+    /// The foreground window's interface orientation.
+    static func windowOrientation() -> UIInterfaceOrientation { interfaceOrientation() }
     func stop() { motion.stopDeviceMotionUpdates() }
 
     nonisolated static func roll(x: Double, y: Double, orientation: UIInterfaceOrientation) -> Double {

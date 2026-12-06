@@ -51,8 +51,9 @@ struct MenuPalette {
     var go: Color
     var stop: Color
 
-    /// The one 主题 has chosen (UserDefaults; read where it is drawn).
-    static var current: MenuPalette { LibraryTheme.chosen.menu }
+    /// The one 主题 has chosen (UserDefaults; read where it is drawn);
+    /// round 33: in one of the looks, that look's.
+    static var current: MenuPalette { MenuPalette.of(AppStyle.stored) ?? LibraryTheme.chosen.menu }
 
     static let standard = MenuPalette(
         paper: Color(red: 0.85, green: 0.89, blue: 0.93), paperDeep: Color(red: 0.74, green: 0.81, blue: 0.88),
@@ -105,19 +106,24 @@ struct MenuPalette {
 
 /// The round-17 colours, unchanged by 主题: the camera, the album and 游戏笔记
 /// (11-07; they are not menus, as a handheld's camera keeps its own look
-/// whatever its menu's theme).
+/// whatever its menu's theme). Round 33: in one of the looks they are drawn
+/// in the look, as every screen is (its colours; their dark bands stay dark
+/// where a part has no light one of its own yet).
 enum FixedMenuStyle {
-    static let paper = MenuPalette.standard.paper
-    static let paperDeep = MenuPalette.standard.paperDeep
-    static let tile = MenuPalette.standard.tile
-    static let tileEdge = MenuPalette.standard.tileEdge
-    static let ink = MenuPalette.standard.ink
-    static let inkSoft = MenuPalette.standard.inkSoft
-    static let accent = MenuPalette.standard.accent
-    static let bar = MenuPalette.standard.bar
-    static let status = MenuPalette.standard.status
-    static let go = MenuPalette.standard.go
-    static let stop = MenuPalette.standard.stop
+    static var palette: MenuPalette { MenuPalette.of(AppStyle.stored) ?? .standard }
+    /// The paper under them: the dotted blue-grey, or (nil) the look's own.
+    static var backdrop: MenuPalette? { AppStyle.stored.isDrawn ? nil : .standard }
+    static var paper: Color { palette.paper }
+    static var paperDeep: Color { palette.paperDeep }
+    static var tile: Color { palette.tile }
+    static var tileEdge: Color { palette.tileEdge }
+    static var ink: Color { palette.ink }
+    static var inkSoft: Color { palette.inkSoft }
+    static var accent: Color { palette.accent }
+    static var bar: Color { palette.bar }
+    static var status: Color { palette.status }
+    static var go: Color { palette.go }
+    static var stop: Color { palette.stop }
 }
 
 /// Paper with a faint staggered pattern of small squares.
@@ -125,10 +131,30 @@ struct SystemMenuBackdrop: View {
     /// 11-07: nil is 主题's (MenuPalette.current); the camera and 游戏笔记
     /// pass `.standard`.
     var palette: MenuPalette? = nil
+    /// Round 33: the paper of the look in use (a palette handed over keeps
+    /// the dotted paper).
+    @ScreenStyle private var style
     var body: some View {
+        if palette == nil, style.isDrawn {
+            Group {
+                switch style {
+                // (The paper's own picture lets touches through, as the
+                // library's ground must: the sheet under it takes them, so
+                // that nothing under a page is pressed through it.)
+                case .pencil: PaperSheet().background(StylePaint.paper)
+                case .glass: LinearGradient(colors: [Color.white, Color(shellRGB: 0xF4F6F9)], startPoint: .top, endPoint: .bottom)
+                case .white, .retro: Color.white
+                }
+            }
+            .accessibilityHidden(true)
+        } else {
+            dotted
+        }
+    }
+    private var dotted: some View {
         let colours = palette ?? MenuPalette.current
         let dot = colours.ink.opacity(0.045)
-        ZStack {
+        return ZStack {
             LinearGradient(colors: [colours.paper, colours.paperDeep], startPoint: .top, endPoint: .bottom)
             Canvas { context, size in
                 let pitch: CGFloat = 18
@@ -217,31 +243,58 @@ struct MenuStatusStrip: View {
     var trailing: String? = nil
     /// The level as a number next to the glyph (the library, round 18).
     var showsPercent = false
+    /// How far its ends keep in from the edges, past its own margin, where
+    /// something covers the display (the Duo cover's camera, top right):
+    /// see `clearance(cameras:width:height:s:)`.
+    var clearance: (leading: Double, trailing: Double) = (0, 0)
     @ObservedObject private var battery = BatteryLight.shared
+    /// Round 33: in one of the looks a light strip, the print in its ink.
+    @ScreenStyle private var style
+    /// Over the whole display (a program's pages) its words are never under
+    /// a caption's size; in a console's screens they keep the LCD's.
+    @Environment(\.appWhole) private var whole
+    /// What the strip keeps clear of: `cameras` (the regions the system says
+    /// cover the display, in the strip's own coordinates) that reach into
+    /// the strip, `width` wide and `height` tall, each pushing the nearer
+    /// end in past it. The clock stays in the middle.
+    static func clearance(cameras: [CGRect], width: Double, height: Double, s: Double) -> (leading: Double, trailing: Double) {
+        var leading = 0.0, trailing = 0.0
+        for camera in cameras where camera.minY < height && camera.maxY > 0 && camera.maxX > 0 && camera.minX < width {
+            if camera.midX > width / 2 { trailing = max(trailing, width - camera.minX + 6 - 10 * s) }
+            else { leading = max(leading, camera.maxX + 6 - 10 * s) }
+        }
+        return (leading, trailing)
+    }
     var body: some View {
+        let drawn = style.isDrawn
+        let palette = SystemMenuStyle.palette
         ZStack {
             HStack(spacing: 6 * s) {
-                MenuArcMark(size: 11 * s)
-                Text(title).font(.system(size: 8.5 * s, weight: .bold, design: .monospaced)).tracking(1.2 * s)
+                MenuArcMark(size: 11 * s, color: drawn ? palette.ink : .white)
+                Text(title).font(.system(size: AppMetrics.text(8.5, s, whole: whole), weight: .bold, design: .monospaced)).tracking(1.2 * s)
                 Spacer(minLength: 0)
                 if let trailing {
-                    Text(trailing).font(.system(size: 8 * s, weight: .semibold, design: .monospaced)).opacity(0.8)
+                    Text(trailing).font(.system(size: AppMetrics.text(8, s, whole: whole), weight: .semibold, design: .monospaced)).opacity(0.8)
                 }
                 if showsPercent, let level = battery.level {
-                    Text("\(Int((level * 100).rounded()))%").font(.system(size: 8 * s, weight: .semibold, design: .monospaced)).opacity(0.9)
+                    Text("\(Int((level * 100).rounded()))%").font(.system(size: AppMetrics.text(8, s, whole: whole), weight: .semibold, design: .monospaced)).opacity(0.9)
                         .accessibilityHidden(true)
                 }
-                MenuBatteryGlyph(level: battery.level, charging: battery.pluggedIn, s: s)
+                MenuBatteryGlyph(level: battery.level, charging: battery.pluggedIn, s: s,
+                                 tint: drawn ? palette.ink : .white, bolt: drawn ? palette.paper : SystemMenuStyle.status)
             }
+            .padding(.leading, clearance.leading).padding(.trailing, clearance.trailing)
             TimelineView(.everyMinute) { context in
                 Text(context.date, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
-                    .font(.system(size: 10 * s, weight: .semibold, design: .monospaced))
+                    .font(.system(size: AppMetrics.text(10, s, whole: whole), weight: .semibold, design: .monospaced))
+                    .foregroundStyle(drawn ? palette.ink : .white.opacity(0.92))
             }
         }
-        .foregroundStyle(.white.opacity(0.92))
+        .foregroundStyle(drawn ? palette.inkSoft : .white.opacity(0.92))
         .padding(.horizontal, 10 * s)
         .frame(height: 19 * s)
-        .background(SystemMenuStyle.status)
+        .background { if drawn { Color.clear } else { SystemMenuStyle.status } }
+        .overlay(alignment: .bottom) { if drawn { MenuHairline(style: style) } }
     }
 }
 
@@ -269,11 +322,22 @@ struct MenuCursorRing<S: InsettableShape>: View {
     var shape: S
     var s: Double
     var color = SystemMenuStyle.accent
+    /// Round 33: in one of the looks a thin line just outside the item, in
+    /// the look's ink (graphite, the accent, black), no glow.
+    @ScreenStyle private var style
     var body: some View {
-        shape.strokeBorder(color, lineWidth: max(2, 2.5 * s))
-            .shadow(color: color.opacity(0.55), radius: 3 * s)
-            .phaseAnimator([1.0, 0.55]) { view, phase in view.opacity(phase) } animation: { _ in .easeInOut(duration: 0.8) }
-            .allowsHitTesting(false)
+        Group {
+            if style.isDrawn {
+                shape.strokeBorder(style == .pencil ? StylePaint.graphite : (style == .glass ? StylePaint.accent : Color.black),
+                                   lineWidth: style == .glass ? max(1.5, 2 * s) : max(1.2, 1.5 * s))
+                    .padding(-3 * s)
+            } else {
+                shape.strokeBorder(color, lineWidth: max(2, 2.5 * s))
+                    .shadow(color: color.opacity(0.55), radius: 3 * s)
+            }
+        }
+        .phaseAnimator([1.0, 0.55]) { view, phase in view.opacity(phase) } animation: { _ in .easeInOut(duration: 0.8) }
+        .allowsHitTesting(false)
     }
 }
 
@@ -296,15 +360,29 @@ struct MenuTile: View {
     var accessibilityText: String? = nil
     @ObservedObject var model: HomeMenuModel
     var action: () -> Void
+    /// Round 33: in one of the looks no tile under the icon (彩铅: a patch
+    /// of coloured pencil), the icon in the look's ink.
+    @ScreenStyle private var style
+    private static let pencils: [Color] = [StylePaint.blue, StylePaint.green, StylePaint.yellow, StylePaint.red,
+                                           Color(shellRGB: 0x8B6FE0), Color(shellRGB: 0x2BB5A8), Color(shellRGB: 0x8FA3B8)]
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 11 * s, style: .continuous)
         Button { model.focus = id; action() } label: {
             VStack(spacing: 4 * s) {
                 ZStack {
-                    shape.fill(SystemMenuStyle.tile)
-                        .shadow(color: SystemMenuStyle.ink.opacity(0.22), radius: 0, y: 1.5 * s)
-                    shape.strokeBorder(SystemMenuStyle.tileEdge.opacity(0.55), lineWidth: 1)
-                    Image(systemName: symbol).font(.system(size: size * 0.4, weight: .medium)).foregroundStyle(tint)
+                    if style.isDrawn {
+                        if style == .pencil {
+                            PencilPatch(color: Self.pencils[abs(id.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }) % Self.pencils.count],
+                                        turn: Double(id.count * 7 % 40) - 20)
+                                .frame(width: size * 0.66, height: size * 0.66)
+                        }
+                        Image(systemName: symbol).font(.system(size: size * 0.4, weight: style == .white ? .light : .regular)).foregroundStyle(SystemMenuStyle.ink)
+                    } else {
+                        shape.fill(SystemMenuStyle.tile)
+                            .shadow(color: SystemMenuStyle.ink.opacity(0.22), radius: 0, y: 1.5 * s)
+                        shape.strokeBorder(SystemMenuStyle.tileEdge.opacity(0.55), lineWidth: 1)
+                        Image(systemName: symbol).font(.system(size: size * 0.4, weight: .medium)).foregroundStyle(tint)
+                    }
                 }
                 .frame(width: size, height: size)
                 .overlay { if model.focus == id { MenuCursorRing(shape: shape, s: s) } }
@@ -324,6 +402,11 @@ struct MenuBarButton {
     var title: String
     var symbol: String
     var color: Color
+    /// Whether it does its work now (下一步 while the name is still empty):
+    /// not, it reads as unavailable — faded in the looks, as the camera's
+    /// pills are; the first look greys it with `color` — and a press on it
+    /// still comes to `action`, which says what is missing.
+    var enabled = true
     var action: () -> Void
 }
 
@@ -340,23 +423,71 @@ struct MenuBar: View {
     /// smaller button in the middle (设置).
     var background: Color = SystemMenuStyle.bar
     var middle: MenuBarButton? = nil
+    /// Round 33: in one of the looks no dark bar; its buttons the look's.
+    @ScreenStyle private var style
+    /// Over the whole display (a program's pages, HOME's pages on a phone)
+    /// the bar has the room for its buttons to be a finger high, and their
+    /// words to be read; in a console's screens it keeps the LCD's size.
+    @Environment(\.appWhole) private var whole
+    private var barHeight: Double { whole ? max(30 * s, AppMetrics.touch + 8 * s) : 30 * s }
+    private var symbolSize: Double { whole ? AppMetrics.text(9, s) : 9 * s }
+    private var titleSize: Double { whole ? AppMetrics.text(10, s) : 10 * s }
     var body: some View {
         HStack(spacing: 8 * s) {
             if let left { button(left) }
             if let middle { button(middle, compact: true) }
             Spacer(minLength: 0)
-            if let right { button(right) }
+            if let right { button(right, primary: true) }
         }
         .padding(.horizontal, 8 * s).padding(.vertical, 4 * s)
-        .frame(height: 30 * s)
-        .background(background)
-        .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.12)).frame(height: 1) }
+        .frame(height: barHeight)
+        .background { if style.isDrawn { Color.clear } else { background } }
+        .overlay(alignment: .top) {
+            if style.isDrawn { MenuHairline(style: style) } else { Rectangle().fill(.white.opacity(0.12)).frame(height: 1) }
+        }
     }
-    private func button(_ item: MenuBarButton, compact: Bool = false) -> some View {
+    @ViewBuilder private func button(_ item: MenuBarButton, compact: Bool = false, primary: Bool = false) -> some View {
+        if style.isDrawn {
+            styledButton(item, compact: compact, primary: primary && item.color != SystemMenuStyle.stop)
+        } else {
+            firstButton(item, compact: compact)
+        }
+    }
+    private func styledButton(_ item: MenuBarButton, compact: Bool, primary: Bool) -> some View {
         Button { setFocus?(item.id); item.action() } label: {
             HStack(spacing: 5 * s) {
-                Image(systemName: item.symbol).font(.system(size: 9 * s, weight: .bold))
-                Text(item.title).font(.system(size: 10 * s, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.8)
+                Image(systemName: item.symbol).font(.system(size: symbolSize, weight: .bold))
+                Text(item.title).font(.system(size: titleSize, weight: primary ? .bold : .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(StyleMenuButtonFace.ink(style, primary: primary, stop: item.color == SystemMenuStyle.stop))
+            .padding(.horizontal, compact ? 10 * s : 12 * s)
+            .frame(minWidth: compact ? 0 : 86 * s, maxHeight: .infinity)
+            .background { StyleMenuButtonFace(style: style, primary: primary) }
+            // (A face that is only an outline: all of it takes the touch.)
+            .contentShape(Capsule())
+            .overlay { if focus == item.id { MenuCursorRing(shape: Capsule(), s: s) } }
+        }
+        .buttonStyle(MenuPressStyle())
+        .disabled((disabledLeft && item.id == left?.id) || !item.enabled)
+        .opacity(disabledLeft && item.id == left?.id ? 0.6 : (item.enabled ? 1 : 0.45))
+        .overlay { refusal(item) }
+        .accessibilityLabel(item.title)
+    }
+    /// Over a button that cannot be used now: a press there still reaches
+    /// its action (which says what is missing), the button itself staying
+    /// disabled for assistive access.
+    @ViewBuilder private func refusal(_ item: MenuBarButton) -> some View {
+        if !item.enabled {
+            Color.clear.contentShape(Capsule())
+                .onTapGesture { setFocus?(item.id); item.action() }
+                .accessibilityHidden(true)
+        }
+    }
+    private func firstButton(_ item: MenuBarButton, compact: Bool) -> some View {
+        Button { setFocus?(item.id); item.action() } label: {
+            HStack(spacing: 5 * s) {
+                Image(systemName: item.symbol).font(.system(size: symbolSize, weight: .bold))
+                Text(item.title).font(.system(size: titleSize, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .foregroundStyle(.white)
             .padding(.horizontal, compact ? 10 * s : 12 * s)
@@ -368,8 +499,9 @@ struct MenuBar: View {
             .overlay { if focus == item.id { MenuCursorRing(shape: Capsule(), s: s, color: .white) } }
         }
         .buttonStyle(MenuPressStyle())
-        .disabled(disabledLeft && item.id == left?.id)
+        .disabled((disabledLeft && item.id == left?.id) || !item.enabled)
         .opacity(disabledLeft && item.id == left?.id ? 0.6 : 1)
+        .overlay { refusal(item) }
         .accessibilityLabel(item.title)
     }
 }
@@ -565,6 +697,30 @@ struct LowerScreenWidthKey: PreferenceKey {
     static func reduce(value: inout Double, nextValue: () -> Double) { value = max(value, nextValue()) }
 }
 
+/// The lower LCD reported is that of the console laid out for a phone
+/// (掌机模式 on an iPhone with no hinge): pages and programs are not drawn in
+/// its screens, the whole display is theirs there. Reported beside the
+/// width, so that the two change together: told from which mode is up, the
+/// phone console's width was applied for a frame to the console that took
+/// its place — a page open then went into those screens and came out again,
+/// and what it had registered for the keys was written over meanwhile (the
+/// cursor left on 掌机模式 after TV模式 was chosen).
+struct PhoneConsoleScreensKey: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
 extension HomeMenuModel {
     static let minimumScreenWidth = 230.0
+    /// The HOME menu's own threshold: its tiles and bar are drawn for the
+    /// LCD and stay legible smaller than a settings page's text, so on a
+    /// phone in 掌机模式 (a lower LCD of about 210 points) it stays on the
+    /// console's screens; its pages and the programs still go over the
+    /// whole display under `minimumScreenWidth`.
+    static let minimumMenuWidth = 180.0
+    /// A question that throws work away (关闭软件？) is asked over the whole
+    /// display under this width: a phone's lower LCD (about 290 to 320
+    /// points) and the Duo's cover (about 240) drew its two buttons a
+    /// finger's tip high, side by side.
+    static let minimumQuestionWidth = 330.0
 }

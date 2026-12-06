@@ -426,6 +426,8 @@ import AppKit
         lid.removeAll { $0.id == id }
         tray.removeAll { $0.id == id }
         notes[id] = nil
+        // (what was being written on it goes with it)
+        PencilDrafts.shared.forget(id)
         if let name = piece.ownFile, !Self.fresh { try? FileManager.default.removeItem(at: Self.folder.appendingPathComponent(name)) }
         if piece.kind == .postcard {
             forgetCardPicture("card-\(id.uuidString).jpg")
@@ -457,6 +459,33 @@ import AppKit
         tray.insert(contentsOf: own, at: 0)
         lid = Self.firstLid()
         save()
+    }
+    /// 格式化主机: the box as a new console has it — the lid as it first
+    /// was, the tray empty, the pencils new, the timetable as printed — and
+    /// its folder gone, the photos, notes and postcards kept in it with it.
+    func forgetAll() {
+        lid = Self.firstLid()
+        tray = []
+        lengths = [:]
+        grooves = PencilTool.firstGrooves
+        lastFilled = 1
+        sharpeners = [:]
+        timetable = nil
+        freshPostcards = []
+        turns = 0
+        notes = [:]
+        #if os(iOS)
+        cardPictures = [:]
+        freshSources = [:]
+        lastSource = nil
+        photos = [:]
+        #endif
+        revision += 1
+        // (What was being written goes too: kept in memory, it would be
+        // written back into the folder and open its sheet on the new box.)
+        PencilDrafts.shared.forgetAll()
+        if !Self.fresh { try? FileManager.default.removeItem(at: Self.folder) }
+        NSLog("[pencil] the box forgotten (format)")
     }
 
     // MARK: The postcards
@@ -765,6 +794,233 @@ import AppKit
         return UIGraphicsImageRenderer(size: target, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: target)) }
     }
     #endif
+}
+
+// MARK: - A picture given to the box (round 33)
+
+/// A picture given to the box — picked in Photos, or the album's — made small before the box takes it: read and
+/// drawn smaller off the main thread with ImageIO, upright, as a JPEG at most 2000 pixels on its longer side (the
+/// most any of the box's pictures keeps: a postcard's front as given). A 48-megapixel photo had been decoded whole
+/// on the main thread (twice for a postcard), the display standing still meanwhile. Nil: it cannot be read.
+enum PencilPicked {
+    static let longest = 2000
+    nonisolated static func small(_ data: Data) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return small(source)
+    }
+    nonisolated static func small(at url: URL) -> Data? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return small(source)
+    }
+    nonisolated private static func small(_ source: CGImageSource) -> Data? {
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: longest,
+                                        kCGImageSourceCreateThumbnailWithTransform: true]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        #if os(iOS)
+        return UIImage(cgImage: image).jpegData(compressionQuality: 0.9)
+        #else
+        return nil
+        #endif
+    }
+    #if os(iOS)
+    /// The picture picked in Photos (fetched first when it is only in iCloud), made small off the main thread.
+    static func load(_ item: PhotosPickerItem) async -> Data? {
+        guard let data = try? await item.loadTransferable(type: Data.self) else { return nil }
+        return await Task.detached(priority: .userInitiated) { PencilPicked.small(data) }.value
+    }
+    #endif
+}
+
+// MARK: - What is being written (round 33)
+
+/// What is being written in one of the box's sheets — a note, a postcard's back, the timetable — kept as it is
+/// written. A sheet goes with the view it was shown over: the Duo opened or shut (the cover's lid and the inner
+/// display's open box are two views), the program closed by HOME or POWER, the app put away and ended. What was
+/// written is still here then, and the box shown next opens the sheet again with it (PencilBoxOpen, PencilBoxLid):
+/// a note half typed on the cover goes on on the inner display, and back.
+/// Kept in memory at each change, and in `pencilbox/drafts.json` half a second after the last one and when the app
+/// goes to the background. One goes when its sheet is finished (完成, the postcard put back), given up (取消, asked
+/// first; a postcard's 不要这次写的), or when what it was for leaves the box (PencilBoxStore.discard).
+@MainActor final class PencilDrafts: ObservableObject {
+    static let shared = PencilDrafts()
+    /// What a draft is written on.
+    enum Target: Equatable, Sendable {
+        /// A note (nil: a new one, not on the lid yet).
+        case note(UUID?)
+        case card(UUID)
+        case timetable
+        var key: String {
+            switch self {
+            case .note(let id): return "note-" + (id?.uuidString ?? "new")
+            case .card(let id): return "card-" + id.uuidString
+            case .timetable: return "timetable"
+            }
+        }
+        init?(key: String) {
+            if key == "timetable" { self = .timetable; return }
+            if key == "note-new" { self = .note(nil); return }
+            if key.hasPrefix("note-"), let id = UUID(uuidString: String(key.dropFirst(5))) { self = .note(id); return }
+            if key.hasPrefix("card-"), let id = UUID(uuidString: String(key.dropFirst(5))) { self = .card(id); return }
+            return nil
+        }
+    }
+    struct Draft: Codable, Equatable {
+        /// A note as it stands, and whether it was being typed (the keyboard up).
+        var note: PencilNote? = nil
+        var typing: Bool? = nil
+        /// A postcard's back as typed; made just now in the tin (left blank, it is thrown away).
+        var words: String? = nil
+        var postcode: String? = nil
+        var made: Bool? = nil
+        /// The timetable's twenty-five boxes.
+        var cells: [String]? = nil
+        var when = Date()
+    }
+    private var drafts: [String: Draft] = [:]
+    /// The sheets showing each draft's target now (a sheet coming and one going can overlap).
+    private var showing: [String: Int] = [:]
+    /// The boxes on screen that can open a sheet again, in the order they came (the last one opens it).
+    private var hosts: [UUID] = []
+    /// What waits to be opened again (a draft no sheet shows, the newest first), and the box to open it.
+    @Published private(set) var waitingKeys: [String] = []
+    @Published private(set) var host: UUID?
+    private var writeSoon: Task<Void, Never>?
+    private static var file: URL { PencilBoxStore.folder.appendingPathComponent("drafts.json") }
+    /// M-8: how long a draft opens its sheet again by itself: three minutes from the moment the sheet went (the
+    /// Duo opened or shut, the program closed) or, the app ended meanwhile, from when it was last written. The
+    /// lid opening or shutting takes a second or two, the way back into the box after a HOME touched by mistake
+    /// some ten seconds, the app ended and started again half a minute: all "just now". The box opened later —
+    /// the same evening, days after, for a pencil or a postcard — is not taken over by the sheet any more: the
+    /// draft waits, and the sheet opened by hand starts from it.
+    private static let justNow: TimeInterval = {
+        #if DEBUG
+        // `--foldarc-draft-recent=<seconds>` (the last one given counts): 0 for the UI test of a draft left
+        // long ago.
+        let flag = "--foldarc-draft-recent="
+        if let value = ProcessInfo.processInfo.arguments.last(where: { $0.hasPrefix(flag) }),
+           let seconds = Double(String(value.dropFirst(flag.count))) { return max(0, seconds) }
+        #endif
+        return 180
+    }()
+
+    private init() {
+        if !PencilBoxStore.fresh, let data = try? Data(contentsOf: Self.file), let kept = try? JSONDecoder().decode([String: Draft].self, from: data) {
+            drafts = kept.filter { Target(key: $0.key) != nil }
+            if !drafts.isEmpty { NSLog("[pencil] %ld draft(s) kept from before", drafts.count) }
+        }
+        #if os(iOS)
+        let center = NotificationCenter.default
+        center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { PencilDrafts.shared.writeNow() }
+        }
+        center.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { PencilDrafts.shared.writeNow() }
+        }
+        #endif
+        refresh()
+    }
+
+    func draft(_ target: Target) -> Draft? { drafts[target.key] }
+    /// What is written now (kept in memory at once; on disk a moment later).
+    func keep(_ target: Target, _ draft: Draft) {
+        var draft = draft
+        draft.when = Date()
+        let isNew = drafts[target.key] == nil
+        drafts[target.key] = draft
+        if isNew { NSLog("[pencil] a draft of %@ kept", target.key) }
+        refresh()
+        writeLater()
+    }
+    /// Finished with, or given up: gone.
+    func drop(_ target: Target) {
+        guard drafts.removeValue(forKey: target.key) != nil else { return }
+        NSLog("[pencil] the draft of %@ gone", target.key)
+        refresh()
+        writeLater()
+    }
+    /// A note or a postcard gone from the box: what was being written on it too.
+    func forget(_ id: UUID) {
+        drop(.note(id))
+        drop(.card(id))
+    }
+    /// 格式化主机: every draft goes (its file goes with the box's folder).
+    func forgetAll() {
+        writeSoon?.cancel()
+        writeSoon = nil
+        guard !drafts.isEmpty else { return }
+        drafts = [:]
+        refresh()
+        NSLog("[pencil] the drafts forgotten (format)")
+    }
+    /// A sheet shows the target (its draft does not wait to be opened again), and no longer does.
+    func show(_ target: Target) {
+        showing[target.key, default: 0] += 1
+        refresh()
+    }
+    func hide(_ target: Target) {
+        let left = (showing[target.key] ?? 1) - 1
+        showing[target.key] = left > 0 ? left : nil
+        // M-8: a sheet gone with something still being written in it (finished or given up, its draft is gone
+        // by now): left at this moment, which is what "just now" counts from.
+        if left <= 0, drafts[target.key] != nil {
+            drafts[target.key]?.when = Date()
+            writeLater()
+        }
+        refresh()
+    }
+    func isShown(_ target: Target) -> Bool { (showing[target.key] ?? 0) > 0 }
+    /// A box on screen that can open a sheet again, and gone.
+    func arrive(_ box: UUID) {
+        hosts.removeAll { $0 == box }
+        hosts.append(box)
+        refresh()
+    }
+    func leave(_ box: UUID) {
+        hosts.removeAll { $0 == box }
+        refresh()
+    }
+    /// The draft this box is to open again, if it is the one to and one waits (`timetable`: it can open the
+    /// timetable; the cover's lid cannot). M-8: one left just now only (`justNow`); an older one stays a draft
+    /// and waits for its sheet to be opened by hand — before, every box opened, whenever, had the sheet come up
+    /// over it 0.7 s later.
+    func waiting(for box: UUID, timetable: Bool) -> Target? {
+        guard host == box else { return nil }
+        let now = Date()
+        return waitingKeys.lazy.compactMap { Target(key: $0) }.first { target in
+            guard timetable || target != .timetable, let left = self.drafts[target.key]?.when else { return false }
+            return now.timeIntervalSince(left) < Self.justNow
+        }
+    }
+
+    private func refresh() {
+        let open = drafts.filter { (showing[$0.key] ?? 0) == 0 }.sorted { $0.value.when > $1.value.when }.map(\.key)
+        if open != waitingKeys { waitingKeys = open }
+        let last = hosts.last
+        if last != host { host = last }
+    }
+    private func writeLater() {
+        writeSoon?.cancel()
+        writeSoon = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            PencilDrafts.shared.writeNow()
+        }
+    }
+    func writeNow() {
+        writeSoon?.cancel()
+        writeSoon = nil
+        guard !PencilBoxStore.fresh else { return }
+        do {
+            if drafts.isEmpty {
+                try? FileManager.default.removeItem(at: Self.file)
+                return
+            }
+            try FileManager.default.createDirectory(at: PencilBoxStore.folder, withIntermediateDirectories: true)
+            try JSONEncoder().encode(drafts).write(to: Self.file, options: .atomic)
+        } catch {
+            NSLog("[pencil] could not keep the drafts: %@", error.localizedDescription)
+        }
+    }
 }
 
 extension PencilPiece {
@@ -1213,12 +1469,13 @@ struct PencilPhotoSwap: View {
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .transition(.opacity)
-        .task { album = CameraRoll.list().filter { !$0.isVideo }.sorted { $0.date > $1.date }.prefix(90).map { $0 } }
+        .task { album = CameraRoll.listShown().filter { !$0.isVideo }.sorted { $0.date > $1.date }.prefix(90).map { $0 } }
         #if os(iOS)
         .onChange(of: item) { _, chosen in
             guard let chosen else { return }
             Task { @MainActor in
-                if let data = try? await chosen.loadTransferable(type: Data.self), put(data) { ConsoleSounds.shared.play(.click) }
+                // (round 33: made small off the main thread first: PencilPicked)
+                if let data = await PencilPicked.load(chosen), put(data) { ConsoleSounds.shared.play(.click) }
                 close()
             }
         }

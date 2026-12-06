@@ -120,30 +120,53 @@ extension FrameScene {
     /// Whether it keeps the iPhone awake while it shows (standing on the
     /// cover on the battery it does not: the iPhone locks as it would).
     private var holdsAwake = true
-    func appear(holdsAwake: Bool = true) {
-        showing += 1
-        guard showing == 1 else { return }
-        opened = Date()
-        lastActive = opened
-        asleep = false
-        dimmed = false
-        self.holdsAwake = holdsAwake
-        keepAwake(holdsAwake)
-        NSLog(holdsAwake ? "[frame] up: the iPhone stays awake" : "[frame] up: the iPhone may lock (on the battery)")
+    /// Round 33: what each frame up wants, by the frame: kept awake or not, and whether it stands on the cover.
+    /// Two can be up at once — the library's frame stays under the cover while the lid is shut over it, and a
+    /// frame coming and one going overlap — and only the first one's wish was heard: the inner frame (awake)
+    /// first, the one standing on the battery after it, and the iPhone never locked. One standing decides.
+    private var wants: [UUID: (awake: Bool, standing: Bool)] = [:]
+    /// A frame stands on the cover (one under it, on the inner display, need not be drawn meanwhile).
+    @Published private(set) var standingUp = false
+    private var wanted: Bool {
+        let standing = wants.values.filter { $0.standing }
+        return standing.isEmpty ? true : standing.contains { $0.awake }
+    }
+    func appear(_ frame: UUID, holdsAwake: Bool = true, standing: Bool = false) {
+        wants[frame] = (holdsAwake, standing)
+        showing = wants.count
+        if showing == 1 {
+            opened = Date()
+            lastActive = opened
+            asleep = false
+            dimmed = false
+        }
+        settle(first: showing == 1)
     }
     /// Plugged in or taken off while it stands.
-    func holdAwake(_ on: Bool) {
-        guard showing > 0, on != holdsAwake else { return }
-        holdsAwake = on
-        if !asleep { keepAwake(on) }
-        NSLog("[frame] %@", on ? "plugged in: the iPhone stays awake" : "on the battery: the iPhone may lock")
+    func holdAwake(_ frame: UUID, _ on: Bool) {
+        guard var want = wants[frame], want.awake != on else { return }
+        want.awake = on
+        wants[frame] = want
+        settle(first: false)
     }
-    func disappear() {
-        showing = max(0, showing - 1)
-        guard showing == 0 else { return }
+    func disappear(_ frame: UUID) {
+        guard wants.removeValue(forKey: frame) != nil else { return }
+        showing = wants.count
+        guard showing == 0 else { settle(first: false); return }
+        if standingUp { standingUp = false }
         keepAwake(false)
         if asleep { asleep = false }
         NSLog("[frame] down")
+    }
+    /// What the frames up want, together, applied (awake or not; first: whatever it was before).
+    private func settle(first: Bool) {
+        let standing = wants.values.contains { $0.standing }
+        if standing != standingUp { standingUp = standing }
+        let now = wanted
+        guard first || now != holdsAwake else { return }
+        holdsAwake = now
+        if !asleep { keepAwake(now) }
+        NSLog(now ? "[frame] up (%ld): the iPhone stays awake" : "[frame] up (%ld): the iPhone may lock (standing on the battery)", showing)
     }
     /// A finger or a key: lit again.
     func touch() {
@@ -958,13 +981,20 @@ struct PictureFrameScreen: View {
     @StateObject private var airshipStore = AirshipKeptStore()
     @Environment(\.displayScale) private var displayScale
     private let clock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    /// Round 33: this frame among those up (PictureFrameRun.appear).
+    @State private var frameID = UUID()
+    /// Round 33: on the console's screen while a frame stands on the cover (the library's, under the lid shut over
+    /// it): not drawn — nobody sees it, and it drew thirty times a second all night beside the one standing.
+    private var covered: Bool { standCharging == nil && run.standingUp }
 
     var body: some View {
         GeometryReader { proxy in
-            let pixels = Int((proxy.size.width * displayScale).rounded())
+            // The painters cover the screen (1000 × 600 scaled to fill it): the
+            // kept pictures are made as wide as the scenery is drawn.
+            let pixels = Int((max(proxy.size.width, proxy.size.height * 5.0 / 3.0) * displayScale).rounded())
             ZStack {
                 Color.black
-                if !run.asleep {
+                if !run.asleep && !covered {
                     TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
                         let seconds = Self.fixedSeconds ?? run.seconds(at: timeline.date)
                         let light = settings.light(at: timeline.date)
@@ -993,10 +1023,10 @@ struct PictureFrameScreen: View {
         .clipped()
         .contentShape(Rectangle())
         .onTapGesture { run.touch() }
-        .onAppear { run.appear(holdsAwake: standCharging ?? true); hear(Date()) }
-        .onChange(of: standCharging) { _, charging in run.holdAwake(charging ?? true) }
+        .onAppear { run.appear(frameID, holdsAwake: standCharging ?? true, standing: standCharging != nil); hear(Date()) }
+        .onChange(of: standCharging) { _, charging in run.holdAwake(frameID, charging ?? true) }
         .onDisappear {
-            run.disappear()
+            run.disappear(frameID)
             if !run.isUp { PictureFrameSound.shared.update(scene: nil, light: 0, gain: 0) }
         }
         .onReceive(clock) { now in
@@ -1193,6 +1223,18 @@ struct PictureFramePanel: View {
     @ObservedObject private var box = PencilBoxStore.shared
     /// A Duo (the hinge reports): the cover is where the frame goes.
     @ObservedObject private var hinge = HingePosture.shared
+    #if os(iOS)
+    /// I-32: on the Duo's cover the phone is shut already — what it is told
+    /// there is what a phone with no hinge is told (it said 合上手机).
+    @ObservedObject private var displayRole = DisplayRoleMonitor.shared
+    #endif
+    private var onCover: Bool {
+        #if os(iOS)
+        return displayRole.onCover
+        #else
+        return false
+        #endif
+    }
 
     private static let paper = Color(.sRGB, red: 0.075, green: 0.062, blue: 0.066, opacity: 1)
     private static let tile = Color(.sRGB, red: 0.155, green: 0.128, blue: 0.130, opacity: 1)
@@ -1204,14 +1246,22 @@ struct PictureFramePanel: View {
 
     var body: some View {
         register()
-        return ZStack {
+        return GeometryReader { proxy in
+            // A phone's tall panel under the scenery: the sceneries to choose from larger.
+            let tall = proxy.size.height > proxy.size.width * 0.8
+            panel(tall: tall)
+        }
+    }
+
+    private func panel(tall: Bool) -> some View {
+        ZStack {
             Color.black
             if !run.asleep {
-                VStack(spacing: 5 * s) {
+                VStack(spacing: (tall ? 9 : 5) * s) {
                     clockLine
-                    scenes
+                    scenes(tall: tall)
                     // 11-15: nothing to start — how it becomes the frame.
-                    (hinge.status == nil ? Text("选好就在放了。把手机立在桌上，它就是一个会动的画框。")
+                    (hinge.status == nil || onCover ? Text("选好就在放了。把手机立在桌上，它就是一个会动的画框。")
                                          : Text("选好就在放了。合上手机，外屏就是这幅画；半开立在桌上也是。"))
                         .font(.system(size: 8.5 * s, weight: .medium, design: .rounded))
                         .foregroundStyle(Self.inkSoft)
@@ -1223,7 +1273,7 @@ struct PictureFramePanel: View {
                         action: { toggleSound() }) { onOff(settings.sound) }
                     row(id: "frame.clock", title: String(localized: "早晚的光跟着手机的时间"), says: settings.followsClock ? String(localized: "开") : String(localized: "关"),
                         action: { toggleClock() }) { onOff(settings.followsClock) }
-                    row(id: "frame.sleep", title: String(localized: "多久以后熄屏"), says: settings.sleepTitle, action: { stepSleep(1) }) { value(settings.sleepTitle) }
+                    sleepRow
                     Spacer(minLength: 0)
                     bar
                 }
@@ -1269,7 +1319,7 @@ struct PictureFramePanel: View {
     }
 
     /// The four sceneries; the one showing has a gold edge.
-    private var scenes: some View {
+    private func scenes(tall: Bool) -> some View {
         HStack(spacing: 6 * s) {
             ForEach(FrameScene.allCases) { scene in
                 let id = Self.sceneID(scene)
@@ -1278,7 +1328,7 @@ struct PictureFramePanel: View {
                 Button { model.focus = id; choose(scene) } label: {
                     FrameThumbnail(scene: scene, s: s)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 38 * s)
+                        .frame(height: (tall ? 54 : 38) * s)
                         .clipShape(shape)
                         .overlay(shape.strokeBorder(chosen ? Self.gold : Self.edge, lineWidth: chosen ? max(2, 2.5 * s) : 1))
                         .overlay { if model.focus == id { MenuCursorRing(shape: shape, s: s, color: Self.gold) } }
@@ -1314,6 +1364,49 @@ struct PictureFramePanel: View {
         .accessibilityLabel(Text(verbatim: title))
         .accessibilityValue(Text(verbatim: says))
         .accessibilityIdentifier("app.\(id)")
+    }
+    /// Round 33: 多久以后熄屏 — its ‹ and › keys of their own (they were drawn only: a touch anywhere on the row,
+    /// the ‹ too, went on to the next); elsewhere on the row a touch goes on, as before. (Read out as before: the
+    /// row's name and what it is set to, a button; the two keys beside it.)
+    private var sleepRow: some View {
+        let id = "frame.sleep", shape = RoundedRectangle(cornerRadius: 9 * s, style: .continuous)
+        let title = String(localized: "多久以后熄屏")
+        return HStack(spacing: 4 * s) {
+            HStack(spacing: 4 * s) {
+                Text(title).font(.system(size: 10.5 * s, weight: .semibold, design: .rounded)).lineLimit(2).minimumScaleFactor(0.8)
+                Spacer(minLength: 4 * s)
+            }
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: title))
+            .accessibilityValue(Text(verbatim: settings.sleepTitle))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { model.focus = id; stepSleep(1) }
+            .accessibilityIdentifier("app.\(id)")
+            sleepKey("chevron.left", by: -1, label: "往回调", name: "frame.sleep.shorter")
+            Text(settings.sleepTitle).font(.system(size: 9.5 * s, weight: .bold, design: .rounded)).foregroundStyle(Self.ink)
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .frame(minWidth: 40 * s)
+                .accessibilityHidden(true)
+            sleepKey("chevron.right", by: 1, label: "往后调", name: "frame.sleep.longer")
+        }
+        .padding(.leading, 10 * s).padding(.trailing, 2 * s)
+        .frame(maxWidth: .infinity, minHeight: 27 * s, alignment: .leading)
+        .background(shape.fill(Self.tile))
+        .overlay(shape.strokeBorder(Self.edge, lineWidth: 1))
+        .overlay { if model.focus == id { MenuCursorRing(shape: shape, s: s, color: Self.gold) } }
+        .contentShape(shape)
+        .onTapGesture { model.focus = id; stepSleep(1) }
+    }
+    private func sleepKey(_ symbol: String, by delta: Int, label: LocalizedStringKey, name: String) -> some View {
+        Button { model.focus = "frame.sleep"; stepSleep(delta) } label: {
+            Image(systemName: symbol).font(.system(size: 8 * s, weight: .bold)).foregroundStyle(Self.inkSoft)
+                .frame(width: 24 * s, height: 27 * s)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(MenuPressStyle())
+        .accessibilityLabel(Text(label))
+        .accessibilityIdentifier(name)
     }
     /// 开 or 关, the one that holds in gold.
     private func onOff(_ on: Bool) -> some View {

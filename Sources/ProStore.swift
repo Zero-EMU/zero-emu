@@ -728,7 +728,11 @@ extension Cartridge {
     /// autumn, winter (11-23: always so; it used to begin with the season it was).
     @Published private(set) var seasons = SilverSeason.allCases
     static let openingSeconds = 3.6
-    let plan = GoldReelPlan.stored()
+    /// Each cartridge's own plan — its number (No.), its order — drawn once
+    /// and kept (GoldReelPlan.stored(for:)); `plan` is the one playing.
+    private let plans = Dictionary(uniqueKeysWithValues: Cartridge.allCases.map { ($0, GoldReelPlan.stored(for: $0)) })
+    func ownPlan(_ cartridge: Cartridge) -> GoldReelPlan { plans[cartridge] ?? GoldReelPlan.stored(for: cartridge) }
+    var plan: GoldReelPlan { ownPlan(cartridge) }
     /// How many films the card playing has (金卡带: its film's shots).
     var count: Int { plan.count(cartridge) }
     /// 金卡带 plays its one film, a video; 银卡带 its four seasons, a video
@@ -2408,7 +2412,7 @@ struct GoldReelScreen: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: title))
-            .accessibilityValue(Text(verbatim: key))
+            .accessibilityValue(Text(verbatim: ReelSpeech.value("", key: key)))
             .accessibilityIdentifier("gold-reel-screen")
             if let opening {
                 ReelOpening(cartridge: cartridge, began: opening, welcome: reel.welcome, code: reel.plan.code, s: s)
@@ -2461,7 +2465,7 @@ struct ReelOpening: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)
-        .accessibilityValue(Text(verbatim: welcome ? "welcome" : "again"))
+        .accessibilityValue(Text(verbatim: ReelSpeech.value(welcome ? String(localized: "第一次放") : "", key: welcome ? "welcome" : "again")))
         .accessibilityIdentifier("reel-opening")
     }
 }
@@ -2478,7 +2482,14 @@ struct ReelOpening: View {
 struct GoldFilmScreen: View {
     var s: Double
     @ObservedObject private var reel = GoldReel.shared
+    // (On iOS FoldArc runs UIKit's scene life cycle, which does not drive
+    // SwiftUI's scenePhase: the app's own phase says when it is away.)
+    #if os(iOS)
+    @ObservedObject private var appPhase = AppScenePhase.shared
+    private var phase: ScenePhase { appPhase.phase }
+    #else
     @Environment(\.scenePhase) private var phase
+    #endif
     private let clock = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
     var body: some View {
         let opening = reel.opening, ended = reel.ended
@@ -2520,7 +2531,7 @@ struct GoldFilmScreen: View {
             .animation(.easeInOut(duration: 1.2), value: ended)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: label))
-            .accessibilityValue(Text(verbatim: value))
+            .accessibilityValue(Text(verbatim: ReelSpeech.value(ended ? String(localized: "放完了，停在最后的画面") : "", key: value)))
             .accessibilityIdentifier("gold-reel-screen")
             if let opening {
                 ReelOpening(cartridge: .gold, began: opening, welcome: reel.welcome, code: reel.plan.code, s: s)
@@ -2549,7 +2560,14 @@ struct GoldFilmScreen: View {
 struct SilverFilmScreen: View {
     var s: Double
     @ObservedObject private var reel = GoldReel.shared
+    // (On iOS FoldArc runs UIKit's scene life cycle, which does not drive
+    // SwiftUI's scenePhase: the app's own phase says when it is away.)
+    #if os(iOS)
+    @ObservedObject private var appPhase = AppScenePhase.shared
+    private var phase: ScenePhase { appPhase.phase }
+    #else
     @Environment(\.scenePhase) private var phase
+    #endif
     private let clock = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
     var body: some View {
         let opening = reel.opening, ended = reel.ended
@@ -2590,7 +2608,7 @@ struct SilverFilmScreen: View {
             .animation(.easeInOut(duration: 1.2), value: ended)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: label))
-            .accessibilityValue(Text(verbatim: value))
+            .accessibilityValue(Text(verbatim: ReelSpeech.value(ended ? String(localized: "放完了，停在最后的画面") : "", key: value)))
             .accessibilityIdentifier("gold-reel-screen")
             if let opening {
                 ReelOpening(cartridge: .silver, began: opening, welcome: reel.welcome, code: reel.plan.code, s: s)
@@ -3254,5 +3272,22 @@ struct ReelGust {
                            with: .color(Color(red: 0.97, green: 0.98, blue: 1).opacity(a * fade)))
             }
         }
+    }
+}
+
+// MARK: - What VoiceOver hears on the cartridges' screens
+
+/// The value VoiceOver reads on the cartridges' screens (the box, the
+/// films, the pass): words in the app's language, or nothing where the label
+/// says it all. A debug build hands its UI tests the internal key there
+/// instead (they follow the films by it: which shot, held after the end; the
+/// box's step) — a release build never reads a key out ("rising", "lit.held").
+enum ReelSpeech {
+    static func value(_ spoken: String, key: String) -> String {
+        #if DEBUG
+        return key
+        #else
+        return spoken
+        #endif
     }
 }

@@ -26,7 +26,18 @@ struct PencilBoxLid: View {
     /// rounded corners lie under the display's (the plastic box's are a little rounder: its pale ground showed in
     /// the corners).
     var fillsCover = false
+    /// A phone's shut box over the tall open drawing: the taller lid (PencilArt.lidTall), what is stuck on it drawn
+    /// through its bands (PencilLidPlacement.drawnY), so it is where it was put on either lid.
+    var tall = false
+    /// Round 33: it opens a sheet again with what was being written in it (PencilDrafts) — not the lid drawn
+    /// turning over a phone's box.
+    var hostsDrafts = true
+    /// Round 33 (I-24): told when the box's styles come beside the lid and go (a phone's shut box puts its
+    /// 打开盒盖 and its latch away meanwhile: they lay over 存为壁纸 and the styles).
+    var choosingChanged: ((Bool) -> Void)? = nil
     @ObservedObject private var store = PencilBoxStore.shared
+    @ObservedObject private var drafts = PencilDrafts.shared
+    @State private var draftBox = UUID()
     @ObservedObject private var music = TinMusicBox.shared
     /// The style and colour chosen in 主题 › 铅笔盒: the lid is that box's.
     @AppStorage(PencilBoxLook.key) private var lookID = PencilBoxLook.standard.id
@@ -54,10 +65,11 @@ struct PencilBoxLid: View {
     @Environment(\.displayScale) private var displayScale
     private enum Writing: Identifiable {
         /// A postcard: written on where it was touched (nil: on its lines, as 写字 has it).
-        case note(UUID), card(UUID, PencilBigCard.Field?)
+        /// (A note: nil, a new one — its draft opened again here.)
+        case note(UUID?), card(UUID, PencilBigCard.Field?)
         var id: String {
             switch self {
-            case .note(let id): return "note-\(id.uuidString)"
+            case .note(let id): return "note-\(id?.uuidString ?? "new")"
             case .card(let id, _): return "card-\(id.uuidString)"
             }
         }
@@ -65,7 +77,7 @@ struct PencilBoxLid: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let placement = PencilLidPlacement.calculate(size: proxy.size, flipped: flipped, interfaceRotation: interfaceRotation)
+            let placement = PencilLidPlacement.calculate(size: proxy.size, flipped: flipped, interfaceRotation: interfaceRotation, tall: tall)
             lid(placement.canvas)
                 .frame(width: placement.canvas.width, height: placement.canvas.height)
                 .rotationEffect(.degrees(placement.rotation))
@@ -78,10 +90,47 @@ struct PencilBoxLid: View {
             case .card(let id, let first): PencilCardDesk(start: .card(id), writeFirst: first) { _ in writing = nil }
             }
         }
+        .onAppear { if hostsDrafts { drafts.arrive(draftBox) } }
+        .onDisappear { drafts.leave(draftBox) }
+        .onChange(of: choosing) { _, now in choosingChanged?(now) }
+        .task(id: hostsDrafts ? drafts.waiting(for: draftBox, timetable: false) : nil) { await reopenDraft() }
+    }
+
+    /// Round 33: a note or a postcard's back whose sheet went while it was being written (the Duo opened or shut,
+    /// the program closed, the app ended) opens again here with it, once the display has settled (typed: the cover
+    /// takes no Apple Pencil). The timetable waits for the open box. A sheet that does not come leaves the lid as
+    /// it was; the draft waits for its sheet to be opened by hand.
+    private func reopenDraft() async {
+        guard hostsDrafts, let target = drafts.waiting(for: draftBox, timetable: false) else { return }
+        try? await Task.sleep(for: .milliseconds(700))
+        guard !Task.isCancelled, drafts.waiting(for: draftBox, timetable: false) == target, writing == nil, !choosing else { return }
+        let which: Writing
+        switch target {
+        case .note(let id):
+            if let id, store.piece(id) == nil { drafts.drop(target); return }
+            which = .note(id)
+        case .card(let id):
+            guard store.piece(id) != nil else { drafts.drop(target); return }
+            which = .card(id, nil)
+        case .timetable:
+            return
+        }
+        NSLog("[pencil] the lid opens %@ again on its draft", target.key)
+        withAnimation(.easeOut(duration: 0.15)) { menu = nil; shown = nil }
+        writing = which
+        try? await Task.sleep(for: .milliseconds(2500))
+        guard !Task.isCancelled, writing?.id == which.id, !drafts.isShown(target) else { return }
+        NSLog("[pencil] the sheet of %@ did not come up on the lid: the draft waits", target.key)
+        writing = nil
     }
 
     /// The lid's size while its styles are beside it.
     private static let chooserScale = 0.72
+    /// Round 33 (I-24): how far over the display's foot the keys beside the lid stand (存为壁纸, 选好了): clear of the
+    /// home indicator's place and of the strip a swipe up opens the console from on the Duo's cover (34 + 10 high).
+    static let footClear = 56.0
+    /// The lid's picture: the taller one for the tall open drawing's shut box.
+    static func lidFile(tall: Bool) -> String { tall ? "pencilbox-lid-tall.jpg" : "pencilbox-lid.jpg" }
     private static let dark = Color(red: 0.07, green: 0.07, blue: 0.08)
 
     private func lid(_ canvas: CGSize) -> some View {
@@ -90,7 +139,7 @@ struct PencilBoxLid: View {
         return ZStack(alignment: .topLeading) {
             if choosing { Self.dark }
             ZStack(alignment: .topLeading) {
-                PencilImages.image("pencilbox-lid.jpg", look: PencilBoxLook(id: lookID)).resizable()
+                PencilImages.image(Self.lidFile(tall: tall), look: PencilBoxLook(id: lookID)).resizable()
                     .frame(width: canvas.width, height: canvas.height)
                     .scaleEffect(fillsCover && !choosing ? 1.02 : 1)
                     .contentShape(Rectangle())
@@ -109,9 +158,10 @@ struct PencilBoxLid: View {
                 }
             }
             .frame(width: canvas.width, height: canvas.height, alignment: .topLeading)
-            // (drawn back, it has the cover's own corners: the hinge's small, the others wide)
-            .clipShape(UnevenRoundedRectangle(topLeadingRadius: choosing ? 8 * u : 0, bottomLeadingRadius: choosing ? 8 * u : 0,
-                                              bottomTrailingRadius: choosing ? 59 * u : 0, topTrailingRadius: choosing ? 59 * u : 0, style: .continuous))
+            // (drawn back, it has the cover's own corners: the hinge's small, the others wide; a phone's lid, its own
+            // four the same)
+            .clipShape(UnevenRoundedRectangle(topLeadingRadius: choosing ? (tall ? 64 : 8) * u : 0, bottomLeadingRadius: choosing ? (tall ? 64 : 8) * u : 0,
+                                              bottomTrailingRadius: choosing ? (tall ? 64 : 59) * u : 0, topTrailingRadius: choosing ? (tall ? 64 : 59) * u : 0, style: .continuous))
             .scaleEffect(choosing ? small : 1, anchor: .leading)
             .allowsHitTesting(!choosing)
             if choosing {
@@ -144,33 +194,40 @@ struct PencilBoxLid: View {
     private func wallpaperKey(_ canvas: CGSize, u: Double, small: Double) -> some View {
         let below = canvas.height * (1 + small) / 2
         let room = canvas.height - below
-        return VStack(spacing: 6 * u) {
+        let key = max(44, 36 * u)
+        // (round 33: in the room under the small lid, but its foot clear of the display's foot; what it said for a
+        // moment over it, the key itself staying where it is)
+        let middle = min(below + room / 2, canvas.height - Self.footClear - key / 2)
+        return Button { saveWallpaper(canvas) } label: {
+            Label("存为壁纸", systemImage: "square.and.arrow.down")
+                .font(.system(size: 13 * u, weight: .semibold, design: .rounded)).foregroundStyle(.white)
+                .padding(.horizontal, 16 * u).frame(minHeight: key)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 1))
+                .opacity(savingWallpaper ? 0.5 : 1)
+        }
+        .buttonStyle(.plain)
+        .disabled(savingWallpaper)
+        .accessibilityIdentifier("pencil-lid-wallpaper")
+        .frame(width: canvas.width * small - 16 * u)
+        .overlay(alignment: .top) {
             if let said = wallpaperSaid {
                 Text(verbatim: said)
                     .font(.system(size: 11 * u, weight: .semibold, design: .rounded)).foregroundStyle(.white.opacity(0.9))
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: canvas.width * small - 16 * u)
+                    .alignmentGuide(.top) { d in d[.bottom] + 6 * u }
                     .transition(.opacity)
             }
-            Button { saveWallpaper(canvas) } label: {
-                Label("存为壁纸", systemImage: "square.and.arrow.down")
-                    .font(.system(size: 13 * u, weight: .semibold, design: .rounded)).foregroundStyle(.white)
-                    .padding(.horizontal, 16 * u).frame(minHeight: max(44, 36 * u))
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay(Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 1))
-                    .opacity(savingWallpaper ? 0.5 : 1)
-            }
-            .buttonStyle(.plain)
-            .disabled(savingWallpaper)
-            .accessibilityIdentifier("pencil-lid-wallpaper")
         }
-        .frame(width: canvas.width * small - 16 * u)
-        .position(x: canvas.width * small / 2, y: below + room / 2)
+        .position(x: canvas.width * small / 2, y: middle)
     }
     /// The lid as the cover shows it (the box's look, what is stuck on it, upright), at the display's own pixels,
     /// into Photos (add only: the system asks the first time).
     private func saveWallpaper(_ canvas: CGSize) {
         guard !savingWallpaper else { return }
-        let picture = PencilLidPicture(look: PencilBoxLook(id: lookID), canvas: canvas, pieces: store.lid.sorted { $0.z < $1.z })
+        let picture = PencilLidPicture(look: PencilBoxLook(id: lookID), canvas: canvas, pieces: store.lid.sorted { $0.z < $1.z }, tall: tall)
         let renderer = ImageRenderer(content: picture)
         renderer.scale = displayScale
         #if os(iOS)
@@ -233,7 +290,7 @@ struct PencilBoxLid: View {
 
     private struct Live { var x: Double; var y: Double; var angle: Double; var scale: Double }
     private func live(_ piece: PencilPiece, canvas: CGSize) -> Live {
-        var at = Live(x: piece.x * canvas.width, y: piece.y * canvas.height, angle: piece.angle, scale: piece.scale)
+        var at = Live(x: piece.x * canvas.width, y: PencilLidPlacement.drawnY(piece.y, tall: tall) * canvas.height, angle: piece.angle, scale: piece.scale)
         if dragging == piece.id { at.x += shift.width; at.y += shift.height }
         if let twist, selected == piece.id { at.angle += twist.angle; at.scale = PencilLayout.clampScale(at.scale * twist.scale) }
         return at
@@ -309,7 +366,9 @@ struct PencilBoxLid: View {
             }
             .onEnded { value in
                 let x = (piece.x * canvas.width + value.translation.width) / max(1, canvas.width)
-                let y = (piece.y * canvas.height + value.translation.height) / max(1, canvas.height)
+                // (put down on the taller lid: kept as on the lid as drawn, PencilLidPlacement.keptY)
+                let drawn = (PencilLidPlacement.drawnY(piece.y, tall: tall) * canvas.height + value.translation.height) / max(1, canvas.height)
+                let y = PencilLidPlacement.keptY(drawn, tall: tall)
                 store.move(piece.id, x: x, y: y)
                 dragging = nil
                 shift = .zero
@@ -573,7 +632,9 @@ struct PencilLidLooks: View {
                 .accessibilityIdentifier("pencil-looks-done")
             }
             .padding(.horizontal, 5 * u)
-            .padding(.vertical, 12 * u)
+            // (round 33: 选好了 clear of the display's foot, as 存为壁纸 is)
+            .padding(.top, 12 * u)
+            .padding(.bottom, max(12 * u, PencilBoxLid.footClear))
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("pencil-looks")
@@ -618,10 +679,12 @@ struct PencilLidPicture: View {
     var look: PencilBoxLook
     var canvas: CGSize
     var pieces: [PencilPiece]
+    /// The taller lid (a phone's, over the tall open drawing).
+    var tall = false
     var body: some View {
         let u = canvas.width / PencilArt.lid.width
         ZStack(alignment: .topLeading) {
-            PencilImages.image("pencilbox-lid.jpg", look: look).resizable()
+            PencilImages.image(PencilBoxLid.lidFile(tall: tall), look: look).resizable()
                 .frame(width: canvas.width, height: canvas.height)
             ForEach(pieces) { piece in
                 let art = piece.art
@@ -632,7 +695,7 @@ struct PencilLidPicture: View {
                     PencilPieceView(piece: piece, u: u, scale: piece.scale, layer: .face)
                         .rotationEffect(.radians(piece.angle))
                 }
-                .position(x: piece.x * canvas.width, y: piece.y * canvas.height)
+                .position(x: piece.x * canvas.width, y: PencilLidPlacement.drawnY(piece.y, tall: tall) * canvas.height)
             }
         }
         .frame(width: canvas.width, height: canvas.height, alignment: .topLeading)

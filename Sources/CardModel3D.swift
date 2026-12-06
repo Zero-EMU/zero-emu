@@ -110,6 +110,10 @@ enum CardLayout {
 /// in proportion).
 struct GameCardLabelArt: View {
     var card: GameCardInfo
+    /// Round 33: the look its band and foot are printed in (the picture and
+    /// the title are the card's own in every look). The first drawing: as
+    /// it was.
+    var style: AppStyle = .retro
     var body: some View {
         GeometryReader { proxy in
             let w = proxy.size.width, h = proxy.size.height
@@ -117,7 +121,7 @@ struct GameCardLabelArt: View {
             let foot = max(1, (h * 0.075).rounded())
             let art = max(1, h - band - foot)
             VStack(spacing: 0) {
-                LabelBand(height: band, cartridge: card.cartridge)
+                LabelBand(height: band, cartridge: card.cartridge, style: style, rule: LabelInk.rule(card, style: style))
                     .frame(width: w, height: band)
                 ZStack(alignment: .bottomLeading) {
                     LabelPicture(card: card)
@@ -126,14 +130,101 @@ struct GameCardLabelArt: View {
                 }
                 .frame(width: w, height: art)
                 .clipped()
-                LabelFoot(card: card, height: foot)
+                LabelFoot(card: card, height: foot, style: style)
                     .frame(width: w, height: foot)
             }
-            .overlay(PaperGrain(seed: CardLayout.seed(card)))
+            .overlay {
+                switch style {
+                case .retro:
+                    PaperGrain(seed: CardLayout.seed(card))
+                case .pencil:
+                    // 彩铅: printed on the drawing paper, its tooth in the print.
+                    Image(decorative: "StylePaper").resizable(resizingMode: .tile)
+                        .blendMode(.multiply).allowsHitTesting(false)
+                case .glass, .white:
+                    Color.clear
+                }
+            }
             // Ink on paper: nothing on it is quite black.
-            .overlay(Color.white.opacity(0.03))
+            .overlay(Color.white.opacity(style == .retro ? 0.03 : 0))
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// Round 33: the label's print in the looks: its band and foot on the
+/// look's white, in the look's ink; the thin rule under the band 彩铅's in
+/// a coloured pencil of the card's own colour, 玻璃's in its one colour,
+/// 白's black.
+enum LabelInk {
+    /// The band's and the foot's ground.
+    static func ground(_ style: AppStyle) -> Color {
+        style == .pencil ? Color(shellRGB: 0xFBFBF8) : Color.white
+    }
+    /// The mark and the name.
+    static func ink(_ style: AppStyle) -> Color {
+        switch style {
+        case .pencil: return StylePaint.graphite
+        case .glass: return Color(shellRGB: 0x1D1D1F)
+        case .white, .retro: return Color(shellRGB: 0x111111)
+        }
+    }
+    /// The small print.
+    static func soft(_ style: AppStyle) -> Color {
+        switch style {
+        case .pencil: return Color(shellRGB: 0x5A606A)
+        case .glass: return Color(shellRGB: 0x515A66)
+        case .white, .retro: return Color(shellRGB: 0x111111)
+        }
+    }
+    /// The rule under the band; nil: the first drawing's.
+    static func rule(_ card: GameCardInfo, style: AppStyle) -> Color? {
+        switch style {
+        case .retro:
+            return nil
+        case .pencil:
+            if let cartridge = card.cartridge { return cartridge.tint.rule }
+            if card.isDemo { return StylePaint.green }
+            return card.icon.flatMap(pencilTone) ?? StylePaint.blue
+        case .glass:
+            return card.cartridge?.tint.rule ?? StylePaint.accent
+        case .white:
+            return Color(shellRGB: 0x111111)
+        }
+    }
+    /// The colour an imported title's icon mostly is, at a coloured
+    /// pencil's strength; nil for a grey one.
+    static func pencilTone(_ icon: CGImage) -> Color? {
+        let n = 8
+        var bytes = [UInt8](repeating: 0, count: n * n * 4)
+        let drawn: Bool = bytes.withUnsafeMutableBytes { raw in
+            guard let context = CGContext(data: raw.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4,
+                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.interpolationQuality = .medium
+            context.draw(icon, in: CGRect(x: 0, y: 0, width: n, height: n))
+            return true
+        }
+        guard drawn else { return nil }
+        var r = 0.0, g = 0.0, b = 0.0, a = 0.0
+        for i in stride(from: 0, to: bytes.count, by: 4) {
+            r += Double(bytes[i]); g += Double(bytes[i + 1]); b += Double(bytes[i + 2]); a += Double(bytes[i + 3])
+        }
+        guard a > 0 else { return nil }
+        r /= a; g /= a; b /= a
+        let high = max(r, g, b), low = min(r, g, b), d = high - low
+        let saturation = high > 0 ? d / high : 0
+        guard saturation > 0.12, d > 0.0001 else { return nil }
+        var hue: Double
+        if high == r {
+            hue = (g - b) / d
+        } else if high == g {
+            hue = (b - r) / d + 2
+        } else {
+            hue = (r - g) / d + 4
+        }
+        hue /= 6
+        if hue < 0 { hue += 1 }
+        return Color(hue: hue, saturation: max(0.55, min(0.85, saturation)), brightness: max(0.5, min(0.78, high)))
     }
 }
 
@@ -143,47 +234,75 @@ private struct LabelBand: View {
     var height: CGFloat
     /// A 典藏卡带's card: the band in its metal's leaf, its rule in a darker one.
     var cartridge: Cartridge? = nil
+    /// Round 33: in one of the looks the band is the look's white, the rule
+    /// `rule` (LabelInk).
+    var style: AppStyle = .retro
+    var rule: Color? = nil
     var body: some View {
         let tint = cartridge?.tint
+        let drawn = style.isDrawn
         return ZStack(alignment: .bottom) {
-            if let tint {
+            if drawn {
+                LabelInk.ground(style)
+            } else if let tint {
                 LinearGradient(colors: [tint.bandTop, tint.bandLow], startPoint: .top, endPoint: .bottom)
             } else {
                 Color(white: 0.965)
             }
             HStack(spacing: height * 0.18) {
                 // Zero's mark (half of the icon's ring, 11-07), then the name.
-                MenuArcMark(size: height * 0.62, color: Color(white: 0.17))
+                MenuArcMark(size: height * 0.62, color: drawn ? LabelInk.ink(style) : Color(white: 0.17))
                 Text("ZERO").font(.system(size: height * 0.42, weight: .black, design: .rounded)).tracking(height * 0.09)
-                    .foregroundStyle(Color(white: 0.17))
+                    .foregroundStyle(drawn ? LabelInk.ink(style) : Color(white: 0.17))
                 Spacer(minLength: height * 0.3)
                 Text(verbatim: cartridge?.bandWord ?? "GAME CARD").font(.system(size: height * 0.25, weight: .heavy, design: .rounded)).tracking(height * 0.05)
-                    .foregroundStyle(tint?.bandInk ?? Color(white: 0.42))
+                    .foregroundStyle(drawn ? LabelInk.soft(style) : (tint?.bandInk ?? Color(white: 0.42)))
             }
             .padding(.horizontal, height * 0.42)
             .frame(maxHeight: .infinity)
-            Rectangle().fill(tint?.rule ?? Color(red: 0.07, green: 0.50, blue: 0.48)).frame(height: max(0.5, height * 0.08))
+            if style == .pencil {
+                // A line of coloured pencil, a little in from the ends.
+                Rectangle().fill((rule ?? StylePaint.blue).opacity(0.85))
+                    .frame(height: max(0.5, height * 0.065))
+                    .padding(.horizontal, height * 0.12)
+            } else {
+                Rectangle().fill(rule ?? tint?.rule ?? Color(red: 0.07, green: 0.50, blue: 0.48))
+                    .frame(height: max(0.5, height * (style == .retro ? 0.08 : (style == .white ? 0.05 : 0.06))))
+            }
         }
     }
 }
 
 /// The strip along the label's foot (round 29): the small print — whose
 /// it is, the year, the catalogue code — light on dark, as real labels carry.
+/// Round 33: in one of the looks, the look's ink on its white (白: a black
+/// hairline above it).
 private struct LabelFoot: View {
     var card: GameCardInfo
     var height: CGFloat
+    var style: AppStyle = .retro
     var body: some View {
         ZStack {
-            Color(red: 0.07, green: 0.075, blue: 0.085)
+            if style.isDrawn {
+                LabelInk.ground(style)
+            } else {
+                Color(red: 0.07, green: 0.075, blue: 0.085)
+            }
             HStack(spacing: height * 0.5) {
-                Text(card.isCartridge ? "© 2026 ZERO · No. \(GoldReelPlan.stored().code)" : (card.isDemo ? "© 2026 ZERO · 原创演示" : "© \(card.subtitle.isEmpty ? "ZERO" : card.subtitle)"))
+                // (A 典藏卡带's own number, as its 卡带证 and its opening say it.)
+                Text(card.isCartridge ? "© 2026 ZERO · No. \(GoldReelPlan.stored(for: card.cartridge ?? .gold).code)" : (card.isDemo ? "© 2026 ZERO · 原创演示" : "© \(card.subtitle.isEmpty ? "ZERO" : card.subtitle)"))
                     .lineLimit(1)
                 Spacer(minLength: height * 0.4)
                 Text(CardLayout.productCode(card))
             }
             .font(.system(size: height * 0.46, weight: .semibold, design: .monospaced))
-            .foregroundStyle(Color(white: 0.78))
+            .foregroundStyle(style.isDrawn ? LabelInk.soft(style) : Color(white: 0.78))
             .padding(.horizontal, height * 0.7)
+        }
+        .overlay(alignment: .top) {
+            if style == .white {
+                Rectangle().fill(Color(shellRGB: 0x111111)).frame(height: max(0.5, height * 0.05))
+            }
         }
     }
 }
@@ -489,12 +608,194 @@ private struct DemoLabelPicture: View {
     }
 }
 
+/// Round 33: the card's face in one of the looks, flat — the HOME menu's
+/// tile, the card coming apart, the Mac preview; on the solid it is printed
+/// over the front (CardModel3D.faceMaterial). After the solid's layout
+/// (CardLayout): 彩铅 the drawing paper, the card's outline in graphite, the
+/// grip's ribs as pencil strokes with a stroke of yellow across them where
+/// the card is held, the recess and the label framed in pencil; 玻璃 a pale
+/// frosted white with blue-grey hairlines; 白 white with black hairlines. A
+/// 典藏卡带's card keeps its metal under the look's lines. The label is the
+/// card's own, its band and foot printed in the look.
+struct GameCardDrawnFace: View {
+    var card: GameCardInfo
+    var style: AppStyle
+    /// Printed over the solid: its outline finer (the solid's own line round
+    /// it finishes it).
+    var onSolid = false
+    var body: some View {
+        GeometryReader { proxy in
+            let k = Double(proxy.size.width) / CardLayout.width
+            let lines = DrawnCardLines(style: style)
+            let outline = onSolid ? lines.solidOutline : lines.outline
+            let well = CardLayout.wellSize, label = CardLayout.labelSize
+            let centreX = CardLayout.width / 2 * k, labelY = (CardLayout.length / 2 - CardLayout.labelCentreY) * k
+            ZStack {
+                ground
+                if style == .pencil, !card.isCartridge {
+                    // Where the card is held: a stroke of yellow pencil across the ribs.
+                    PencilMarker(color: StylePaint.yellow)
+                        .frame(width: 88 * k, height: 15 * k)
+                        .rotationEffect(.degrees(-2))
+                        .opacity(0.75)
+                        .position(x: (CardLayout.width / 2 + 0.5) * k, y: (CardLayout.length / 2 - 70.5) * k)
+                }
+                DrawnCardRibs(wobble: style == .pencil ? CardLayout.seed(card) : nil)
+                    .stroke(lines.ribs, style: StrokeStyle(lineWidth: max(0.35, lines.ribWidth * k), lineCap: .round))
+                DrawnCardArrow()
+                    .stroke(lines.arrow, style: StrokeStyle(lineWidth: max(0.35, lines.arrowWidth * k), lineJoin: .round))
+                RoundedRectangle(cornerRadius: (CardLayout.labelCornerRadius + 1.2) * k, style: .continuous)
+                    .stroke(lines.well, lineWidth: max(0.35, lines.wellWidth * k))
+                    .frame(width: well.width * k, height: well.height * k)
+                    .position(x: centreX, y: labelY)
+                GameCardLabelArt(card: card, style: style)
+                    .frame(width: label.width * k, height: label.height * k)
+                    .clipShape(RoundedRectangle(cornerRadius: CardLayout.labelCornerRadius * k, style: .continuous))
+                    .position(x: centreX, y: labelY)
+                if let frame = lines.labelFrame {
+                    RoundedRectangle(cornerRadius: CardLayout.labelCornerRadius * k, style: .continuous)
+                        .strokeBorder(frame, lineWidth: max(0.35, lines.labelFrameWidth * k))
+                        .frame(width: label.width * k, height: label.height * k)
+                        .position(x: centreX, y: labelY)
+                }
+                DrawnCardShape(inset: outline / 2)
+                    .stroke(lines.outlineColor, style: StrokeStyle(lineWidth: max(0.6, outline * k), lineJoin: .round))
+                if style == .pencil {
+                    // The line gone over once more, not quite on itself.
+                    DrawnCardShape(inset: outline / 2)
+                        .stroke(StylePaint.graphite.opacity(0.28), style: StrokeStyle(lineWidth: max(0.4, 0.6 * k), lineJoin: .round))
+                        .offset(x: 0.35 * k, y: 0.25 * k)
+                }
+            }
+        }
+        .aspectRatio(CGFloat(CardLayout.width / CardLayout.length), contentMode: .fit)
+        .accessibilityHidden(true)
+    }
+    /// The card itself: the look's white (彩铅 its paper), a 典藏卡带's its metal.
+    @ViewBuilder private var ground: some View {
+        let shape = DrawnCardShape()
+        if let tint = card.cartridge?.tint {
+            shape.fill(LinearGradient(colors: [tint.shellLight, tint.shellDark], startPoint: .topLeading, endPoint: .bottomTrailing))
+        } else {
+            switch style {
+            case .pencil:
+                ZStack {
+                    shape.fill(StylePaint.paper)
+                    PaperSheet().clipShape(shape)
+                }
+            case .glass:
+                shape.fill(LinearGradient(colors: [Color.white, Color(shellRGB: 0xEEF2F7)], startPoint: .top, endPoint: .bottom))
+            case .white, .retro:
+                shape.fill(Color.white)
+            }
+        }
+    }
+}
+
+/// The lines of a card drawn in one of the looks: colours and widths
+/// (design units).
+struct DrawnCardLines {
+    var outlineColor: Color
+    var outline: Double
+    var solidOutline: Double
+    var ribs: Color
+    var ribWidth: Double
+    var arrow: Color
+    var arrowWidth: Double
+    var well: Color
+    var wellWidth: Double
+    var labelFrame: Color?
+    var labelFrameWidth: Double
+    init(style: AppStyle) {
+        switch style {
+        case .pencil:
+            outlineColor = StylePaint.graphite; outline = 1.4; solidOutline = 1.0
+            ribs = StylePaint.graphite.opacity(0.8); ribWidth = 1.0
+            arrow = StylePaint.graphite; arrowWidth = 0.75
+            well = StylePaint.graphite.opacity(0.85); wellWidth = 0.85
+            labelFrame = StylePaint.graphite.opacity(0.6); labelFrameWidth = 0.55
+        case .glass:
+            outlineColor = Color(shellRGB: 0xC9CED6); outline = 0.8; solidOutline = 0.6
+            ribs = Color(shellRGB: 0xD6DBE2); ribWidth = 1.1
+            arrow = Color(shellRGB: 0xBEC5CE); arrowWidth = 0.7
+            well = Color(shellRGB: 0xD6DBE2); wellWidth = 0.7
+            labelFrame = Color(shellRGB: 0xD6DBE2); labelFrameWidth = 0.7
+        case .white, .retro:
+            outlineColor = Color(shellRGB: 0x111111); outline = 1.0; solidOutline = 0.7
+            ribs = Color(shellRGB: 0x111111); ribWidth = 0.7
+            arrow = Color(shellRGB: 0x111111); arrowWidth = 0.7
+            well = Color(shellRGB: 0x111111); wellWidth = 0.7
+            labelFrame = nil; labelFrameWidth = 0
+        }
+    }
+}
+
+/// The solid's outline (CardLayout) in a frame of the card's proportions,
+/// `inset` design units in all round.
+struct DrawnCardShape: Shape {
+    var inset = 0.0
+    func path(in rect: CGRect) -> Path {
+        let kx = Double(rect.width) / CardLayout.width, ky = Double(rect.height) / CardLayout.length
+        let place = CGAffineTransform(a: kx, b: 0, c: 0, d: -ky, tx: Double(rect.minX) + CardLayout.width / 2 * kx, ty: Double(rect.minY) + CardLayout.length / 2 * ky)
+        return CardLayout.outline(inset: inset).applying(place)
+    }
+}
+
+/// The grip's ribs, a stroke each: 彩铅's as a hand draws them, none quite
+/// like the next (`wobble`: the card's own seed), else straight.
+struct DrawnCardRibs: Shape {
+    var wobble: UInt32?
+    func path(in rect: CGRect) -> Path {
+        let kx = Double(rect.width) / CardLayout.width, ky = Double(rect.height) / CardLayout.length
+        func point(_ x: Double, _ y: Double) -> CGPoint {
+            CGPoint(x: Double(rect.minX) + (x + CardLayout.width / 2) * kx, y: Double(rect.minY) + (CardLayout.length / 2 - y) * ky)
+        }
+        var state: UInt32 = (wobble ?? 1) | 1
+        func next() -> Double {
+            state ^= state << 13; state ^= state >> 17; state ^= state << 5
+            return Double(state % 10_000) / 10_000 - 0.5
+        }
+        let span = Double(CardLayout.ribCount - 1) * CardLayout.ribPitch + CardLayout.ribWidth
+        var path = Path()
+        for i in 0..<CardLayout.ribCount {
+            let x = CardLayout.ribsCentreX - span / 2 + Double(i) * CardLayout.ribPitch + CardLayout.ribWidth / 2
+            var top = CardLayout.ribsTop - 0.6, bottom = CardLayout.ribsBottom + 0.6, lean = 0.0, foot = 0.0
+            if wobble != nil {
+                top += next() * 1.6
+                bottom += next() * 1.6
+                lean = next() * 0.9
+                foot = next() * 0.9
+            }
+            path.move(to: point(x + foot, bottom))
+            path.addLine(to: point(x + lean, top))
+        }
+        return path
+    }
+}
+
+/// The arrow toward the contacts, as an outline.
+struct DrawnCardArrow: Shape {
+    func path(in rect: CGRect) -> Path {
+        let kx = Double(rect.width) / CardLayout.width, ky = Double(rect.height) / CardLayout.length
+        var path = Path()
+        path.addLines(CardLayout.arrow.map { CGPoint(x: Double(rect.minX) + (Double($0.x) + CardLayout.width / 2) * kx,
+                                                     y: Double(rect.minY) + (CardLayout.length / 2 - Double($0.y)) * ky) })
+        path.closeSubpath()
+        return path
+    }
+}
+
 /// Labels printed once per card (round 27; round 26's CardFacePrints).
 @MainActor enum CardArtPrints {
     private static var labels: [String: CGImage] = [:]
     private static var order: [String] = []
+    /// A card's prints by which card it is and what is printed on them
+    /// (round 33: and in which look: another look chosen, every card is
+    /// printed again). The card's own id first: two cards that print alike
+    /// (the same title and publisher, an icon each) are still two solids on
+    /// the shelf, each with its own icon.
     static func key(_ card: GameCardInfo) -> String {
-        "\(card.title)|\(card.subtitle)|\(card.isDemo ? 1 : 0)|\(card.icon == nil ? 0 : 1)|\(card.cartridge?.rawValue ?? "-")"
+        "\(card.id)|\(card.title)|\(card.subtitle)|\(card.isDemo ? 1 : 0)|\(card.icon == nil ? 0 : 1)|\(card.cartridge?.rawValue ?? "-")|\(AppStyle.stored.rawValue)"
     }
     /// The label at 3 pixels per design point (492 × 402).
     static func label(_ card: GameCardInfo) -> CGImage? {
@@ -522,7 +823,7 @@ private struct DemoLabelPicture: View {
     static func face(_ card: GameCardInfo) -> CGImage? {
         let key = Self.key(card)
         if let image = faces[key] { return image }
-        let renderer = ImageRenderer(content: GameCardFace(card: card, s: 1).frame(width: CardLayout.width, height: CardLayout.length))
+        let renderer = ImageRenderer(content: GameCardFace(card: card, s: 1, style: AppStyle.stored).frame(width: CardLayout.width, height: CardLayout.length))
         renderer.scale = 3
         renderer.isOpaque = false
         guard let image = renderer.cgImage else { return nil }
@@ -546,6 +847,13 @@ private struct DemoLabelPicture: View {
         var samples: [Sample]
     }
     private static var grids: [String: BlockGrid] = [:]
+    /// Everything printed let go (the system is short of memory): printed
+    /// again as it is next asked for.
+    static func forget() {
+        labels = [:]; order = []
+        faces = [:]; faceOrder = []
+        grids = [:]
+    }
     /// The face averaged into `across` blocks along its width (as many down
     /// its length as fit square), each with its colour; empty blocks (the
     /// shell's cut corner) left out.
@@ -609,6 +917,8 @@ private struct DemoLabelPicture: View {
     /// A card ready to be placed: its root carries the name (the console's
     /// part names), its children the shell, the label, the moulded marks.
     static func make(_ card: GameCardInfo, name: String) -> ModelEntity {
+        let style = AppStyle.stored
+        if style.isDrawn { return makeDrawn(card, name: name, style: style) }
         let root = ModelEntity()
         root.name = name
         let u = ConsoleModel.u
@@ -667,9 +977,88 @@ private struct DemoLabelPicture: View {
         return root
     }
 
+    /// Round 33: the card in one of the looks — the same solid, its front
+    /// flat with the face drawn the look's way printed over it
+    /// (GameCardDrawnFace), the shell the look's white (a 典藏卡带's its
+    /// metal), matte, and a line round it from wherever it is seen. The back
+    /// is the moulding as before.
+    private static func makeDrawn(_ card: GameCardInfo, name: String, style: AppStyle) -> ModelEntity {
+        let root = ModelEntity()
+        root.name = name
+        let u = ConsoleModel.u
+        let parts = meshes()
+        func add(_ mesh: MeshResource?, _ material: RealityKit.Material, z: Float, flip: Bool = false) {
+            guard let mesh else { return }
+            let e = ModelEntity(mesh: mesh, materials: [material])
+            e.name = name
+            let b = mesh.bounds
+            if flip {
+                e.orientation = simd_quatf(angle: .pi, axis: [0, 1, 0])
+                e.position = [0, 0, z + b.min.z]
+            } else {
+                e.position = [0, 0, z - b.min.z]
+            }
+            e.components.set(DynamicLightShadowComponent(castsShadow: false))
+            root.addChild(e)
+        }
+        let shell: RealityKit.Material = card.cartridge.map { Self.metalShell($0) } ?? Self.drawnShell(style)
+        let t = Float(CardLayout.thickness) * u
+        let face = t / 2 - Float(edge) * u
+        let seamLow = Float(seamZ - seamHeight / 2) * u, seamHigh = Float(seamZ + seamHeight / 2) * u
+        add(parts.backEdge, shell, z: -face, flip: true)
+        add(parts.coreBack, shell, z: -face)
+        add(parts.seam, drawnSeam(style), z: seamLow)
+        add(parts.coreFront, shell, z: seamHigh)
+        // The front: flat, its edge square (the drawing is printed over it).
+        add(parts.frontFlat, shell, z: face)
+        add(parts.ribsBack, shell, z: -t / 2, flip: true)
+        add(parts.arrowBack, shell, z: -t / 2, flip: true)
+        add(parts.markBack, shell, z: -t / 2, flip: true)
+        add(parts.lineBack, shell, z: -t / 2, flip: true)
+        add(parts.board, board, z: -face, flip: true)
+        add(parts.contacts, gold, z: -face - Float(boardDepth) * u, flip: true)
+        add(parts.dividers, shell, z: -face, flip: true)
+        // The face, drawn, over the whole front (its corners the outline's:
+        // the sheet's opacity is the outline).
+        let sheet = ModelEntity(mesh: facePlane(), materials: [faceMaterial(card, style: style)])
+        sheet.name = name
+        sheet.orientation = simd_quatf(angle: .pi / 2, axis: [1, 0, 0])
+        sheet.position = [0, 0, t / 2 + Float(0.06) * u]
+        sheet.components.set(DynamicLightShadowComponent(castsShadow: false))
+        root.addChild(sheet)
+        // The line round it: a shell a little larger, seen from inside only.
+        let width = outlineWidth(style)
+        add(hull(width), outlineMaterial(style), z: -t / 2 - Float(width) * u)
+        return root
+    }
+    /// The line round a card in one of the looks (design units).
+    static func outlineWidth(_ style: AppStyle) -> Double {
+        switch style {
+        case .pencil: return 0.8
+        case .glass: return 0.5
+        case .white, .retro: return 0.6
+        }
+    }
+    /// The line round a card made in one of the looks (nil: none). A card
+    /// fading (rising from the floor, at the shelf's ends) goes without it
+    /// meanwhile: seen through the card it would darken it.
+    static func outlinePart(of card: Entity) -> Entity? {
+        guard !hulls.isEmpty else { return nil }
+        for child in card.children {
+            guard let mesh = (child as? ModelEntity)?.model?.mesh else { continue }
+            if hulls.values.contains(where: { $0 === mesh }) { return child }
+        }
+        return nil
+    }
+
     /// Prints a card's label ahead of time (while the library is idle).
     static func prepare(_ card: GameCardInfo) {
         _ = meshes()
+        let style = AppStyle.stored
+        if style.isDrawn {
+            _ = faceMaterial(card, style: style)
+            return
+        }
         _ = labelMaterial(card)
         _ = reflectionMaterial(card)
     }
@@ -745,6 +1134,138 @@ private struct DemoLabelPicture: View {
         m.metallic = 0.0
         return m
     }()
+    // Round 33: the looks' materials.
+    private static var drawnShells: [AppStyle: PhysicallyBasedMaterial] = [:]
+    /// The shell in one of the looks: 彩铅 white like its paper, matte; 玻璃 a
+    /// pale cool white, its sheen soft (no line of light along it); 白 white.
+    static func drawnShell(_ style: AppStyle) -> PhysicallyBasedMaterial {
+        if let made = drawnShells[style] { return made }
+        var m = PhysicallyBasedMaterial()
+        m.baseColor = .init(tint: drawnShellColor(style))
+        m.metallic = 0.0
+        switch style {
+        case .pencil: m.roughness = 0.9
+        case .glass: m.roughness = 0.5
+        case .white, .retro: m.roughness = 0.62
+        }
+        drawnShells[style] = m
+        return m
+    }
+    static func drawnShellColor(_ style: AppStyle) -> UIColor {
+        switch style {
+        case .pencil: return UIColor(red: 0.97, green: 0.97, blue: 0.96, alpha: 1)
+        case .glass: return UIColor(red: 0.925, green: 0.94, blue: 0.96, alpha: 1)
+        case .white, .retro: return UIColor(white: 0.97, alpha: 1)
+        }
+    }
+    private static var drawnSeams: [AppStyle: PhysicallyBasedMaterial] = [:]
+    /// The parting line in one of the looks: only a shade darker than the shell.
+    static func drawnSeam(_ style: AppStyle) -> PhysicallyBasedMaterial {
+        if let made = drawnSeams[style] { return made }
+        var m = PhysicallyBasedMaterial()
+        switch style {
+        case .pencil: m.baseColor = .init(tint: UIColor(red: 0.80, green: 0.80, blue: 0.79, alpha: 1))
+        case .glass: m.baseColor = .init(tint: UIColor(red: 0.80, green: 0.83, blue: 0.87, alpha: 1))
+        case .white, .retro: m.baseColor = .init(tint: UIColor(white: 0.82, alpha: 1))
+        }
+        m.roughness = 0.8
+        m.metallic = 0.0
+        drawnSeams[style] = m
+        return m
+    }
+    private static var outlineMaterials: [AppStyle: UnlitMaterial] = [:]
+    /// The line round a card in one of the looks: 彩铅 graphite, 玻璃 its
+    /// blue-grey hairline, 白 black. Its near faces are culled: only the
+    /// inside of the far side is drawn, which shows round the card.
+    static func outlineMaterial(_ style: AppStyle) -> UnlitMaterial {
+        if let made = outlineMaterials[style] { return made }
+        let color: UIColor
+        switch style {
+        case .pencil: color = UIColor(red: 0.20, green: 0.212, blue: 0.239, alpha: 1)
+        case .glass: color = UIColor(red: 0.76, green: 0.79, blue: 0.83, alpha: 1)
+        case .white, .retro: color = UIColor(white: 0.067, alpha: 1)
+        }
+        var m = UnlitMaterial(color: color)
+        m.faceCulling = .front
+        outlineMaterials[style] = m
+        return m
+    }
+    private static var faceMaterials: [String: RealityKit.Material] = [:]
+    private static var faceOrder: [String] = []
+    /// The cards' printed materials let go (memory warning; CardPrintMemory).
+    static func forgetPrints() {
+        faceMaterials = [:]; faceOrder = []
+        labelMaterials = [:]; labelOrder = []
+        reflectionMaterials = [:]; reflectionOrder = []
+    }
+    /// A solid's front in one of the looks: the face drawn the look's way
+    /// (3 pixels per design unit, 561 × 528), its corners the outline's.
+    /// Printed as drawn — not lit (b88i lit it: under the studio's light and
+    /// its tone the paper went a grey of 214 on a ground of 251) — so it is
+    /// the paper the look draws on, its lines and the label in their own
+    /// colours, no light sliding over it; the shell's sides, lit, give it
+    /// its depth.
+    static func faceMaterial(_ card: GameCardInfo, style: AppStyle) -> RealityKit.Material {
+        let key = CardArtPrints.key(card)
+        if let m = faceMaterials[key] { return m }
+        var m = UnlitMaterial(applyPostProcessToneMap: false)
+        let renderer = ImageRenderer(content: GameCardDrawnFace(card: card, style: style, onSolid: true)
+            .frame(width: CardLayout.width, height: CardLayout.length))
+        renderer.scale = 3
+        renderer.isOpaque = false
+        if let image = renderer.cgImage, let texture = try? TextureResource(image: image, withName: nil, options: .init(semantic: .color)) {
+            m.color = .init(tint: .white, texture: clamped(texture))
+        } else {
+            m.color = .init(tint: drawnShellColor(style))
+        }
+        if let mask = faceMask {
+            m.blending = .transparent(opacity: .init(scale: 1, texture: clamped(mask)))
+        }
+        faceMaterials[key] = m
+        faceOrder.append(key)
+        if faceOrder.count > 24 { faceMaterials.removeValue(forKey: faceOrder.removeFirst()) }
+        return m
+    }
+    /// The card's outline as a mask — inside 1, outside 0, in every channel,
+    /// as the shadows' spots are made (rawTexture) — the printed face's
+    /// opacity (its corners, the cut one too, the solid's). (b88i gave the
+    /// bitmap's own image, premultiplied, to a lit face: its square corners
+    /// showed white past the outline.)
+    static let faceMask: TextureResource? = {
+        let scale = 3.0
+        let w = Int(CardLayout.width * scale), h = Int(CardLayout.length * scale)
+        guard let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            NSLog("[card] face mask: no bitmap")
+            return nil
+        }
+        // Design units (y up, the middle at the origin) into the bitmap's
+        // (y up too, from its lower left): its image comes out upright.
+        context.translateBy(x: CGFloat(w) / 2, y: CGFloat(h) / 2)
+        context.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+        context.addPath(CardLayout.outline().cgPath)
+        context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        context.fillPath()
+        guard let image = context.makeImage(), let data = image.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else {
+            NSLog("[card] face mask: no image")
+            return nil
+        }
+        // The image's rows, its top first, as the texture takes them; each
+        // pixel's coverage (its alpha) into all four channels.
+        let row = image.bytesPerRow
+        var pixels = [UInt8](repeating: 0, count: w * h * 4)
+        for y in 0..<h {
+            for x in 0..<w {
+                let a = bytes[y * row + x * 4 + 3]
+                let k = (y * w + x) * 4
+                pixels[k] = a; pixels[k + 1] = a; pixels[k + 2] = a; pixels[k + 3] = a
+            }
+        }
+        let texture = rawTexture(pixels, width: w, height: h)
+        NSLog("[card] face mask %@ (%d × %d, the cut corner's pixel %d, the middle's %d)", texture == nil ? "not made" : "made", w, h,
+              Int(pixels[(2 * w + 2) * 4 + 3]), Int(pixels[((h / 2) * w + w / 2) * 4 + 3]))
+        return texture
+    }()
     private static var labelMaterials: [String: RealityKit.Material] = [:]
     private static var labelOrder: [String] = []
     /// The print under a laminate: the studio's lights slide over it as the
@@ -777,7 +1298,7 @@ private struct DemoLabelPicture: View {
         let key = CardArtPrints.key(card)
         if let m = reflectionMaterials[key] { return m }
         var m = UnlitMaterial(applyPostProcessToneMap: true)
-        let renderer = ImageRenderer(content: GameCardFace(card: card, s: 1).frame(width: CardLayout.width, height: CardLayout.length)
+        let renderer = ImageRenderer(content: GameCardFace(card: card, s: 1, style: AppStyle.stored).frame(width: CardLayout.width, height: CardLayout.length)
             .scaleEffect(x: 1, y: -1).blur(radius: 2.2))
         renderer.scale = 1
         renderer.isOpaque = false
@@ -963,6 +1484,9 @@ private struct DemoLabelPicture: View {
         var contacts: MeshResource?
         var dividers: MeshResource?
         var sticker: MeshResource?
+        /// Round 33: the front of a card in one of the looks, flat and
+        /// square-edged (no recess: the drawing is printed over it).
+        var frontFlat: MeshResource?
     }
     private static var made: Parts?
     static func meshes() -> Parts {
@@ -1031,6 +1555,7 @@ private struct DemoLabelPicture: View {
         let stickerPath = Path(roundedRect: CGRect(x: -label.width / 2, y: CardLayout.labelCentreY - label.height / 2, width: label.width, height: label.height),
                                cornerRadius: CardLayout.labelCornerRadius, style: .continuous)
         parts.sticker = extrude(stickerPath, depth: sticker, chamfer: 0, rounded: nil)
+        parts.frontFlat = extrude(outline, depth: edge, chamfer: 0, rounded: nil)
         made = parts
         NSLog("[card] model made in %.0f ms (front rounds the %@ end)", Date().timeIntervalSince(started) * 1000, frontRoundsFarEnd == false ? "near" : "far")
         #if DEBUG
@@ -1121,6 +1646,26 @@ private struct DemoLabelPicture: View {
         }
         return width(at: far) < width(at: near)
     }
+    private static var hulls: [Double: MeshResource] = [:]
+    /// Round 33: the card's outline `width` design units out all round, as
+    /// deep as the card and `width` more at each face (the line round a card
+    /// in one of the looks, drawn from inside).
+    static func hull(_ width: Double) -> MeshResource? {
+        if let made = hulls[width] { return made }
+        guard let mesh = extrude(CardLayout.outline(inset: -width), depth: CardLayout.thickness + 2 * width, chamfer: 0, rounded: nil) else { return nil }
+        hulls[width] = mesh
+        return mesh
+    }
+    /// Round 33: the whole front as a plane (lying in XZ, turned up to face
+    /// +z by its entity), for the face printed over it in one of the looks.
+    private static var faceMesh: MeshResource?
+    private static func facePlane() -> MeshResource {
+        if let faceMesh { return faceMesh }
+        let u = ConsoleModel.u
+        let mesh = MeshResource.generatePlane(width: Float(CardLayout.width) * u, depth: Float(CardLayout.length) * u)
+        faceMesh = mesh
+        return mesh
+    }
     /// The label's print: a plane (lying in XZ, turned up to face +z by its entity).
     private static var labelMesh: MeshResource?
     private static func labelPlane() -> MeshResource {
@@ -1130,6 +1675,26 @@ private struct DemoLabelPicture: View {
                                               cornerRadius: Float(CardLayout.labelCornerRadius) * u)
         labelMesh = mesh
         return mesh
+    }
+}
+/// The shelf's prints — labels, faces, their blocks, the cards' materials,
+/// the console's printed menu pictures — are kept across visits to the
+/// library (printing them again made the shelf and the menu jump). When the
+/// system runs short of memory (a large game running, the library away)
+/// they are let go, and printed again as the library next needs them.
+@MainActor enum CardPrintMemory {
+    private static var watching = false
+    static func watch() {
+        guard !watching else { return }
+        watching = true
+        NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                CardArtPrints.forget()
+                CardModel3D.forgetPrints()
+                ConsoleStage.forgetPrintedScreens()
+                NSLog("[card] memory warning: the shelf's prints let go")
+            }
+        }
     }
 }
 #endif

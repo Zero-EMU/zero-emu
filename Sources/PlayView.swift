@@ -17,6 +17,132 @@ private let coverPreviewSize: CGSize? = {
     #endif
 }()
 
+/// What the window says of an iPhone with no hinge; PlayView's background
+/// reader keeps its three states by it.
+private struct PhoneWindow: Equatable {
+    /// Wider than tall: the phone is on its side.
+    var wide: Bool
+    /// 掌机模式 draws the console laid out for a phone in it: upright with
+    /// the room for it (PhoneConsoleLayout.suits), and on its side too —
+    /// 手柄模式 takes over there a moment later, and until it has, the
+    /// controller across the display is what is drawn, not the folding
+    /// console's two halves side by side, fading out.
+    var console: Bool
+    /// Held upright the display has the room for that console, whichever
+    /// way it is held now.
+    var display: Bool
+    init(size: CGSize, window: CGSize) {
+        wide = size.width > size.height * 1.1
+        console = PhoneConsoleLayout.suits(window) || wide
+        display = PhoneConsoleLayout.suits(CGSize(width: min(window.width, window.height), height: max(window.width, window.height)))
+    }
+}
+
+/// Keeps what the console drawn reports of its lower LCD: how wide it is
+/// (LowerScreenWidthKey) and whether it is the phone's own console's
+/// (PhoneConsoleScreensKey). One modifier for the two, in the place of the
+/// one that read the width alone.
+private struct LowerScreenReader: ViewModifier {
+    @Binding var width: Double
+    @Binding var phoneConsole: Bool
+    func body(content: Content) -> some View {
+        // (The bindings themselves in the closures, not this modifier's properties.)
+        let width = $width, phoneConsole = $phoneConsole
+        return content
+            .onPreferenceChange(LowerScreenWidthKey.self) { width.wrappedValue = $0 }
+            .onPreferenceChange(PhoneConsoleScreensKey.self) { phoneConsole.wrappedValue = $0 }
+    }
+}
+
+/// Tells the library whether the phone's own console is what the play view
+/// has up (ConsoleStage.phoneFramed), as it changes.
+private struct PhoneFramedKeeper: View {
+    var up: Bool
+    var body: some View {
+        Color.clear.onChange(of: up, initial: true) { _, value in ConsoleStage.phoneFramed = value }
+    }
+}
+
+/// What the play view tells the menu and hears from the app, in a small view
+/// of its own (the chain of the play view's body is as long as the compiler
+/// will take): 放大's HOME up (its cursor goes by what it shows), and a Home
+/// Screen quick action tapped while software is up (PS-22).
+private struct PlayListener: View {
+    var bigHome: Bool
+    var home: ConsoleHomeProgram
+    var quickAction: (String) -> Void
+    var body: some View {
+        Color.clear
+            .onChange(of: bigHome, initial: true) { _, up in home.bigCursor = up }
+            .onReceive(NotificationCenter.default.publisher(for: .foldArcQuickActionWhilePlaying)) { note in
+                quickAction(note.object as? String ?? "")
+            }
+    }
+}
+
+/// PS-03 / PS-06: the game that could not start, and POWER that could not
+/// save, said with the ways on (in a modifier of its own, for the same
+/// reason as PlayListener). As the play view's other alerts, not over the
+/// closed casing while it is still turning.
+private struct PlayProblemAlerts: ViewModifier {
+    var boot: String?
+    var bootShown: Bool
+    var power: String?
+    var powerShown: Bool
+    var leaveAfterBoot: () -> Void
+    var leaveWithoutSaving: () -> Void
+    var backToGame: () -> Void
+    func body(content: Content) -> some View {
+        content
+            .alert("没能启动这个游戏", isPresented: Binding(get: { boot != nil && bootShown }, set: { _ in })) {
+                Button("返回游戏库") { leaveAfterBoot() }
+            } message: {
+                Text(boot ?? "")
+            }
+            .alert("进度没能保存", isPresented: Binding(get: { power != nil && powerShown }, set: { _ in })) {
+                Button("不保存，回到游戏库") { leaveWithoutSaving() }
+                Button("回到游戏", role: .cancel) { backToGame() }
+            } message: {
+                Text(power ?? "")
+            }
+    }
+}
+
+/// PS-04: one game's core starting at a time. Every play view's session
+/// drives the one libretro host (FALibretroCore.shared): a start that a play
+/// view gone left running loaded beside the next game's and, as it finished,
+/// stopped that one. The next start waits for it.
+@MainActor private enum CoreStartGate {
+    private static var held = false
+    /// False: called off while it waited (not entered).
+    static func enter() async -> Bool {
+        while held {
+            if Task.isCancelled { return false }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        if Task.isCancelled { return false }
+        held = true
+        return true
+    }
+    static func leave() { held = false }
+}
+
+/// PS-13: how many play views are up, and how many run a game. Two are up
+/// for a moment when the menu starts a card (the old one going, the new one
+/// coming, in either order): what is the whole app's (the hold, the
+/// controller's Home, the haptics, 存档同步's wait) is put back only by
+/// the last one to go.
+@MainActor private enum PlayViewsUp {
+    static var count = 0
+    static var games = 0
+}
+
+extension Notification.Name {
+    /// PS-22: a Home Screen quick action tapped while software is up
+    /// (object: the title it asked for).
+    static let foldArcQuickActionWhilePlaying = Notification.Name("FoldArc.quickActionWhilePlaying")
+}
+
 struct PlayView: View {
     var close: () -> Void
     /// A fixed mode (render previews); nil = the mode the user last chose.
@@ -87,13 +213,91 @@ struct PlayView: View {
     /// The lower LCD's width on screen (LowerScreenWidthKey): under
     /// HomeMenuModel.minimumScreenWidth the menu takes the whole display.
     @ViewState private var lowerScreenWidth = 0.0
-    private var homeInScreens: Bool { lowerScreenWidth >= HomeMenuModel.minimumScreenWidth }
+    /// That LCD is the phone's own console's (PhoneConsoleScreensKey): the
+    /// pages and the programs keep the whole display there. Reported with
+    /// the width, not told from the mode: see the key.
+    @ViewState private var screensArePhoneConsole = false
+    private var homeInScreens: Bool { lowerScreenWidth >= HomeMenuModel.minimumScreenWidth && (!screensArePhoneConsole || phoneProgramsInScreens) }
+    /// A trial, set only from outside (a launch argument): the phone's
+    /// console draws the pages and the programs on its two screens too, as
+    /// the folding console does, instead of over the whole display.
+    @AppStorage("FoldArc.phone.programsInScreens") private var phoneProgramsInScreens = false
+    /// 掌机模式 on an iPhone with no hinge: the console laid out for a phone
+    /// (PhoneConsoleLayout) is what is drawn — upright; on its side, for the
+    /// moment before 手柄模式 takes over, the controller across the display.
+    /// Not where 掌机模式 · 经典 is the one chosen (PhoneHandheldLook): the
+    /// whole folding console on the display then, as before.
+    private var phoneConsole: Bool { deviceLidClosed == nil && windowPhone && phoneLook != PhoneHandheldLook.classic.rawValue }
+    @AppStorage(PhoneHandheldLook.defaultsKey) private var phoneLook = PhoneHandheldLook.large.rawValue
+    /// 12-02 放大, kept for each way of holding (BigScreens): off — the
+    /// console as it is drawn — until its key is pressed.
+    @AppStorage(BigScreens.duoHand.key) private var bigDuoHand = false
+    @AppStorage(BigScreens.cover.key) private var bigCover = false
+    @AppStorage(BigScreens.phone.key) private var bigPhone = false
+    /// The way of holding drawn now, where it has a 放大.
+    private var bigPose: BigScreens? {
+        guard cameraDeck == .screens, !frameStands, !coverOnly else { return nil }
+        // (On the cover a controller connected has its own layout, the
+        // screens as large as they go: no 放大 there.)
+        if showsCover { return playsOnCover && pads.padName == nil ? .cover : nil }
+        guard presentedLayout == .handheld else { return nil }
+        if phoneConsole { return windowWide ? nil : .phone }
+        return deviceLidClosed != nil ? .duoHand : nil
+    }
+    private func isBig(_ pose: BigScreens) -> Bool {
+        switch pose {
+        case .duoHand: return bigDuoHand
+        case .cover: return bigCover
+        case .phone: return bigPhone
+        }
+    }
+    /// The key pressed: the other layout, the keys let go (a key held as the
+    /// layout changes would stay down).
+    private func toggleBig(_ pose: BigScreens) {
+        session.releaseAll()
+        ConsoleHaptics.shared.play(.smallButton, .press)
+        withAnimation(.easeInOut(duration: 0.3)) {
+            switch pose {
+            case .duoHand: bigDuoHand.toggle()
+            case .cover: bigCover.toggle()
+            case .phone: bigPhone.toggle()
+            }
+        }
+        NSLog("[zoom] %@ %@", pose.rawValue, isBig(pose) ? "big" : "as drawn")
+    }
+    /// HOME out of the small screens (BigHomePanel): the menu over suspended
+    /// software where the way of holding is 放大.
+    private var bigHomeUp: Bool {
+        guard layer == .menu, app == nil, homeProgram.suspended != nil, ConsoleSettings.shared.setupDone, let pose = bigPose else { return false }
+        return isBig(pose)
+    }
+    /// It is up now. Its screens are wide enough for the menu and its
+    /// questions; the pages and the programs still take the whole display,
+    /// where they are laid out for a phone (the settings' short upper
+    /// screen, the camera's tall layout, the album's rows).
+    private var phoneConsoleUp: Bool { phoneConsole && presentedLayout == .handheld }
+    /// It is what is on the display: upright, its lid open, nothing drawn
+    /// over the whole display (a page, a program; the menu is on its screens).
+    private var phoneConsoleShown: Bool {
+        guard phoneConsoleUp, !lidClosed, !windowWide else { return false }
+        let shown = layer
+        return shown == Layer.none || (layerInScreens && shown != Layer.program(ConsoleApp.tinBox))
+    }
+    /// Whether the layer open now is drawn in the console's screens: the
+    /// menu by its own, lower threshold, a page or a program by the
+    /// settings' one.
+    private var layerInScreens: Bool {
+        layer == .menu ? lowerScreenWidth >= HomeMenuModel.minimumMenuWidth : homeInScreens
+    }
     /// The casing colour, kept across games and launches like a real shell.
     @AppStorage("foldarc.finish") private var finish: ShellFinish = .aqua
     @ViewState private var previewFraction = 0.5
     @ViewState private var previewGap = 0.0
     @ViewState private var showGuides = false
     @ViewState private var showingHome = false
+    /// Round 33: the look 桌面模式's page is drawn in (the console on it
+    /// draws its own parts).
+    @CurrentStyle private var pageStyle
     @ViewState private var resumeAfterMenu = false
     @ViewState private var previewClosed = false
     /// Said once that the play view is on screen (LibraryView's curtain).
@@ -104,6 +308,26 @@ struct PlayView: View {
     @ViewState private var waitedLongEnough = false
     /// Round 32: POWER saves the progress and leaves, once; no menu, no question.
     @ViewState private var poweringOff = false
+    /// PS-06: POWER could not save (why): the game waits, an alert offers to
+    /// leave without saving or to go back to it.
+    @ViewState private var powerProblem: String?
+    /// PS-03: why the game could not start (an alert; 返回游戏库).
+    @ViewState private var bootProblem: String?
+    /// PS-04: the core's start, called off as the play view goes.
+    @ViewState private var bootTask: Task<Void, Never>?
+    /// PS-05: the software was running as FoldArc left the foreground.
+    @ViewState private var playingBeforeLeaving = false
+    /// PS-09: 继续上次 is this session's — it started from it, or wrote it —
+    /// so 关闭软件 takes it away; one an earlier session left (重新开始)
+    /// stays until this one saves its own.
+    @ViewState private var ownsResume = false
+    /// PS-08: 撤销 offered after 保存进度 / 读取进度: its time, and the state
+    /// kept aside meanwhile (gone when the time is over or it is used).
+    @ViewState private var undoTask: Task<Void, Never>?
+    @ViewState private var undoFile: URL?
+    /// PS-13: this play view is counted among those up (once, whatever
+    /// SwiftUI calls).
+    @ViewState private var countedUp = false
     /// HOME Menu "关闭软件" asks first.
     @ViewState private var confirmingClose = false
     /// Last real change of the lid (a display switch also passes through
@@ -139,6 +363,14 @@ struct PlayView: View {
     /// keeps the handheld's one orientation, so its window does not say).
     @ViewState private var sidewaysState = SidewaysMode.State()
     @ViewState private var windowWide = false
+    /// The window is a phone's — upright (PhoneConsoleLayout.suits) or on
+    /// its side: with no hinge, 掌机模式 draws the console laid out for it.
+    /// (Taken as one until the window is measured: the first frame is then
+    /// already the console it keeps.)
+    @ViewState private var windowPhone = true
+    /// The display, held upright, has the room for that console (whichever
+    /// way it is held now): 游玩模式 then lists 掌机模式 as two.
+    @ViewState private var phoneDisplay = true
     /// 11-07: 掌机模式 upright on the Duo as the
     /// console (掌机机身) or as 手柄模式 in a style chosen for it (DuoUprightLook).
     @AppStorage(DuoUprightLook.key) private var duoUprightLook = DuoUprightLook.console
@@ -167,6 +399,9 @@ struct PlayView: View {
     #endif
     @FocusState private var focused: Bool
     private let timer = Timer.publish(every: 1.0 / 60, on: .main, in: .common).autoconnect()
+    /// When the status line and the microphone's state were last written
+    /// (kept across redraws; changing it redraws nothing).
+    @State private var statusClock = StatusLineClock()
 
     init(close: @escaping () -> Void, initialLayout: ScreenLayout? = nil,
          deviceLidClosed: Bool? = nil, initiallyClosed: Bool = false, game: URL? = nil,
@@ -308,37 +543,63 @@ struct PlayView: View {
                 // 画框 open inside: the cover is its scenery, shut or stood up like a tent.
                 PictureFrameStand(fromDevice: deviceLidClosed != nil && showsCover)
             } else if showsCover && playsOnCover {
-                // The game on the cover, full screen.
-                ControllerModeView(session: session, finish: finish.innerShell, outer: finish, brightness: shownBrightness, haptics: haptics,
-                                   showHome: toggleHome, showPower: openPower, cover: true, immersive: layout == .immersive)
+                // The game on the cover, full screen (12-02: or 放大).
+                coverGame
+                    #if os(iOS)
+                    // PS-12: the band of keys along the cover's foot, the
+                    // home indicator there out of sight; a thumb sliding off
+                    // the foot does not leave the game (a second swipe does).
+                    .persistentSystemOverlays(.hidden)
+                    .defersSystemGestures(on: .bottom)
+                    #endif
             } else if showsCover {
                 // (closed over the library, 返回游戏库 brings the library onto the cover)
                 // 11-15: the cover goes with what is inside: 铅笔盒's lid over
                 // the box, the console's shell over the console.
+                // PS-01: its ‹ is POWER for a game (saved, 继续上次 in the
+                // library), not 关闭软件. PS-21: only software goes on on
+                // the cover, and only software sleeps under the shell.
                 ClosedConsoleView(finish: $finish, fromDevice: deviceLidClosed != nil, showsBack: true,
                                   lid: (coverOnly ? coverInside : running) == .tinBox,
-                                  openPreview: openLid, close: closeSoftware)
+                                  openPreview: openLid, close: leaveFromShell,
+                                  playOnCover: deviceLidClosed != nil && !coverOnly && app == nil ? { startPlayingOnCover() } : nil,
+                                  backSaves: !coverOnly && app == nil && game != nil,
+                                  softwareAsleep: !coverOnly && app == nil)
             } else if coverOnly {
                 Color.clear
                     .onChange(of: innerVisible, initial: true) { _, visible in if visible { onReopen?() } }
+            } else if presentedLayout == .handheld, phoneConsole {
+                // An iPhone with no hinge, upright: the console laid out for
+                // a phone (PhoneConsoleLayout) — both screens across the
+                // display, the keys under them a thumb's size — not the
+                // folding console's two halves on one tall display.
+                // (12-02: or 放大.)
+                phoneGame
+                .opacity(innerVisible ? 1 : 0)
+                .animation(.easeOut(duration: 0.2), value: innerVisible)
+                #if os(iOS)
+                // The cross and HOME are a thumb's width over the home
+                // indicator: it stays out of sight, and a thumb sliding
+                // off the display's foot does not leave the game.
+                .persistentSystemOverlays(.hidden)
+                .defersSystemGestures(on: .bottom)
+                #endif
             } else if presentedLayout == .handheld {
                 // On Duo hardware the handheld is drawn in the inner panel's
                 // fixed frame: lower screen on the side-button half, whatever
                 // orientation the system gives the window.
                 HandheldFixedFrame(enabled: deviceLidClosed != nil) { snapshot, insets in
-                    // Round 31: a two-tone finish's faces are its inner
-                    // colour, the hinge and the rim its outer one (as on the
-                    // console in the library).
-                    DuoConsoleView(session: session, finish: finish.innerShell, outer: finish, brightness: shownBrightness, haptics: haptics,
-                                   previewFraction: previewFraction, previewGap: previewGap, showGuides: showGuides,
-                                   previewSnapshot: snapshot, previewInsets: insets,
-                                   showHome: toggleHome, showHelp: openHelp, close: closeSoftware,
-                                   showPower: openPower)
+                    duoHandheld(snapshot: snapshot, insets: insets)
                 }
                 .opacity(innerVisible ? 1 : 0)
                 .animation(.easeOut(duration: 0.2), value: innerVisible)
             } else if presentedLayout == .tabletop {
                 tabletopPlay
+                    #if os(iOS)
+                    // (The console's keys low on a short phone: as above.)
+                    .persistentSystemOverlays(.hidden)
+                    .defersSystemGestures(on: .bottom)
+                    #endif
             } else {
                 // 手柄模式, and TV模式 (round 31): the iPhone is the controller,
                 // its upper screen on the TV while one is connected.
@@ -348,16 +609,24 @@ struct PlayView: View {
                 ControllerModeView(session: session, finish: finish.innerShell, outer: finish, brightness: shownBrightness, haptics: haptics,
                                    showHome: toggleHome, showPower: openPower, tv: layout == .tv, chooseTV: { openTVChooser() },
                                    immersive: layout == .immersive)
+                    #if os(iOS)
+                    // Keys along the display's foot here too: the home
+                    // indicator out of sight, and a thumb sliding off the
+                    // foot does not leave the game (a second swipe does).
+                    .persistentSystemOverlays(.hidden)
+                    .defersSystemGestures(on: .bottom)
+                    #endif
             }
             // Not over the camera's deck or tent (b31: a phone's full-screen
             // camera covered the tent DEBUG draws, and the UI test's touch
             // went to its 拍照, 918-920).
             // (铅笔盒 always: it opens over the whole display, its hinge on a Duo's fold.)
-            if layer != .none && (!homeInScreens || layer == .program(.tinBox)) && (!showsCover || playsOnCover) && !coverOnly && cameraDeck == .screens && !frameStands {
+            if fullScreenLayerUp {
                 fullScreenLayer
                     .transition(.opacity)
                     .zIndex(5)
             }
+            homeOverDisplay
         }
         // The HOME menu takes over the two LCDs while it is open (round 17):
         // the consoles draw these instead of the game. On LCDs too small to
@@ -367,7 +636,7 @@ struct PlayView: View {
         // The system keyboard (a name typed in 系统设置) comes up over the
         // console; the console stays where it is.
         .ignoresSafeArea(.keyboard)
-        .onPreferenceChange(LowerScreenWidthKey.self) { lowerScreenWidth = $0 }
+        .modifier(LowerScreenReader(width: $lowerScreenWidth, phoneConsole: $screensArePhoneConsole))
         // After a lid close or open, black until the display has settled: the
         // casing or the handheld then comes up from black, like a screen
         // turning on, and a turn the system still makes during the swap is
@@ -387,7 +656,9 @@ struct PlayView: View {
         // while dismissing (inside a view update) must not publish anything.
         .alert("没能继续上次的进度", isPresented: Binding(get: { resumeProblem != nil && onScreen }, set: { _ in })) {
             Button("从头开始") { startOverAfterResumeProblem() }
-            Button("返回游戏库") { resumeProblem = nil; closeSoftware() }
+            // (Nothing to take away: the state that could not be read is
+            // already aside or gone — PS-19.)
+            Button("返回游戏库") { resumeProblem = nil; close() }
         } message: {
             Text((resumeProblem ?? "") + String(localized: "\n游戏会从头开始。"))
         }
@@ -396,15 +667,20 @@ struct PlayView: View {
         // Same rules as the alert above.
         .alert(azahar.softwareStop?.title ?? String(localized: "软件已停止运行"),
                isPresented: Binding(get: { azahar.softwareStop != nil && onScreen }, set: { _ in })) {
-            Button("关闭软件") { closeSoftware() }
+            // PS-18: 继续上次, written before the software stopped, stays.
+            Button("关闭软件") { close() }
         } message: {
             Text(azahar.softwareStop?.message ?? "")
         }
+        .modifier(PlayProblemAlerts(boot: bootProblem, bootShown: onScreen, power: powerProblem, powerShown: powerQuestionShown,
+                                    leaveAfterBoot: { bootProblem = nil; close() },
+                                    leaveWithoutSaving: { powerProblem = nil; leaveAfterPower() },
+                                    backToGame: { powerProblem = nil; if scenePhase == .active { session.setPaused(false) }; focused = true }))
         .onChange(of: azahar.softwareStop) { _, stop in if stop != nil { session.setPaused(true) } }
         // Software running keeps the iPhone awake: a controller's keys, or
         // the TV with the phone put down, are not touches. Paused — HOME up,
         // the lid shut, Zero not in front — it may sleep again.
-        .onChange(of: app == nil && !coverOnly && !session.paused, initial: true) { _, playing in ScreenAwake.set("software", playing) }
+        .onChange(of: app == nil && !coverOnly && !session.paused, initial: true) { _, playing in ScreenAwake.set(awakeReason, playing) }
         #if os(iOS)
         // On the hardware the status bar stays hidden across the swap between
         // casing and handheld; set per branch it flashed for ~0.15 s on the
@@ -417,10 +693,22 @@ struct PlayView: View {
         // 11-07: whether the window is wider than tall (a phone on its side).
         .background {
             GeometryReader { proxy in
+                // (The whole window: this reader's size and the safe area round it.)
+                let window = CGSize(width: proxy.size.width + proxy.safeAreaInsets.leading + proxy.safeAreaInsets.trailing,
+                                    height: proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom)
                 Color.clear
-                    .onChange(of: proxy.size.width > proxy.size.height * 1.1, initial: true) { _, wide in
-                        if windowWide != wide { windowWide = wide }
+                    .onChange(of: PhoneWindow(size: proxy.size, window: window), initial: true) { _, now in
+                        if windowWide != now.wide { windowWide = now.wide }
+                        if windowPhone != now.console { windowPhone = now.console }
+                        if phoneDisplay != now.display { phoneDisplay = now.display }
                     }
+                // For the library coming back (ConsoleStage.phoneFramed):
+                // the phone's own console is what is up — its console then
+                // starts from that console's framing, the upper screens one
+                // on the other. (Its own small view: the chain of this
+                // view's body is as long as the compiler will take.)
+                PhoneFramedKeeper(up: phoneConsoleShown)
+                PlayListener(bigHome: bigHomeUp, home: homeProgram, quickAction: quickActionWhilePlaying)
             }
             .allowsHitTesting(false).accessibilityHidden(true)
         }
@@ -474,18 +762,37 @@ struct PlayView: View {
             // of turning it into "0 fps" a second later.
             // The software listening for a breath (it has opened its
             // microphone): the iPhone's microphone is on meanwhile.
-            if Int(now.timeIntervalSinceReferenceDate * 60) % 60 == 0 {
+            // Once a second by the clock, not by the timer landing on a
+            // whole second (a late tick skipped that second altogether).
+            if now.timeIntervalSince(statusClock.micAt) >= 1 {
+                statusClock.micAt = now
                 session.listenMic("software", session.core != nil && !session.paused && azahar.micListening)
+                // H-4: one more second of the game running (keepsEarlierResume).
+                if session.core != nil, !session.paused { statusClock.played += 1 }
             }
-            if session.core != nil, !session.paused, Int(now.timeIntervalSinceReferenceDate * 60) % 60 == 0 {
+            if azahar.framesPerSecond <= 0 { statusClock.wroteRate = false }
+            if session.core != nil, !session.paused,
+               now.timeIntervalSince(statusClock.statusAt) >= 1 || (azahar.framesPerSecond > 0 && !statusClock.wroteRate) {
                 // No measurement yet in the first second after start: leave
                 // the rate out rather than show "0 fps" (a stalled core keeps
                 // its last rate; the rate is only measured on presented frames).
+                // The first measurement is written as soon as it comes.
+                statusClock.statusAt = now
+                statusClock.wroteRate = azahar.framesPerSecond > 0
                 let rate = azahar.framesPerSecond > 0 ? " · \(Int(azahar.framesPerSecond.rounded())) fps" : ""
                 session.status = azahar.status + rate + (azahar.lastMessage.map { " · \($0)" } ?? "")
             }
         }
         .onAppear {
+            // PS-13: one more play view up (what is the whole app's is put
+            // back only by the last one to go).
+            if !countedUp {
+                countedUp = true
+                PlayViewsUp.count += 1
+                if game != nil, !coverOnly { PlayViewsUp.games += 1 }
+            }
+            // PS-08: a state kept aside for 撤销 by a run that ended within its time.
+            if let game, !coverOnly { Self.removeUndoFiles(for: game) }
             focused = true; bootCoreIfNeeded(); ConsoleHaptics.shared.warmUp()
             #if os(iOS)
             // 11-07: how the Duo is held, read from the start (a game started
@@ -602,7 +909,9 @@ struct PlayView: View {
         .onChange(of: resumeProblem) { _, _ in announceIfReady() }
         // 相机 runs only while the console is open, on screen and FoldArc in
         // the foreground (round 25).
-        .onChange(of: cameraAwake, initial: true) { _, awake in if running == .camera { camera.setAwake(awake) } }
+        // (Off with FoldArc in the background at once; between the Duo's
+        // displays only if the camera's screen does not come back: `brief`.)
+        .onChange(of: cameraAwake, initial: true) { _, awake in if running == .camera { camera.setAwake(awake, brief: scenePhase != .background) } }
         .onChange(of: cameraDeck, initial: true) { _, deck in camera.setDeck(deck) }
         .onChange(of: azahar.softwareStop) { _, _ in announceIfReady() }
         .task {
@@ -616,30 +925,61 @@ struct PlayView: View {
             if let title = gameInfo?.preferredTitle?.short, !coverOnly { PlayLog.shared.retitle(title) }
         }
         .onDisappear {
+            // PS-04: the core's start goes with the play view (继续上次 is
+            // left as it is, the shared host to the next game).
+            bootTask?.cancel()
+            // PS-08: 撤销's time is over with the software.
+            endUndo()
+            // PS-13: the last play view to go puts back what is the whole app's.
+            if countedUp {
+                countedUp = false
+                PlayViewsUp.count = max(0, PlayViewsUp.count - 1)
+                if game != nil, !coverOnly { PlayViewsUp.games = max(0, PlayViewsUp.games - 1) }
+            }
+            let last = PlayViewsUp.count == 0
             #if os(iOS)
-            if !coverOnly { CoverOrientationPolicy.shared.setPlayFollowsHold(false) }
+            if !coverOnly, last { CoverOrientationPolicy.shared.setPlayFollowsHold(false) }
             #endif
-            if running == .camera || app == .camera || running == .album || app == .album { camera.close() }
-            if running == .notes || app == .notes { notes.closeProgram() }
+            // (Spelt out — which programs, of what type: as `running == .camera || app == .camera || …` the
+            // compiler gave up on the line once the module had one more `==` to consider.)
+            let cameraPrograms: [ConsoleApp?] = [ConsoleApp.camera, ConsoleApp.album]
+            if cameraPrograms.contains(running) || cameraPrograms.contains(app) { camera.close() }
+            let notesProgram: ConsoleApp? = ConsoleApp.notes
+            if running == notesProgram || app == notesProgram { notes.closeProgram() }
             // Nothing of this console listens to the microphone any more.
             for reason in ["software", "camera", "mic-test"] { session.listenMic(reason, false) }
             if !coverOnly && app == nil { PlayLog.shared.end() }
             TVOutput.shared.detach(owner: session)
-            TVOutput.shared.setTVMode(ScreenLayout.stored == .tv)
-            if game != nil, !coverOnly { SaveSyncModel.shared.gameRunning = false }
-            ConsoleHaptics.shared.coolDown()
+            if last { TVOutput.shared.setTVMode(ScreenLayout.stored == .tv) }
+            if game != nil, !coverOnly, PlayViewsUp.games == 0 { SaveSyncModel.shared.gameRunning = false }
+            if last { ConsoleHaptics.shared.coolDown() }
             GameControllerInput.shared.detach(controllerHold); controllerHold = nil
-            if !coverOnly { GameControllerInput.shared.homeForApp = false }
+            if !coverOnly, last { GameControllerInput.shared.homeForApp = false }
             session.setPaused(true); if game != nil { azahar.stop() }
-            ScreenAwake.set("software", false)
+            ScreenAwake.set(awakeReason, false)
         }
         .onReceive(GameControllerInput.shared.$notice.dropFirst()) { session.status = $0 }
         .onChange(of: scenePhase) { old, phase in
-            if old == .active, phase != .active { saveResumeState() }
+            if old == .active, phase != .active {
+                // PS-05: whether the software was running as FoldArc left —
+                // or asleep under the shut lid with nothing over it: the
+                // cover's display going dark leaves FoldArc too, and the lid
+                // opened later found it paused with no menu.
+                let software = app == nil && !coverOnly
+                let going = !session.paused || asleep
+                let bare = layer == Layer.none
+                playingBeforeLeaving = software && going && bare
+                saveResumeState()
+            }
             session.setSuspended(phase != .active)
             // A real background transition remains paused on return. A brief
             // inactive interval while displays switch does not cancel lid wake.
             if phase == .background { session.setPaused(true); resumeAfterMenu = false }
+            // (相机 asleep at once then — a video ended and kept in the time
+            // the system gives — also when a brief sleep asked for a moment
+            // ago, the window between the Duo's displays, still waits.)
+            if phase == .background, running == .camera { camera.setAwake(false) }
+            if phase == .active { welcomeBack() }
             if phase == .active { ConsoleHaptics.shared.warmUp() } else if phase == .background { ConsoleHaptics.shared.coolDown() }
         }
         .onChange(of: layout) { _, mode in
@@ -687,6 +1027,9 @@ struct PlayView: View {
             // (`deviceLidClosed` is a plain property of this view): take the
             // controller again whenever it changes, and on appearing.
             takeController()
+            // PS-05: the lid opened (or the game taken up on the cover)
+            // after FoldArc was away with it shut.
+            if !closed, scenePhase == .active { welcomeBack() }
         }
     }
 
@@ -708,9 +1051,14 @@ struct PlayView: View {
             // edge with a gap above them on a tall phone).
             shoulderButtons.padding(.horizontal, 20).padding(.top, 6)
             Spacer(minLength: 0)
-            Text(session.status).font(.system(size: 11)).foregroundStyle(Palette.muted)
+            Text(session.status).font(.system(size: 11)).foregroundStyle(pageStyle.legend ?? Palette.muted)
                 .lineLimit(2).multilineTextAlignment(.center)
                 .frame(minHeight: 30).padding(.horizontal, 20).padding(.bottom, 6)
+        }
+        // Round 33: in one of the looks the console lies on its ground (the
+        // library's), the first drawing's dark page otherwise.
+        .background {
+            if pageStyle.isDrawn { LibraryStyleGround(style: pageStyle).ignoresSafeArea() }
         }
     }
 
@@ -718,10 +1066,20 @@ struct PlayView: View {
     /// behind the console's own key (round 17).
     private var tabletopBar: some View {
         VStack(spacing: 2) {
-            Text(game == nil ? "Orbit Garden" : runningTitle).font(.system(size: 15, weight: .semibold, design: .rounded)).lineLimit(1)
-            Text(ScreenLayout.tabletop.title).font(.system(size: 10, weight: .medium)).foregroundStyle(Palette.muted)
+            Text(game == nil ? "Orbit Garden" : runningTitle).font(tabletopTitleFont).lineLimit(1)
+                .foregroundStyle(pageStyle.ink ?? Color.primary)
+            Text(ScreenLayout.tabletop.title).font(.system(size: 10, weight: .medium)).foregroundStyle(pageStyle.legend ?? Palette.muted)
         }
         .frame(maxWidth: .infinity, minHeight: 36)
+    }
+    /// The title over 桌面模式's console in the look in use (白: a serif, as
+    /// its clock).
+    private var tabletopTitleFont: Font {
+        switch pageStyle {
+        case .retro: return .system(size: 15, weight: .semibold, design: .rounded)
+        case .pencil, .glass: return .system(size: 15, weight: .semibold)
+        case .white: return .system(size: 16, design: .serif)
+        }
     }
 
     private var shoulderButtons: some View {
@@ -741,6 +1099,16 @@ struct PlayView: View {
         lidTilt = 0
         ConsoleHaptics.shared.play(.lidOpen, enabled: haptics)
     }
+    /// Round 33: the iPhone Duo's shell, pushed up (or its pull-down's
+    /// 在外屏玩): the game wakes and goes on on the cover, as one started
+    /// there does. Opened, it is the handheld again; shut once more, the
+    /// shell, asleep.
+    private func startPlayingOnCover() {
+        guard deviceLidClosed != nil, showsCover, !coverOnly, !playsOnCover else { return }
+        playsOnCover = true
+        ConsoleHaptics.shared.play(.lidOpen, enabled: haptics)
+        NSLog("[display] the shell pushed up: the game goes on on the cover")
+    }
     /// Take any sheet or alert down with the casing. Keep its pause reason,
     /// so opening cannot unexpectedly resume a paused game. No animation: an
     /// animated dismissal on the outer display re-evaluated the scene's
@@ -753,8 +1121,41 @@ struct PlayView: View {
         if error.domain == "FoldArc.Azahar" { return error.localizedDescription }
         return String(localized: "保存的进度不完整或已损坏，没能读取。")
     }
+    /// PS-08: where a state is kept aside while 撤销 is offered (one of each
+    /// for a game: the place's last save, the progress before a read).
+    /// Named apart from the 存档位 (StateSlots) and 继续上次, and not a
+    /// ".state", so that 存档同步 leaves them alone.
+    private static func undoURL(for game: URL, _ kind: String) -> URL {
+        SaveStates.folder.appendingPathComponent(SaveStates.base(game) + ".\(kind).undo")
+    }
+    /// PS-19: a resume state that could not be read: one another core
+    /// version saved (`refused`) moved aside under a name of its own, the
+    /// rest removed. Either way 继续上次 is not offered for it again.
+    private static func setResumeAside(for game: URL, refused: Bool) {
+        let resume = SaveStates.resume(for: game)
+        if refused {
+            let kept = resume.appendingPathExtension("kept")
+            let fm = FileManager.default
+            try? fm.removeItem(at: kept)
+            try? fm.removeItem(at: SaveStates.info(for: kept))
+            if (try? fm.moveItem(at: resume, to: kept)) != nil {
+                try? fm.moveItem(at: SaveStates.info(for: resume), to: SaveStates.info(for: kept))
+                NSLog("[play] a resume state from another core version kept aside")
+                return
+            }
+        }
+        SaveStates.removeResume(for: game)
+    }
+    private static func removeUndoFiles(for game: URL) {
+        for kind in ["save", "load"] {
+            let url = undoURL(for: game, kind)
+            try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.removeItem(at: SaveStates.info(for: url))
+        }
+    }
     private func startOverAfterResumeProblem() {
         resumeProblem = nil
+        ownsResume = false
         focused = true
         session.setPaused(false)
     }
@@ -766,8 +1167,12 @@ struct PlayView: View {
     /// starting, and the game then popped in), a problem's alert at once;
     /// after 4 s whatever there is.
     private func announceIfReady() {
-        guard !announced, innerVisible else { return }
-        let content = game == nil || framesShown >= 8 || azahar.softwareStop != nil || resumeProblem != nil || waitedLongEnough
+        // (Or the game played on an iPhone Duo's cover, its lid shut: the
+        // inner display never settles then, and the curtain LibraryView put
+        // up stayed, white, for the six seconds it waits at the longest.)
+        guard !announced, innerVisible || (showsCover && playsOnCover) else { return }
+        let problem = azahar.softwareStop != nil || resumeProblem != nil || bootProblem != nil
+        let content = game == nil || framesShown >= 8 || problem || waitedLongEnough
         guard content else { return }
         announced = true
         #if DEBUG
@@ -783,10 +1188,55 @@ struct PlayView: View {
     }
 
     /// Closing the software ends the session: unsaved progress
-    /// is gone, and so is the resume state.
+    /// is gone, and so is the resume state — this session's (PS-09: one an
+    /// earlier session left, under 重新开始, stays until this one saved).
     private func closeSoftware() {
-        if let game { SaveStates.removeResume(for: game) }
+        if let game, ownsResume { SaveStates.removeResume(for: game) }
         close()
+    }
+    /// PS-01: the shell's ‹ (the cover's pull-down; a phone's lid shut from
+    /// 游玩模式) and the handheld's 返回游戏库 where the fold cannot show it:
+    /// for a game, POWER — its progress saved, 继续上次 in the library, as
+    /// a handheld shut is put away; the demo and a program as before.
+    private func leaveFromShell() {
+        if app == nil, game != nil { openPower() } else { closeSoftware() }
+    }
+    /// PS-05: back in front after FoldArc was left with the software
+    /// running: the menu over it, the cursor on 继续 (as when a controller
+    /// goes), not a paused picture no key moves. (A moment's inactive —
+    /// Control Center, a banner — never paused it.)
+    private func welcomeBack() {
+        // (Under the shut lid it waits: for the lid to open, or the game to
+        // be taken up on the cover.)
+        guard playingBeforeLeaving, !asleep else { return }
+        playingBeforeLeaving = false
+        guard app == nil, !coverOnly, session.paused, layer == .none, !poweringOff,
+              resumeProblem == nil, bootProblem == nil, powerProblem == nil, azahar.softwareStop == nil else { return }
+        NSLog("[play] back in front: HOME over the paused software")
+        openHome()
+    }
+    /// PS-22: a Home Screen quick action tapped while software is up: it is
+    /// not closed for the other one; the menu says why nothing else opened.
+    private func quickActionWhilePlaying(_ wanted: String) {
+        guard app == nil, !coverOnly else { return }
+        let current = game == nil ? "Orbit Garden" : runningTitle
+        session.status = wanted.isEmpty || wanted == current
+            ? String(localized: "「\(current)」已经开着了")
+            : String(localized: "要先关闭「\(current)」，才能开「\(wanted)」")
+        if layer == .none, !asleep, !poweringOff { openHome() }
+    }
+    /// PS-13: this play view's reason to keep the iPhone awake (another one
+    /// coming up has its own).
+    private var awakeReason: String { "software:\(ObjectIdentifier(session).hashValue)" }
+    /// PS-06: POWER's question may come over the closed casing too, once it
+    /// has settled there (the shell's ‹ is POWER for a game).
+    private var powerQuestionShown: Bool {
+        if onScreen { return true }
+        guard showsCover, !playsOnCover else { return false }
+        #if os(iOS)
+        if deviceLidClosed != nil { return displayRole.coverSettled }
+        #endif
+        return true
     }
     /// FoldArc is leaving the foreground with a game running: keep its state,
     /// so the session survives the system ending FoldArc in the background
@@ -798,31 +1248,87 @@ struct PlayView: View {
     /// moved: the display switch also passes through inactive.
     private func saveResumeState() {
         guard let game, session.core != nil, !azahar.loading, resumeProblem == nil, azahar.softwareStop == nil,
-              Date().timeIntervalSince(lastLidChange) > 2 else { return }
+              !displaySwitching else { return }
+        // H-4: the first minute of a fresh start leaves an earlier session's
+        // 继续上次 as it is.
+        if keepsEarlierResume {
+            NSLog("[play] FoldArc left %d s into a fresh start: the earlier 继续上次 is kept, nothing written", statusClock.played)
+            return
+        }
         #if os(iOS)
         let task = UIApplication.shared.beginBackgroundTask(withName: "FoldArc.resume-state")
         #endif
-        azahar.saveState(to: SaveStates.resume(for: game)) { _ in
+        azahar.saveState(to: SaveStates.resume(for: game)) { result in
+            if case .success = result { ownsResume = true }
             #if os(iOS)
             UIApplication.shared.endBackgroundTask(task)
             #endif
         }
     }
+    /// H-4: how long a fresh start leaves an earlier session's 继续上次
+    /// alone: this many seconds of its game running.
+    private static let earlierResumeGrace: Int = {
+        #if DEBUG
+        // `--foldarc-restart-grace=<seconds>` (the last one given counts):
+        // the UI tests, written for a state kept the moment a game is left,
+        // give 0; the test of this minute itself leaves it out.
+        let flag = "--foldarc-restart-grace="
+        if let value = ProcessInfo.processInfo.arguments.last(where: { $0.hasPrefix(flag) }),
+           let seconds = Int(String(value.dropFirst(flag.count))) { return max(0, seconds) }
+        #endif
+        return 60
+    }()
+    /// H-4: this session started fresh (重新开始; any start that is not
+    /// 继续上次) with the 继续上次 an earlier one left still there, and its
+    /// game has run for less than a minute: that state is not written over
+    /// yet. PS-09 kept it through 关闭软件 only: POWER, or FoldArc left
+    /// (Control Center is enough), put the new start's first seconds in
+    /// its place — the progress lost to one touch beside 继续上次 after
+    /// all, a moment later. Past the minute the fresh start is taken as
+    /// meant, and all is as before.
+    private var keepsEarlierResume: Bool {
+        guard let game, !ownsResume, statusClock.played < Self.earlierResumeGrace else { return false }
+        return FileManager.default.fileExists(atPath: SaveStates.resume(for: game).path)
+    }
+    /// PS-11: the inactive phase is the display switch's, not FoldArc being
+    /// left: while the window moves between the Duo's displays, or in the
+    /// moment between the hinge's report and the move (100–400 ms). Before,
+    /// two seconds after any lid change were taken for it, and the lock
+    /// button pressed in them left no 继续上次.
+    private var displaySwitching: Bool {
+        #if os(iOS)
+        if deviceLidClosed != nil, displayRole.switchingDisplay { return true }
+        #endif
+        return Date().timeIntervalSince(lastLidChange) < 0.8
+    }
     private func bootCoreIfNeeded(selfTest: Bool = true) {
         guard let game, session.core == nil, !azahar.loading else { return }
         session.status = String(localized: "正在启动核心…")
+        // PS-03: until the core runs, the screens are black and say it is
+        // starting; the demo is not drawn or played for the game.
+        session.coreWait = .starting
+        bootProblem = nil
         // The core loads off the main thread (Vulkan start-up takes seconds);
-        // the casing stays live meanwhile.
-        Task { @MainActor in
+        // the casing stays live meanwhile. PS-04: the start is kept and
+        // called off as the play view goes — left running, it took 继续上次
+        // away, and on the core's one host it stopped the next game.
+        bootTask?.cancel()
+        bootTask = Task { @MainActor in
             // 11-22: 存档同步 copying saves as the game starts stops at its next file (gameRunning, set as the play
             // view comes); the game waits for that — a moment — so it never starts on a save being replaced.
             var waited = 0
-            while SaveSyncModel.shared.running, waited < 100 {
+            while SaveSyncModel.shared.running, waited < 100, !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(100))
                 waited += 1
             }
+            // One start at a time on the shared host (a play view gone may
+            // still be finishing its own).
+            guard await CoreStartGate.enter() else { return }
+            defer { CoreStartGate.leave() }
+            guard !Task.isCancelled else { return }
             do {
                 try await azahar.load(game: game)
+                guard !Task.isCancelled else { return }
                 var resumed: String?
                 if resume, FileManager.default.fileExists(atPath: SaveStates.resume(for: game).path) {
                     // Load the state before the game runs a frame, then let
@@ -833,11 +1339,22 @@ struct PlayView: View {
                     let result = await withCheckedContinuation { continuation in
                         azahar.loadState(from: url) { continuation.resume(returning: $0) }
                     }
-                    SaveStates.removeResume(for: game)   // used (or unusable) either way
+                    // Gone meanwhile: 继续上次 stays for next time.
+                    guard !Task.isCancelled else { return }
                     switch result {
-                    case .success: resumed = String(localized: "已从上次离开的地方继续")
+                    case .success:
+                        // Kept (PS-07): until this session saves its own (POWER,
+                        // FoldArc left) it is the one copy of where the game
+                        // was left; 关闭软件 takes it away (ownsResume).
+                        ownsResume = true
+                        resumed = String(localized: "已从上次离开的地方继续")
                     case .failure(let error):
-                        resumed = String(localized: "上次的进度没能恢复：\(error.localizedDescription)")
+                        resumed = String(localized: "上次的进度没能恢复：\(Self.resumeProblemText(error))")
+                        // PS-19: a state another core version saved is not
+                        // thrown away: kept aside (no longer offered as
+                        // 继续上次) for a version that can read it. A damaged
+                        // one goes, as before: it never reads.
+                        Self.setResumeAside(for: game, refused: (error as NSError).domain == "FoldArc.Azahar")
                         // Ask first; the game stays at its start until then.
                         // (A state that fails is rejected before it changes
                         // the emulation: by its JSON, Azahar's header check or
@@ -853,7 +1370,14 @@ struct PlayView: View {
                 if selfTest { runCoreInputSelfTestIfRequested() }
                 #endif
             } catch {
-                session.status = String(localized: "核心启动失败：\(error.localizedDescription)")
+                // (Called off: the play view has gone; nothing to say.)
+                guard !Task.isCancelled else { return }
+                // PS-03: said, and the way back offered; the screens stay
+                // black (not the demo, which is another program).
+                NSLog("[play] the core did not start: %@", error.localizedDescription)
+                session.coreWait = .failed
+                session.status = String(localized: "核心启动失败：\(CoreProblem.text(error))")
+                bootProblem = CoreProblem.text(error)
             }
         }
     }
@@ -984,39 +1508,37 @@ struct PlayView: View {
         // reach the console, as with the on-screen keys and the keyboard;
         // releases always do.
         let blocked = { closed || showingHome || poweringOff || resumeProblem != nil || azahar.softwareStop != nil }
-        // While HOME is open the session hands the keys to the menu (round 17).
+        // While HOME is open the session hands the keys to the menu (round 17);
+        // PS-17: the sticks too (the Circle Pad moves its cursor, 系统设置 ›
+        // 摇杆 reads it). PS-02: not with the lid shut over it — the menu
+        // stays under the shell and takes nothing until it is opened.
+        let toMenu = { showingHome && !closed }
         controllerHold = GameControllerInput.shared.attach(.init(
-            press: { key, down in if showingHome || !down || !blocked() { session.press(key, down: down) } },
-            directions: { session.setDirections(blocked() && !showingHome ? [] : $0) },
-            circlePad: { session.setAnalog(blocked() ? Point(x: 0, y: 0) : $0) },
-            cStick: { session.setCamera(blocked() ? Point(x: 0, y: 0) : $0) },
+            press: { key, down in if toMenu() || !down || !blocked() { session.press(key, down: down) } },
+            directions: { session.setDirections(blocked() && !toMenu() ? [] : $0) },
+            circlePad: { session.setAnalog(blocked() && !toMenu() ? Point(x: 0, y: 0) : $0) },
+            cStick: { session.setCamera(blocked() && !toMenu() ? Point(x: 0, y: 0) : $0) },
             home: {
                 // Round 30: as the console's own HOME key.
-                if layer != .none || !blocked() { toggleHome() }
+                if !closed, layer != .none || !blocked() { toggleHome() }
             },
             lost: { if app == nil && !blocked() && !session.paused { openHome() } }))
     }
 
+    /// PS-02: the lid shut (or the cover shown) over the menu, or over a
+    /// program it opened, takes nothing down. Both are drawn in the
+    /// console's screens or over the inner display, which the shell covers
+    /// now (they were system sheets when this took them down, and those
+    /// turned with the window); opened again, or played on the cover, the
+    /// menu is where it was, the software still paused under it — as a
+    /// handheld shut on its menu wakes on it. Before, the menu went and its
+    /// pause stayed: the game waited, PAUSED, with no menu and no key that
+    /// moved it. A question over the whole display waits under the shell
+    /// (homeQuestion); a controller's keys do not reach the menu meanwhile
+    /// (takeController).
     private func dismissMenusForCover() {
-        // 11-05: the camera goes on, on the cover (CameraCoverDeck). 11-15:
-        // its album, 相册, 铅笔盒 and 画框 too — the cover goes with them.
-        if let running, [.camera, .album, .tinBox, .pictureFrame].contains(running) { return }
-        guard showingHome || resumeAfterMenu else { return }
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            resumeAfterMenu = false; showingHome = false; confirmingClose = false
-            programReturnsToGame = false
-            homeMenu.close()
-            // Round 30: a program the menu opened over the software goes too.
-            if app == nil, let current = running {
-                if current == .camera || current == .album { camera.close() }
-                if current == .notes { notes.closeProgram() }
-                running = nil
-                session.runApp(nil)
-            }
-            homeProgram.dialog = nil
-        }
+        guard layer != .none else { return }
+        NSLog("[home] the shell over %@: kept as it is", String(describing: layer))
     }
     private func beginMenu() { resumeAfterMenu = !session.paused; session.setPaused(true) }
     /// HOME in a game (round 30: the console's one menu, as in the library,
@@ -1040,7 +1562,7 @@ struct PlayView: View {
     /// 11-07: where the menu or a program is drawn (the run log says).
     private func logLayer() {
         guard layer != .none else { return }
-        NSLog("[home] %@ %@ (lower LCD %.0f pt, %@)", String(describing: layer), homeInScreens ? "on the console's screens" : "over the whole display",
+        NSLog("[home] %@ %@ (lower LCD %.0f pt, %@)", String(describing: layer), layerInScreens ? "on the console's screens" : "over the whole display",
               lowerScreenWidth, layout.rawValue)
     }
     /// The HOME key: opens the menu, and in the menu goes back to the game
@@ -1099,7 +1621,8 @@ struct PlayView: View {
         if running == .camera || running == .album, running != next { camera.close() }
         if running == .notes, next != .notes { notes.closeProgram() }
         running = next
-        session.runApp(next)
+        // (PS-15: POWER's name says what it does over software.)
+        session.runApp(next, overSoftware: app == nil)
         switch next {
         case .camera:
             // 相机 (round 25): L, R, A, the D-pad and B are the camera's.
@@ -1176,7 +1699,8 @@ struct PlayView: View {
         case .item(.card, .continueGame), .item(.card, .continueDemo):
             resumeFromHome()
         case .item(.card, .closeGame):
-            homeProgram.ask(ConsoleHomeDialog(title: String(localized: "关闭软件？"), message: String(localized: "未保存的进度会丢失。关闭后回到游戏库。"), confirm: String(localized: "关闭")) { closeFromMenu() })
+            homeProgram.dialogOverDisplay = !bigHomeUp && lowerScreenWidth < HomeMenuModel.minimumQuestionWidth
+            homeProgram.ask(ConsoleHomeDialog(title: String(localized: "关闭软件？"), message: String(localized: "未保存的进度会丢失。关闭后回到游戏库。"), confirm: String(localized: "关闭软件")) { closeFromMenu() })
         case .item(.card, .closeDemo):
             closeFromMenu()
         case .item(.card, _), .setup:
@@ -1220,8 +1744,8 @@ struct PlayView: View {
             if let core = session.core, !StateSlots.canSave(slot: core.stateSlot, pro: ProAccess.isPro) {
                 programShortcut = .save; startProgram(.settings, page: .pro); return
             }
-            homeProgram.reopen(selecting: .card); session.save()
-        case .load: homeProgram.reopen(selecting: .card); session.restore()
+            homeProgram.reopen(selecting: .card); saveWithUndo()
+        case .load: homeProgram.reopen(selecting: .card); loadWithUndo()
         // 存档位: 系统设置's page of it in place, B back onto the icon.
         case .slots: programShortcut = .slots; startProgram(.settings, page: .stateSlot)
         // Round 31: 系统设置's 屏幕亮度 page in place, B back onto the icon.
@@ -1273,9 +1797,9 @@ struct PlayView: View {
     }
     /// The suspended software, as the menu's first tile shows it.
     private var suspendedCard: GameCardInfo {
-        if game == nil { return GameCardInfo(title: "Orbit Garden", subtitle: String(localized: "原创演示 · 内置"), icon: nil, isDemo: true) }
+        if game == nil { return GameCardInfo(title: "Orbit Garden", subtitle: String(localized: "原创演示 · 内置"), icon: nil, isDemo: true, id: LaunchPlan.demoCardID) }
         return GameCardInfo(title: runningTitle, subtitle: gameInfo?.preferredTitle?.publisher ?? String(localized: "3DS 软件"),
-                            icon: gameInfo?.largeIconImage(), isDemo: false)
+                            icon: gameInfo?.largeIconImage(), isDemo: false, id: suspendedRecord?.id ?? "")
     }
     /// The small icons along the top of the menu while software is
     /// suspended (round 31: only what has no tile or page of its own; a
@@ -1285,6 +1809,104 @@ struct PlayView: View {
     /// picture, its name, its status).
     private var suspendedTop: AnyView? {
         app == nil ? AnyView(HomeMenuTopScreen(ctx: homeContext)) : nil
+    }
+    /// Over the whole display: 放大's HOME (the Duo open draws its own, in
+    /// the handheld's frame), then the menu's question where it is asked
+    /// over the display.
+    @ViewBuilder private var homeOverDisplay: some View {
+        if bigHomeUp, let pose = bigPose, pose != .duoHand {
+            bigHome(pose, fold: nil, insets: nil)
+                .transition(.opacity)
+                .zIndex(5)
+        }
+        homeQuestion
+    }
+    /// A page or a program over the whole display: not over the camera's
+    /// deck or tent, nor under 放大's HOME; 铅笔盒 always (it opens over the
+    /// whole display, its hinge on a Duo's fold).
+    private var fullScreenLayerUp: Bool {
+        guard layer != .none, !coverOnly, cameraDeck == .screens, !frameStands, !bigHomeUp else { return false }
+        guard !showsCover || playsOnCover else { return false }
+        return !layerInScreens || layer == .program(.tinBox)
+    }
+    /// The game on the cover, full screen, or 放大 (12-02). (On the cover a
+    /// controller connected has its own layout: no 放大 there.)
+    private var coverGame: some View {
+        ScreenZoomHost(big: bigCover, enabled: !bigHomeUp && pads.padName == nil, toggle: { toggleBig(.cover) }) {
+            ControllerModeView(session: session, finish: finish.innerShell, outer: finish, brightness: shownBrightness, haptics: haptics,
+                               showHome: toggleHome, showPower: openPower, cover: true, immersive: layout == .immersive,
+                               big: bigCover ? .cover : nil)
+        }
+    }
+    /// 掌机模式 on an iPhone with no hinge, upright: the console laid out for
+    /// a phone, or 放大 (12-02).
+    private var phoneGame: some View {
+        ScreenZoomHost(big: bigPhone, enabled: !bigHomeUp && !windowWide, toggle: { toggleBig(.phone) }) {
+            ControllerModeView(session: session, finish: finish.innerShell, outer: finish, brightness: shownBrightness, haptics: haptics,
+                               showHome: toggleHome, showPower: openPower, console: true, big: bigPhone ? .phone : nil)
+        }
+    }
+    /// 12-02 放大's HOME (BigHomePanel).
+    private func bigHome(_ pose: BigScreens, fold: CGRect?, insets: ViewportInsets?) -> some View {
+        BigHomePanel(model: homeProgram, ctx: homeContext, pose: pose, fold: fold,
+                     insets: insets.map { EdgeInsets(top: $0.top, leading: $0.leading, bottom: $0.bottom, trailing: $0.trailing) },
+                     haptics: haptics)
+    }
+    /// The handheld in the inner panel's fixed frame on the Duo (or a
+    /// phone's 掌机模式 · 经典): the folding console as it is drawn, or —
+    /// held as a handheld on the Duo, the crease reported — 放大 (12-02).
+    /// The console keeps one place whatever the snapshot says (the stand-in
+    /// before the crease is reported, then the device's), so it is never
+    /// rebuilt; 放大's HOME over whichever is drawn.
+    @ViewBuilder private func duoHandheld(snapshot: FoldRegionSnapshot?, insets: ViewportInsets?) -> some View {
+        let fold = duoHandFold(snapshot)
+        ScreenZoomHost(big: bigDuoHand, enabled: fold != nil && !bigHomeUp,
+                       place: { size in DuoBigLayout.keyPlace(size: size, fold: fold ?? .zero) },
+                       toggle: { toggleBig(.duoHand) }) {
+            ZStack {
+                if bigDuoHand, let fold {
+                    ControllerModeView(session: session, finish: finish.innerShell, outer: finish, brightness: shownBrightness, haptics: haptics,
+                                       showHome: toggleHome, showPower: openPower, previewFold: fold,
+                                       previewInsets: insets.map { EdgeInsets(top: $0.top, leading: $0.leading, bottom: $0.bottom, trailing: $0.trailing) },
+                                       big: .duoHand)
+                        .transition(.opacity)
+                } else {
+                    duoConsole(snapshot: snapshot, insets: insets)
+                        .transition(.opacity)
+                }
+                if bigHomeUp {
+                    bigHome(.duoHand, fold: fold, insets: insets)
+                        .transition(.opacity)
+                }
+            }
+        }
+    }
+    /// The crease across the handheld, as the device reports it (none from
+    /// the stand-in snapshot, nor on a phone): where 放大 can be laid out.
+    private func duoHandFold(_ snapshot: FoldRegionSnapshot?) -> CGRect? {
+        guard let snapshot, snapshot.fromDevice, snapshot.division.width > snapshot.division.height else { return nil }
+        return snapshot.division
+    }
+    /// The folding console as it is drawn (DuoConsoleView).
+    private func duoConsole(snapshot: FoldRegionSnapshot?, insets: ViewportInsets?) -> some View {
+        // Round 31: a two-tone finish's faces are its inner colour, the
+        // hinge and the rim its outer one (as on the console in the library).
+        DuoConsoleView(session: session, finish: finish.innerShell, outer: finish, brightness: shownBrightness, haptics: haptics,
+                       previewFraction: previewFraction, previewGap: previewGap, showGuides: showGuides,
+                       previewSnapshot: snapshot, previewInsets: insets,
+                       showHome: toggleHome, showHelp: openHelp, close: leaveFromShell,
+                       showPower: openPower)
+    }
+    /// The menu on LCDs too small to read a question in: its question
+    /// (关闭软件？) over the whole display, large.
+    @ViewBuilder private var homeQuestion: some View {
+        // (PS-02: not over the shell; it waits under it with the menu.)
+        let shellUp = showsCover && !playsOnCover
+        if layer == .menu, !shellUp, homeProgram.dialogOverDisplay, let dialog = homeProgram.dialog {
+            ConsoleHomeDialogView(model: homeProgram, dialog: dialog, s: 1.3, wholeDisplay: true)
+                .transition(.opacity)
+                .zIndex(6)
+        }
     }
     /// On LCDs too small to read (a phone's 掌机模式, 桌面模式): over the
     /// whole display.
@@ -1313,6 +1935,8 @@ struct PlayView: View {
         showingHome = false; confirmingClose = false
         homeMenu.close()
         homeProgram.dialog = nil
+        // PS-08: 撤销 is the menu's; back in the game, what was done stands.
+        endUndo()
         dismissMenu()
     }
     private func openPower() {
@@ -1321,53 +1945,195 @@ struct PlayView: View {
         if case .program = layer { leaveProgram() }
         powerOff()
     }
-    /// Round 32: POWER saves the progress — the software's 即时存档 (HOME's
-    /// 保存进度), and the same state as 继续上次 for the library — and
-    /// leaves for the library at once, the software's last frames carried
-    /// to the console there (ConsoleStage.handoff), which comes down from
-    /// full screen with them on its LCDs. Round 23's question is gone; HOME's
-    /// 关闭软件 still closes without saving (and asks).
+    /// Round 32: POWER saves the progress — the state 继续上次 starts from in
+    /// the library — and leaves for the library at once, the software's last
+    /// frames carried to the console there (ConsoleStage.handoff), which
+    /// comes down from full screen with them on its LCDs. Round 23's question
+    /// is gone; HOME's 关闭软件 still closes without saving (and asks).
+    /// PS-07: only 继续上次 is written; the 存档位 keep what 保存进度 put in
+    /// them (POWER wrote the place in use too, over a save kept there on
+    /// purpose, and not when the place was Pro's). PS-06: a save that fails
+    /// does not leave without a word: the game waits, and the alert says why.
+    /// PS-03: with the core not running (yet), nothing of the game's is saved
+    /// and nothing of the demo's is written for it.
     private func powerOff() {
         guard !poweringOff else { return }
         poweringOff = true
         session.setPaused(true)
+        // (HOME up when POWER was pressed: closing it does not let the
+        // software go on — it waits, paused, for the save and what follows.)
+        resumeAfterMenu = false
         closeHome()
         ConsoleHaptics.shared.play(.faceButton, .press)
-        if let game, let core = session.core {
-            session.status = String(localized: "正在保存进度…")
-            // (A 存档位 only Pro saves into, without Pro: the state goes to
-            // 继续上次 alone, and what the place holds stays.)
-            guard StateSlots.canSave(slot: core.stateSlot, pro: ProAccess.isPro) else {
-                core.saveState(to: SaveStates.resume(for: game)) { result in
-                    if case .failure(let error) = result { NSLog("[play] POWER: state not saved: %@", error.localizedDescription) }
-                    else { NSLog("[play] POWER: state saved for 继续上次 only (the 存档位 is Pro's), back to the library") }
-                    leaveAfterPower()
-                }
-                return
-            }
-            core.saveState { result in
-                switch result {
-                case .success(let bytes):
-                    // The same state as 继续上次 in the library (the manual
-                    // slot copied; `SaveStates` names both).
-                    let manual = SaveStates.manual(for: game), resume = SaveStates.resume(for: game)
-                    try? FileManager.default.removeItem(at: resume)
-                    try? FileManager.default.removeItem(at: SaveStates.info(for: resume))
-                    try? FileManager.default.copyItem(at: manual, to: resume)
-                    try? FileManager.default.copyItem(at: SaveStates.info(for: manual), to: SaveStates.info(for: resume))
-                    session.status = String(localized: "进度已保存（\(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))）")
-                    NSLog("[play] POWER: state saved (%d bytes), back to the library", bytes)
-                case .failure(let error):
-                    session.status = String(localized: "进度没能保存：\(error.localizedDescription)")
-                    NSLog("[play] POWER: state not saved: %@", error.localizedDescription)
-                }
-                leaveAfterPower()
-            }
-        } else {
+        guard let game else {
             session.save()
             NSLog("[play] POWER: demo saved, back to the library")
             leaveAfterPower()
+            return
         }
+        guard let core = session.core else {
+            // (继续上次, if there is one, is left as it is.)
+            NSLog("[play] POWER: the core is not running, nothing to save; back to the library")
+            leaveAfterPower()
+            return
+        }
+        // H-4: the first minute of a fresh start (重新开始 touched beside
+        // 继续上次): the state an earlier session left is not written over;
+        // back to the library, where 继续上次 is still that one.
+        if keepsEarlierResume {
+            NSLog("[play] POWER: an earlier 继续上次 kept, %d s into a fresh start; back to the library", statusClock.played)
+            leaveAfterPower()
+            return
+        }
+        session.status = String(localized: "正在保存进度…")
+        core.saveState(to: SaveStates.resume(for: game)) { result in
+            switch result {
+            case .success(let bytes):
+                ownsResume = true
+                session.status = String(localized: "进度已保存（\(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))）")
+                NSLog("[play] POWER: state saved for 继续上次 (%d bytes), back to the library", bytes)
+                leaveAfterPower()
+            case .failure(let error):
+                NSLog("[play] POWER: state not saved: %@", error.localizedDescription)
+                // A game that has not shown a frame yet (started with the lid
+                // shut, never woken) has nothing to lose.
+                if CoreProblem.noState(error), framesShown == 0 { leaveAfterPower(); return }
+                session.status = String(localized: "进度没能保存：\(CoreProblem.text(error))")
+                poweringOff = false
+                powerProblem = CoreProblem.text(error)
+            }
+        }
+    }
+    /// PS-08: 保存进度 with 撤销 for a moment: the place's last save kept
+    /// aside first (a second name for the same file: nothing is copied).
+    private func saveWithUndo() {
+        guard let game, let core = session.core else { session.save(); return }
+        endUndo()
+        let fm = FileManager.default
+        let slot = core.stateSlot
+        let target = SaveStates.manual(for: game)
+        let kept = Self.undoURL(for: game, "save")
+        Self.removeUndoFiles(for: game)
+        let hadOne = fm.fileExists(atPath: target.path)
+        var keptOne = false
+        if hadOne {
+            keptOne = (try? fm.linkItem(at: target, to: kept)) != nil || (try? fm.copyItem(at: target, to: kept)) != nil
+            if keptOne {
+                let info = SaveStates.info(for: target)
+                if (try? fm.linkItem(at: info, to: SaveStates.info(for: kept))) == nil { try? fm.copyItem(at: info, to: SaveStates.info(for: kept)) }
+            }
+        }
+        session.save { saved in
+            // (The menu closed meanwhile: what was done stands.)
+            guard saved, !hadOne || keptOne, showingHome else { Self.removeUndoFiles(for: game); return }
+            offerUndo(ConsoleHomeUndo(text: String(localized: "已保存到存档位 \(slot)"), symbol: ConsoleHomeShortcut.save.symbol) {
+                endUndo(keeping: true)
+                do {
+                    if hadOne {
+                        _ = try fm.replaceItemAt(target, withItemAt: kept)
+                        let info = SaveStates.info(for: kept)
+                        if fm.fileExists(atPath: info.path) { _ = try? fm.replaceItemAt(SaveStates.info(for: target), withItemAt: info) }
+                    } else {
+                        try fm.removeItem(at: target)
+                        try? fm.removeItem(at: SaveStates.info(for: target))
+                    }
+                    session.status = String(localized: "已撤销：存档位 \(slot) 回到了这次保存之前")
+                    NSLog("[play] 撤销: the save into place %d undone", slot)
+                } catch {
+                    session.status = String(localized: "没能撤销：\(CoreProblem.text(error))")
+                }
+                Self.removeUndoFiles(for: game)
+                ConsoleSounds.shared.play(.back)
+            }, file: kept)
+        }
+    }
+    /// PS-08: 读取进度 with 撤销 for a moment: the progress as it is now kept
+    /// first, and read back by 撤销. M-3: where it cannot be kept (no room
+    /// on the iPhone) the place is read all the same, without 撤销, and the
+    /// status line says so; before, nothing was read then.
+    private func loadWithUndo() {
+        guard let game, let core = session.core else { session.restore(); return }
+        guard core.hasSavedState else { session.restore(); return }
+        endUndo()
+        let slot = core.stateSlot
+        #if DEBUG
+        // `--foldarc-undo-no-room`: nowhere to keep the progress first, as with the iPhone's storage full (M-3's
+        // UI test: the state cannot be written there).
+        let noRoom = ProcessInfo.processInfo.arguments.contains("--foldarc-undo-no-room")
+        let kept = noRoom ? URL(fileURLWithPath: "/dev/null/load.undo") : Self.undoURL(for: game, "load")
+        #else
+        let kept = Self.undoURL(for: game, "load")
+        #endif
+        Self.removeUndoFiles(for: game)
+        session.status = String(localized: "正在读取即时存档…")
+        core.saveState(to: kept) { result in
+            switch result {
+            case .success:
+                session.restore { read in
+                    guard read, showingHome else { Self.removeUndoFiles(for: game); return }
+                    offerUndo(ConsoleHomeUndo(text: String(localized: "已读取存档位 \(slot)"), symbol: ConsoleHomeShortcut.load.symbol) {
+                        endUndo(keeping: true)
+                        session.status = String(localized: "正在回到读取前的进度…")
+                        session.releaseAll()
+                        core.loadState(from: kept) { back in
+                            switch back {
+                            case .success: session.status = String(localized: "已撤销：回到了读取之前的进度")
+                            case .failure(let error): session.status = String(localized: "没能撤销：\(CoreProblem.text(error))")
+                            }
+                            NSLog("[play] 撤销: the read of place %d undone (%@)", slot, (try? back.get()) != nil ? "done" : "failed")
+                            Self.removeUndoFiles(for: game)
+                        }
+                        ConsoleSounds.shared.play(.back)
+                    }, file: kept)
+                }
+            case .failure(let error):
+                if CoreProblem.noState(error) {
+                    // Nothing to keep yet: read as before.
+                    session.restore()
+                } else {
+                    // M-3: the progress as it is could not be kept first (the
+                    // iPhone's storage full, as a rule; before, 读取进度 then
+                    // read nothing — with no room left neither saving nor
+                    // reading worked). Read all the same, as 读取进度 did
+                    // before there was a 撤销, and say that this once it
+                    // cannot be undone, and why.
+                    let why = CoreProblem.text(error)
+                    NSLog("[play] 读取进度: nothing kept for 撤销 (%@); read without it", error.localizedDescription)
+                    // (What the keeping left of itself, if anything.)
+                    try? FileManager.default.removeItem(at: kept)
+                    try? FileManager.default.removeItem(at: SaveStates.info(for: kept))
+                    session.restore { read in
+                        guard read else { return }
+                        session.status = String(localized: "已读取存档位 \(slot)（这次不能撤销：\(why)）")
+                    }
+                }
+            }
+        }
+    }
+    /// 撤销 on the menu for five seconds (as the library's for a card deleted).
+    private func offerUndo(_ undo: ConsoleHomeUndo, file: URL) {
+        // (The same file offered again — 保存进度 twice in a row — is not
+        // taken away under the new offer.)
+        endUndo(keeping: undoFile == file)
+        undoFile = file
+        withAnimation(.spring(duration: 0.35)) { homeProgram.undo = undo }
+        undoTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            endUndo()
+        }
+    }
+    /// 撤销's time over (or the menu closed, or it was used: `keeping` the
+    /// state kept aside for the undo itself to use).
+    private func endUndo(keeping: Bool = false) {
+        undoTask?.cancel()
+        undoTask = nil
+        if homeProgram.undo != nil { withAnimation(.easeOut(duration: 0.25)) { homeProgram.undo = nil } }
+        if !keeping, let file = undoFile {
+            try? FileManager.default.removeItem(at: file)
+            try? FileManager.default.removeItem(at: SaveStates.info(for: file))
+        }
+        undoFile = nil
     }
     private func leaveAfterPower() {
         ConsoleStage.handoff = lastFrames()
@@ -1410,8 +2176,9 @@ struct PlayView: View {
             previewGap: $previewGap,
             confirmingClose: $confirmingClose,
             canCloseLid: deviceLidClosed == nil,
-            showsGuidesToggle: layout == .handheld,
-            showsFoldCalibration: layout == .handheld && deviceLidClosed == nil,
+            // (Not under the phone's console: it has no fold, real or pretend.)
+            showsGuidesToggle: layout == .handheld && !phoneConsole,
+            showsFoldCalibration: layout == .handheld && deviceLidClosed == nil && !phoneConsole,
             screen: AnyView(topScreenPicture),
             guide: game == nil ? Self.demoControls : Self.gameControls,
             guideNote: game == nil ? String(localized: "这是原创演示，按键用途不代表真实游戏的按键。屏幕小的时候可以在 HOME 里换成「手柄模式」。")
@@ -1430,7 +2197,7 @@ struct PlayView: View {
     /// What the LCDs show instead of the game: a built-in program (round
     /// 23), or the HOME menu while it is open (round 17).
     private var screenOverlay: ScreenOverlay? {
-        guard homeInScreens else { return nil }
+        guard layerInScreens, !bigHomeUp else { return nil }
         switch layer {
         case .program(.camera), .program(.album):
             return ScreenOverlay(top: AnyView(CameraTopScreen(model: camera)), bottom: AnyView(CameraBottomScreen(model: camera)))
@@ -1443,15 +2210,18 @@ struct PlayView: View {
             return ScreenOverlay(top: AnyView(ConsoleHomeProgramTop(model: homeProgram, suspendedTop: suspendedTop)),
                                  bottom: AnyView(ConsoleHomeProgramBottom(model: homeProgram)))
         case .page:
-            return ScreenOverlay(top: AnyView(HomeMenuTopScreen(ctx: homeContext)),
+            return ScreenOverlay(top: AnyView(HomeMenuTopScreen(ctx: homeContext, pages: true)),
                                  bottom: AnyView(HomeMenuBottomScreen(model: homeMenu, ctx: homeContext)))
         case .none:
             return nil
         }
     }
-    /// 相机 may run: the lid open, the handheld on screen, FoldArc active.
+    /// 相机 may run: the lid open with the handheld on screen, or the cover's
+    /// deck; FoldArc in the foreground — only passing through inactive
+    /// (Control Center, a system question, the display changing) keeps it
+    /// going, a video and a self-timer with it.
     private var cameraAwake: Bool {
-        scenePhase == .active && ((!lidClosed && !showsCover && innerVisible) || cameraDeck != .screens)
+        scenePhase != .background && ((!lidClosed && !showsCover && innerVisible) || cameraDeck != .screens)
     }
     /// What a built-in program works with.
     private var appContext: ConsoleAppContext {
@@ -1460,7 +2230,7 @@ struct PlayView: View {
         ConsoleAppContext(games: appGames, remove: appRemove, session: session,
                           testFiles: appTestFiles, launchTestFile: appLaunchTestFile,
                           suspended: app == nil ? suspendedCard.title : nil, suspendedID: suspendedRecord?.id,
-                          play: playModeContext)
+                          play: playModeContext, phoneLooks: deviceLidClosed == nil && phoneDisplay)
     }
     /// A controller came or went (round 31, 接手柄自动换模式): 手柄模式 while
     /// it is there (not over TV模式, which has the iPhone as the controller
@@ -1558,8 +2328,10 @@ struct PlayView: View {
         PlayModeContext(mode: layout,
                         setMode: { mode in withAnimation(.easeInOut(duration: 0.25)) { modeBeforePad = nil; immersiveWaiting = false; sidewaysState.chosen(); layout = mode } },
                         showGuides: $showGuides,
-                        foldFraction: deviceLidClosed == nil ? $previewFraction : nil,
-                        foldGap: deviceLidClosed == nil ? $previewGap : nil,
+                        // (The phone's console has no fold, real or pretend: nothing to place, no edges to mark.)
+                        hasFold: !phoneConsole,
+                        foldFraction: deviceLidClosed == nil && !phoneConsole ? $previewFraction : nil,
+                        foldGap: deviceLidClosed == nil && !phoneConsole ? $previewGap : nil,
                         closeLid: deviceLidClosed == nil ? { previewClosed = true } : nil)
     }
     /// The screens' brightness as shown: power saving caps it (round 23).
@@ -1573,7 +2345,7 @@ struct PlayView: View {
             // as the display's height allows.
             let topHeight = min(proxy.size.height * 0.42, proxy.size.width * 0.6 + 20)
             VStack(spacing: 0) {
-                HomeMenuTopScreen(ctx: homeContext)
+                HomeMenuTopScreen(ctx: homeContext, pages: true)
                     .padding(.top, insets.top)
                     .background(SystemMenuStyle.status)
                     .frame(height: topHeight + insets.top)
@@ -1581,6 +2353,8 @@ struct PlayView: View {
                 HomeMenuBottomScreen(model: homeMenu, ctx: homeContext)
                     .padding(.bottom, insets.bottom)
                     .background(SystemMenuStyle.bar)
+                    // (Over the whole display: its bar's buttons a finger high.)
+                    .environment(\.appWhole, true)
             }
             .ignoresSafeArea()
         }
@@ -1590,6 +2364,7 @@ struct PlayView: View {
     /// The suspended software's upper screen, live, for the HOME banner.
     @ViewBuilder private var topScreenPicture: some View {
         if let core = session.core { CoreTopScreen(session: core) }
+        else if let wait = session.coreWait { CoreWaitScreen(wait: wait) }
         else { StarField(state: session.state, squareCorners: true, depth: session.depth3D) }
     }
     private var developerContent: AnyView? {
@@ -1623,13 +2398,26 @@ struct PlayView: View {
     func start(_ app: ConsoleApp, page: ConsoleAppModel.Page? = nil) { model = ConsoleAppModel(app: app, page: page) }
 }
 
+/// The play view's once-a-second writes (the status line, the microphone's
+/// state): when each was last made, and whether the line has had a frame
+/// rate since the rate was last unknown. A plain class held in @State, so
+/// changing it redraws nothing.
+final class StatusLineClock {
+    var statusAt = Date.distantPast
+    var micAt = Date.distantPast
+    var wroteRate = false
+    /// H-4: the seconds this play view's game has run (not paused, not
+    /// asleep under the lid, FoldArc in front), counted once a second.
+    var played = 0
+}
+
 /// What the keys do (the HOME menu's 操作指南, 说明书): not tied to the
 /// play view, so the manual's text can be built anywhere (round 30).
 enum PlayControls {
     static let demo: [(String, String)] = [(String(localized: "摇杆 / 十字键"), String(localized: "移动飞船；支持斜向移动")), (String(localized: "下屏 / 小摇杆"), String(localized: "触摸下屏或拖动小摇杆移动信标")),
                                        ("A / B", String(localized: "传送到信标 / 按住加速")), ("X / Y", String(localized: "对准星星 / 信标归中")),
                                        ("L · ZL / R · ZR", String(localized: "信标向左 / 向右微调")), ("START / SELECT", String(localized: "游戏暂停继续 / 切换下屏坐标")),
-                                       ("HOME / POWER", String(localized: "暂停菜单 / 保存演示进度并回到游戏库（按一下就走）")),
+                                       ("HOME / POWER", String(localized: "暂停菜单 / 保存演示进度并回到游戏库（按一下就走；下次开演示从头开始，存下的进度在 HOME 的「读取进度」里读回）")),
                                        (String(localized: "3D 滑块"), String(localized: "推上去，星空分成红蓝两层：戴红蓝眼镜能看到深度；拉到底是 OFF")),
                                        ("MIC", String(localized: "按住它，或者对着 iPhone 的麦克风吹气：把飞船吹向上方")),
                                        (String(localized: "铰链（桌面模式）"), String(localized: "拖动开合上盖，轻点在打开和微合之间切换；合到底就休眠，从下沿往上推打开")),
@@ -1641,7 +2429,7 @@ enum PlayControls {
                                        (String(localized: "小摇杆"), String(localized: "右边的第二个摇杆，做什么由软件决定")),
                                        ("START / SELECT", String(localized: "软件自己的菜单与功能键")),
                                        ("HOME", String(localized: "暂停并打开主菜单（和游戏库里掌机上的是同一个）：第一个图标是正在玩的软件，继续游戏或关闭软件；上面一排小图标是保存进度、读取进度、游戏笔记、屏幕亮度；相机、相册、设置、游戏记录、主题、说明书、游玩模式暂停时也能开，HOME 回来（导入在游戏库里）；游戏笔记能把暂停的画面放到纸上")),
-                                       ("POWER", String(localized: "保存进度（即时存档）并回到游戏库，按一下就走；下次在游戏库里「继续上次」接着玩。不保存就关闭用 HOME 里的「关闭软件」")),
+                                       ("POWER", String(localized: "保存进度并回到游戏库，按一下就走；下次在游戏库里「继续上次」接着玩，存档位里的即时存档不会被换掉。不保存就关闭用 HOME 里的「关闭软件」")),
                                        (String(localized: "3D 滑块"), String(localized: "游戏读到的 3D 滑块位置；推上去时画面变成红蓝 3D（戴红蓝眼镜看），拉到底是 OFF")),
                                        ("MIC", String(localized: "要吹气的游戏：对着 iPhone 吹气（麦克风在 USB-C 口旁边），或者按住 MIC；游戏开始听的时候，有箭头指着掌机上的 MIC。Zero EMU 只听有没有在吹，不录音")),
                                        (String(localized: "铰链（桌面模式）"), String(localized: "拖动开合上盖，轻点在打开和微合之间切换；合到底就休眠")),
@@ -1660,6 +2448,8 @@ struct ShoulderControl: View {
     /// rounds only its lower corners (it hangs under the touch screen).
     @Environment(\.controlLook) private var look
     var hanging = false
+    /// Round 33: the look in use comes before 圆润's plastic.
+    @CurrentStyle private var style
     // 11-07: MicPointer keeps its arrow and words off it.
     var body: some View { obstacleBody.micPointerObstacle() }
     @ViewBuilder private var obstacleBody: some View {
@@ -1673,11 +2463,22 @@ struct ShoulderControl: View {
                 ConsoleHaptics.shared.play(key == .l || key == .r ? .shoulder : .trigger, down ? .press : .release, enabled: haptics)
             }
             .onDisappear { press(key, false) }
+            // One element whatever the face is drawn with (圆润's plastic and
+            // letters spread the label over their parts, none of them
+            // pressable: 1690, the four shoulder keys held across).
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(key.rawValue.uppercased()) 肩键").accessibilityAddTraits(.isButton)
             .accessibilityAction { press(key, true); press(key, false) }
     }
     @ViewBuilder private var face: some View {
-        if case .soft(let finish) = look {
+        if style.isDrawn {
+            ZStack {
+                StyleKeyFace(style: style, corner: min(style == .glass ? 14 : 12, height * 0.34), held: held, lift: 0.8)
+                Text(key.rawValue.uppercased()).font(.system(size: height > 38 ? 13 : 12, weight: style == .pencil ? .semibold : style.letterWeight))
+                    .foregroundStyle(style.ink ?? Color.black)
+                    .offset(y: held ? 1 : 0)
+            }
+        } else if case .soft(let finish) = look {
             let r = min(12, height * 0.36)
             let shape = UnevenRoundedRectangle(cornerRadii: RectangleCornerRadii(topLeading: hanging ? 2 : r, bottomLeading: r, bottomTrailing: r, topTrailing: hanging ? 2 : r), style: .continuous)
             ZStack {

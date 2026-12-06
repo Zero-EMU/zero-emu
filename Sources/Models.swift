@@ -4,9 +4,22 @@ import Combine
 @MainActor final class LibraryModel: ObservableObject {
     @Published var games: [GameRecord] = []
     @Published var importing = false
-    /// 0…1 while a copy is under way (the import button shows it).
+    /// 0…1 while a copy is under way (the library's import bar shows it,
+    /// LibraryMenuView.importBar); nil before the copy has begun (a file in
+    /// iCloud Drive being brought down first).
     @Published private(set) var importProgress: Double?
+    /// The file being imported (its name in Files), and how many more wait
+    /// behind it (several handed over at once).
+    @Published private(set) var importingName: String?
+    @Published private(set) var importsWaiting = 0
     @Published var message: String?
+    /// The import under way, to stop it (取消): the copy's task, and the
+    /// coordinated read that may still be waiting for iCloud Drive.
+    private var importWork: Task<GameRecord, Error>?
+    private var importCoordinator: NSFileCoordinator?
+    private var importCancelled = false
+    /// Goes up with each 取消: imports waiting their turn then give up too.
+    private var importRound = 0
     private let root = Storage.root
     private var indexURL: URL { root.appendingPathComponent("library.json") }
 
@@ -22,6 +35,10 @@ import Combine
             // Move the console's storage into the Files folder now, before
             // anything can be put there by hand (Storage.consoleStorage()).
             _ = Storage.consoleStorage()
+            // The shelf's prints go when memory runs short (a game running).
+            #if os(iOS)
+            CardPrintMemory.watch()
+            #endif
         }
         if FileManager.default.fileExists(atPath: indexURL.path) {
             do { games = try JSONDecoder().decode([GameRecord].self, from: Data(contentsOf: indexURL)) }
@@ -37,6 +54,7 @@ import Combine
         if !Self.finishedLeftoverCuts {
             Self.finishedLeftoverCuts = true
             finishLeftoverCuts()
+            importLeftWaiting()
         }
         refreshMetadataIfNeeded()
         // 铁皮盒: what the games already on the shelf bring (quietly: the
@@ -67,10 +85,40 @@ import Combine
         } catch { message = String(localized: "更新游戏信息时遇到问题：\(error.localizedDescription)") }
     }
     func importROM(_ source: URL) async {
+        // Parental controls' 导入软件 holds for every way in: the menu's 导入,
+        // a file opened in Zero EMU from Files, AirDrop, Mail. A copy the
+        // system handed over is ours, and goes.
+        guard !ConsoleSettings.shared.parental.restrictImport else {
+            if Self.isOwnInboxCopy(source) { try? FileManager.default.removeItem(at: source) }
+            NSLog("[library] not imported (.%@): parental controls", source.pathExtension.lowercased())
+            announce(String(localized: "家长控制限制了导入"))
+            return
+        }
         // 11-22: one at a time — a file handed over while another is being imported waits for it, not dropped.
+        // (Its name is kept meanwhile: were FoldArc ended before its turn, the next start imports it.)
+        let round = importRound
+        noteWaiting(source, true)
+        importsWaiting += 1
         while importing { try? await Task.sleep(for: .milliseconds(200)) }
+        importsWaiting -= 1
+        guard round == importRound else {
+            // 取消 while it waited: it goes with the one under way.
+            noteWaiting(source, false)
+            if Self.isOwnInboxCopy(source) { try? FileManager.default.removeItem(at: source) }
+            NSLog("[library] an import waiting its turn was cancelled")
+            if importsWaiting == 0, !importing { flushMessages() }
+            return
+        }
         importing = true
-        defer { importing = false; importProgress = nil }
+        importingName = source.lastPathComponent
+        importCancelled = false
+        importSerial += 1
+        let serial = importSerial
+        defer {
+            importing = false; importProgress = nil; importingName = nil
+            importWork = nil; importCoordinator = nil
+            noteWaiting(source, false)
+        }
         let scoped = source.startAccessingSecurityScopedResource()
         defer { if scoped { source.stopAccessingSecurityScopedResource() } }
         // A file handed over by the system as a copy (AirDrop, Mail) arrives
@@ -86,11 +134,30 @@ import Combine
             let root = root
             let started = Date()
             let report: @Sendable (Double) -> Void = { [weak self] fraction in
-                Task { @MainActor in if self?.importing == true { self?.importProgress = fraction } }
+                Task { @MainActor in if self?.importing == true, self?.importSerial == serial { self?.importProgress = fraction } }
             }
-            var record = try await Task.detached(priority: .userInitiated) {
-                try ROMImporter.copyCoordinated(source, into: root, progress: report)
-            }.value
+            // (Kept, so that 取消 can stop it: the copy checks its task as it
+            // goes; the coordinator, a read still waiting for iCloud Drive.)
+            let coordinator = NSFileCoordinator()
+            importCoordinator = coordinator
+            // A file the same size as one in the library is read through
+            // once first: the same file again is said at once, before any
+            // copy (or a full device's "no space" for a file that needs none).
+            let known = Dictionary(grouping: games, by: \.byteCount).mapValues { Set($0.map(\.id)) }
+            let work = Task.detached(priority: .userInitiated) {
+                try ROMImporter.copyCoordinated(source, into: root, coordinator: coordinator, known: known, progress: report)
+            }
+            importWork = work
+            var record = try await work.value
+            // 取消 as the copy came to its end: it still holds — the copy just
+            // made goes again (unless the library had that file already).
+            if importCancelled {
+                if !games.contains(where: { $0.id == record.id }) {
+                    try? FileManager.default.removeItem(at: root.appendingPathComponent("ROMs").appendingPathComponent(record.fileName))
+                    if let icon = record.iconFileName { try? FileManager.default.removeItem(at: root.appendingPathComponent("Icons").appendingPathComponent(icon)) }
+                }
+                throw CancellationError()
+            }
             NSLog("[library] copied %lld bytes in %.1f s", record.byteCount, Date().timeIntervalSince(started))
             // 11-07: the original remembered (while its access is
             // still scoped), for the card's deletion to take it too.
@@ -106,16 +173,78 @@ import Combine
                 : String(localized: "已导入 \(record.title)（\(record.resolvedFormat.label)）。这个构建没有附带运行核心，文件已保存到游戏库。")
             // 铁皮盒: a new game may bring something into the tin.
             let fresh = TinBoxStore.shared.count(next.count)
-            message = TinThing.arrivalLine(fresh, games: TinBoxStore.shared.games).map { imported + "\n\n" + $0 } ?? imported
+            announce(TinThing.arrivalLine(fresh, games: TinBoxStore.shared.games).map { imported + "\n\n" + $0 } ?? imported)
         } catch {
+            // 取消: nothing to say (what was copied so far is gone with the
+            // copy's own clean-up).
+            let nsError = error as NSError
+            if importCancelled || error is CancellationError || (nsError.domain == NSCocoaErrorDomain && nsError.code == NSUserCancelledError) {
+                NSLog("[library] import cancelled (.%@)", source.pathExtension.lowercased())
+                if importsWaiting == 0 { flushMessages() }
+                return
+            }
             // 11-07: which file, then why; the log
             // keeps the kind, not the name.
             let reason: String
             if case .notSoftware(let file)? = error as? ImportFailure { reason = file.kind }
             else if let failure = error as? ImportFailure { reason = "\(failure)" }
-            else { reason = "\((error as NSError).domain) \((error as NSError).code)" }
+            else { reason = "\(nsError.domain) \(nsError.code)" }
             NSLog("[library] not imported (.%@): %@", source.pathExtension.lowercased(), reason)
-            message = ImportFailure.message(for: error, name: source.lastPathComponent)
+            announce(ImportFailure.message(for: error, name: source.lastPathComponent))
+        }
+    }
+    private var importSerial = 0
+    /// 取消 on the import bar: the file under way stops (its partial copy
+    /// goes), and so do the ones waiting behind it.
+    func cancelImport() {
+        guard importing else { return }
+        NSLog("[library] 取消: the import under way stops, %d waiting with it", importsWaiting)
+        importCancelled = true
+        importRound += 1
+        importWork?.cancel()
+        importCoordinator?.cancel()
+    }
+    /// What each import of a batch said (several files handed over at once),
+    /// said together once the last of them is done: one message no longer
+    /// replaces another unseen, and why the second of five was turned away
+    /// is not lost under "imported" for the fifth.
+    private var batch: [String] = []
+    private func announce(_ line: String) {
+        batch.append(line)
+        if importsWaiting == 0 || !importing { flushMessages() }
+    }
+    private func flushMessages() {
+        guard !batch.isEmpty else { return }
+        let lines = batch
+        batch = []
+        let text = lines.joined(separator: "\n\n")
+        // (Under a message not seen yet, not over it.)
+        if let unseen = message, !unseen.isEmpty, unseen != text { message = unseen + "\n\n" + text } else { message = text }
+    }
+    /// The files of this app's Inbox waiting their turn, by name (the
+    /// container's path can change between launches): were FoldArc ended
+    /// before their turn came, they are imported at the next start, and
+    /// their copies do not stay behind in Files (On My iPhone › Zero EMU ›
+    /// Inbox) for nobody to clear.
+    private static let waitingKey = "FoldArc.import.waiting"
+    private func noteWaiting(_ url: URL, _ on: Bool) {
+        guard Self.isOwnInboxCopy(url) else { return }
+        let name = url.lastPathComponent
+        var names = UserDefaults.standard.stringArray(forKey: Self.waitingKey) ?? []
+        if on { if !names.contains(name) { names.append(name) } } else { names.removeAll { $0 == name } }
+        UserDefaults.standard.set(names, forKey: Self.waitingKey)
+    }
+    /// Once per process, as the library loads: what was left waiting.
+    private func importLeftWaiting() {
+        let names = UserDefaults.standard.stringArray(forKey: Self.waitingKey) ?? []
+        guard !names.isEmpty else { return }
+        UserDefaults.standard.removeObject(forKey: Self.waitingKey)
+        let inbox = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Inbox", isDirectory: true)
+        let left = names.map { inbox.appendingPathComponent($0) }.filter { FileManager.default.fileExists(atPath: $0.path) }
+        guard !left.isEmpty else { return }
+        NSLog("[library] %d file(s) handed over before were still waiting: imported now", left.count)
+        Task { @MainActor [weak self] in
+            for url in left { await self?.importROM(url) }
         }
     }
     /// True for a file directly inside this app's Documents/Inbox.
@@ -219,7 +348,23 @@ import Combine
         // game was imported from goes too (the user's own file in Files),
         // once 撤销's time is over; a record without a bookmark (imported
         // before, or handed over as a copy) has nothing to delete.
-        if gone, let bookmark = cut.record.originBookmark { Self.deleteOriginal(bookmark, of: cut.record.title) }
+        if gone, let bookmark = cut.record.originBookmark {
+            // Off the main thread: the coordination waits on whoever holds
+            // the file (iCloud Drive still bringing it down or syncing it,
+            // another app with it open), and the library froze meanwhile —
+            // also at the moment FoldArc left the screen or a game started.
+            // Given a little time to finish if FoldArc goes to the background.
+            let title = cut.record.title
+            #if os(iOS)
+            let background = UIApplication.shared.beginBackgroundTask(withName: "FoldArc.delete-original")
+            #endif
+            Task.detached(priority: .utility) {
+                LibraryModel.deleteOriginal(bookmark, of: title)
+                #if os(iOS)
+                await MainActor.run { UIApplication.shared.endBackgroundTask(background) }
+                #endif
+            }
+        }
     }
     /// The imported file in Files deleted by its bookmark, under file
     /// coordination (it may be in iCloud Drive). Logged either way.
@@ -272,8 +417,19 @@ import Combine
                 releaseAll(); applyCorePause()
                 core?.set3DDepth(Stereo3D.percent(slider: depth3D))
             }
+            if core != nil, coreWait != nil { coreWait = nil }
         }
     }
+    /// PS-03: a game was asked for and its core is not running yet, or could
+    /// not start: the screens are black and say so (CoreWaitScreen), the
+    /// demo's world holds still and takes no keys, and nothing of the
+    /// demo's is saved or read for it. Set by the play view; gone once the
+    /// core is attached.
+    enum CoreWait: Equatable { case starting, failed }
+    @Published var coreWait: CoreWait?
+    /// The demo's own world is what the keys and the screens are for: no
+    /// core, and none being waited for.
+    private var demoLive: Bool { core == nil && coreWait == nil }
     /// The 3D slider, 0…1 in steps of 0.1, kept like the slider's position on
     /// a real console (Stereo3D). The core gets it as its 3D factor; the demo
     /// draws its stars in red/cyan depth.
@@ -296,6 +452,9 @@ import Combine
     /// the keys work the program's cursor (`menuInput`), the Circle Pad, MIC
     /// and 3D slider are still read (its tests show them).
     @Published private(set) var runningApp: ConsoleApp?
+    /// PS-15: that program was opened from the menu over software (POWER
+    /// still saves the software and leaves; it does not just close it).
+    @Published private(set) var runningOverSoftware = false
     /// The Circle Pad pushed most of the way in one direction works a menu's
     /// cursor like the D-pad (as on the handheld's own menus).
     private var stickMenuDirection: PadButton?
@@ -326,6 +485,8 @@ import Combine
 
     func press(_ key: PadButton, down: Bool) {
         if let menuInput, menuInput(key, down) { return }
+        // PS-03: the game is starting: its keys are not the demo's.
+        if core == nil, coreWait != nil { return }
         if let core {
             // START/SELECT are game buttons on a real console; HOME pauses.
             guard !paused else { return }
@@ -360,6 +521,7 @@ import Combine
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in self?.press(key, down: false) }
             return
         }
+        guard demoLive else { return }
         if key == .start { press(.start, down: true); press(.start, down: false); return }
         guard !paused else { return }
         transient[key] = Date().addingTimeInterval(0.12)
@@ -382,7 +544,10 @@ import Combine
     func tick(_ now: Date) {
         let delta = now.timeIntervalSince(lastTick)
         lastTick = now
-        guard !paused, runningApp == nil else { return }
+        // PS-14: not under a game (its keys are the core's; the demo's ship
+        // moving unseen published the state 60 times a second), nor while
+        // one starts (PS-03).
+        guard !paused, runningApp == nil, demoLive else { return }
         transient = transient.filter { $0.value > now }
         // Worked out on a copy and published only when what the screens show
         // has changed (see unshownSeconds).
@@ -410,7 +575,7 @@ import Combine
         depth3D = stepped
         UserDefaults.standard.set(stepped, forKey: Stereo3D.defaultsKey)
         core?.set3DDepth(Stereo3D.percent(slider: stepped))
-        if core == nil { status = stepped > 0 ? String(localized: "3D 滑块：深度 \(Int(stepped * 100))%（红蓝眼镜）") : String(localized: "3D 滑块：关") }
+        if demoLive { status = stepped > 0 ? String(localized: "3D 滑块：深度 \(Int(stepped * 100))%（红蓝眼镜）") : String(localized: "3D 滑块：关") }
     }
     /// The MIC hole held or let go.
     func setMicBlowing(_ value: Bool) {
@@ -447,7 +612,7 @@ import Combine
         NSLog("[mic] the console's MIC %@ (%@%@)", blowing ? "blows" : "is quiet", micHeld ? "the hole held" : "", micAir ? " a breath on the iPhone" : "")
         #endif
         if runningApp == nil || !blowing { core?.setMicBlowing(blowing) }
-        if blowing && core == nil && runningApp == nil { status = String(localized: "MIC：吹气，飞船被吹向上方") }
+        if blowing && demoLive && runningApp == nil { status = String(localized: "MIC：吹气，飞船被吹向上方") }
     }
     func setAnalog(_ point: Point) {
         // 系统设置 › 摇杆 shows the stick as held (round 23).
@@ -477,11 +642,14 @@ import Combine
     /// The console's HOME and POWER as assistive access names them.
     var homeKeyLabel: String { runningApp.map { String(localized: "HOME 退出\($0.title)") } ?? String(localized: "HOME 暂停菜单") }
     var powerKeyLabel: String {
-        if let runningApp { return String(localized: "POWER 关闭\(runningApp.title)") }
+        // (PS-15: over software, POWER saves it and leaves, whatever program is up.)
+        if let runningApp, !runningOverSoftware { return String(localized: "POWER 关闭\(runningApp.title)") }
         return String(localized: "POWER 保存进度并回到游戏库")
     }
     /// Starts or ends one of the console's built-in programs on it.
-    func runApp(_ app: ConsoleApp?) {
+    func runApp(_ app: ConsoleApp?, overSoftware: Bool = false) {
+        let over = app != nil && overSoftware
+        if runningOverSoftware != over { runningOverSoftware = over }
         guard runningApp != app else { return }
         releaseAll()
         runningApp = app
@@ -539,46 +707,96 @@ import Combine
         applyCorePause()
     }
     func touch(_ point: Point) {
-        guard !paused else { return }
+        guard !paused, demoLive else { return }
         // 系统设置 › 触摸屏's correction (round 23).
         state.touch(ConsoleSettings.shared.touch.apply(point))
         if core == nil { ConsoleSounds.shared.play(.beacon) }
         status = String(localized: "信标已放置，按 A 传送")
     }
-    func save() {
+    /// `done`: whether it was saved (PS-08: 撤销 is offered then).
+    func save(done: ((Bool) -> Void)? = nil) {
         if let core {
             status = String(localized: "正在保存即时存档…")
             core.saveState { [weak self] result in
                 switch result {
                 case .success(let bytes): self?.status = String(localized: "即时存档已保存（\(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))）")
-                case .failure(let error): self?.status = String(localized: "即时存档失败：\(error.localizedDescription)")
+                case .failure(let error): self?.status = String(localized: "即时存档失败：\(CoreProblem.text(error))")
                 }
+                if case .success = result { done?(true) } else { done?(false) }
             }
+            return
+        }
+        // PS-03: the game is still starting: nothing of it to save, and the
+        // demo's progress is not its.
+        guard coreWait == nil else {
+            status = String(localized: "游戏还没启动好，现在没有可保存的进度")
+            done?(false)
             return
         }
         var saved = state
         saved.seconds += unshownSeconds
-        do { try Storage.write(saved, to: saveURL); status = String(localized: "演示进度已保存到本机") }
-        catch { status = String(localized: "保存失败：\(error.localizedDescription)") }
+        do { try Storage.write(saved, to: saveURL); status = String(localized: "演示进度已保存到本机"); done?(true) }
+        catch { status = String(localized: "保存失败：\(error.localizedDescription)"); done?(false) }
     }
-    func restore() {
+    /// `done`: whether it was read (PS-08: 撤销 is offered then).
+    func restore(done: ((Bool) -> Void)? = nil) {
         if let core {
-            guard core.hasSavedState else { status = String(localized: "这个游戏还没有即时存档"); return }
+            guard core.hasSavedState else { status = String(localized: "这个游戏还没有即时存档"); done?(false); return }
             status = String(localized: "正在读取即时存档…")
             releaseAll()
             core.loadState { [weak self] result in
                 switch result {
                 case .success: self?.status = String(localized: "已读取即时存档")
-                case .failure(let error): self?.status = String(localized: "读取即时存档失败：\(error.localizedDescription)")
+                case .failure(let error): self?.status = String(localized: "读取即时存档失败：\(CoreProblem.text(error))")
                 }
+                if case .success = result { done?(true) } else { done?(false) }
             }
+            return
+        }
+        guard coreWait == nil else {
+            status = String(localized: "游戏还没启动好，现在没有可读取的进度")
+            done?(false)
             return
         }
         do {
             let loaded = try JSONDecoder().decode(DemoState.self, from: Data(contentsOf: saveURL))
-            guard loaded.isValid else { status = String(localized: "演示存档无效，未加载"); return }
+            guard loaded.isValid else { status = String(localized: "演示存档无效，未加载"); done?(false); return }
             releaseAll(); state = loaded; unshownSeconds = 0; lastTick = Date(); status = String(localized: "已读取演示进度")
-        } catch { status = String(localized: "没有可读取的演示存档") }
+            done?(true)
+        } catch { status = String(localized: "没有可读取的演示存档"); done?(false) }
+    }
+}
+
+/// PS-20: what went wrong with the core or a save state, in the player's
+/// words. FoldArc's own refusals (AzaharSession) are written for the player
+/// already, and the system's file errors come in the system's language;
+/// the host's (FALibretroCore, English, for the log) are put in words here.
+/// The original stays in the log.
+enum CoreProblem {
+    static func text(_ error: Error) -> String {
+        let error = error as NSError
+        if error.domain == "FoldArc.LibretroCore" {
+            switch error.code {
+            case 1, 2, 3, 4: return String(localized: "运行核心没能载入。")
+            case 5: return String(localized: "这个游戏文件没能载入：文件可能不完整或已损坏。")
+            case 10: return String(localized: "游戏还没有运行。")
+            case 11: return String(localized: "游戏还没准备好，暂时没有可保存的进度（刚开始时会这样，稍等一下再试）。")
+            case 12: return String(localized: "核心没能把进度存下来。")
+            case 13, 14: return String(localized: "这份进度读不进去：可能来自别的游戏，或者另一个版本的核心。")
+            case 20...29: return String(localized: "图形渲染没能启动。")
+            default: return String(localized: "核心出了问题（代码 \(error.code)）。")
+            }
+        }
+        if (error.domain == NSCocoaErrorDomain && error.code == NSFileWriteOutOfSpaceError)
+            || (error.domain == NSPOSIXErrorDomain && error.code == Int(ENOSPC)) {
+            return String(localized: "iPhone 的存储空间不够了。")
+        }
+        return error.localizedDescription
+    }
+    /// The host reported no state at all (code 11: the game has not run a frame yet).
+    static func noState(_ error: Error) -> Bool {
+        let error = error as NSError
+        return error.domain == "FoldArc.LibretroCore" && error.code == 11
     }
 }
 

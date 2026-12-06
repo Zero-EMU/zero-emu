@@ -38,7 +38,10 @@ enum ScreenLayout: String, CaseIterable, Identifiable {
     }
     var summary: String {
         switch self {
-        case .handheld: return String(localized: "iPhone 就是掌机：上下两半对着两块屏，折痕当铰链。")
+        case .handheld:
+            // (I-32: the Duo open, said so — read on its cover, where there is no crease, it was not true.)
+            return DeviceShape.hasHinge ? String(localized: "打开的 iPhone Duo 就是掌机：上下两半对着两块屏，折痕当铰链。")
+                                        : String(localized: "iPhone 就是掌机：两块屏横着铺满，按键在下面，拇指够得到的地方。")
         case .tabletop: return String(localized: "整台掌机摆在屏幕上。拖动铰链开合上盖，合上就休眠。")
         case .controller: return String(localized: "画面在上，所有按键放大排在下面，小屏 iPhone 也好按。")
         case .tv: return String(localized: "电视上放游戏画面（装在你选的电视里），iPhone 拿在手里当手柄：按键和下屏都在 iPhone 上。")
@@ -62,5 +65,37 @@ enum ScreenLayout: String, CaseIterable, Identifiable {
     static var stored: ScreenLayout {
         let kept = UserDefaults.standard.string(forKey: defaultsKey).flatMap(ScreenLayout.init(rawValue:)) ?? .handheld
         return kept.isOpen ? kept : .handheld
+    }
+}
+
+/// 掌机模式 on an iPhone with no hinge comes as two (11-26), and 游玩模式
+/// lists both: the console laid out for a phone — both screens across the
+/// display, every key a thumb's size under them (PhoneConsoleLayout) — and,
+/// as it was before, the whole folding console drawn on the display, its
+/// two halves and its hinge, smaller. The raw value is stored in
+/// UserDefaults (`FoldArc.phone.handheldLook`).
+enum PhoneHandheldLook: String, CaseIterable, Identifiable {
+    case large
+    case classic
+    var id: Self { self }
+    static let defaultsKey = "FoldArc.phone.handheldLook"
+    /// The one last chosen; the phone's own console the first time.
+    static var stored: PhoneHandheldLook {
+        UserDefaults.standard.string(forKey: defaultsKey).flatMap(PhoneHandheldLook.init(rawValue:)) ?? .large
+    }
+    /// Its row in 游玩模式: 掌机模式 itself, and the other one beside it.
+    var title: String {
+        switch self {
+        case .large: return ScreenLayout.handheld.title
+        // (Named for what it is: 「经典」 beside 掌机模式 and 桌面模式 said
+        // nothing of the difference.)
+        case .classic: return String(localized: "掌机模式 · 整台翻盖")
+        }
+    }
+    var summary: String {
+        switch self {
+        case .large: return ScreenLayout.handheld.summary
+        case .classic: return String(localized: "一整台折叠掌机画在屏幕上：上下两半和铰链都在，屏和按键小一些。")
+        }
     }
 }

@@ -133,11 +133,19 @@ enum LibraryTheme: String, CaseIterable, Identifiable {
 }
 
 /// One background for both screens: the paper with a soft light behind the
-/// console and a faint grain, nothing drawn across the middle.
+/// console and a faint grain, nothing drawn across the middle. Round 33: in
+/// one of the looks, the look's own ground.
 struct LibraryBackdrop: View {
-    var theme: LibraryTheme
+    var theme: LibraryLook
     var light: UnitPoint
     var body: some View {
+        if theme.style.isDrawn {
+            LibraryStyleGround(style: theme.style)
+        } else {
+            paper
+        }
+    }
+    private var paper: some View {
         ZStack {
             LinearGradient(colors: [theme.paper, theme.paperDeep], startPoint: .top, endPoint: .bottom)
             RadialGradient(colors: [Color.white.opacity(theme.isDark ? 0.16 : 0.30), .clear], center: light, startRadius: 0, endRadius: 420)
@@ -173,6 +181,9 @@ struct LibraryMenuView: View {
     var arrivalOpened: () -> Void = {}
 
     @AppStorage("FoldArc.libraryTheme") private var themeID = LibraryTheme.cream.rawValue
+    /// Round 33: the look (风格): the library's ground, its console and its
+    /// shelf follow it.
+    @AppStorage(AppStyle.defaultsKey) private var styleID = AppStyle.first.rawValue
     /// Round 31: 主题 › 机身配色 on the console: it takes the colour at once.
     @AppStorage("foldarc.finish") private var finishID = ShellFinish.aqua.rawValue
     /// The software whose card is in the console, kept across games and
@@ -221,6 +232,9 @@ struct LibraryMenuView: View {
     @ViewState private var homeShortcut: ConsoleHomeShortcut?
     @ViewState private var homePage = 0
     @ViewState private var programShortcut: ConsoleHomeShortcut?
+    /// Round 33: the program over the whole display whatever the console's
+    /// screens could hold (系统设置 from the library's 设置 key).
+    @ViewState private var programWhole = false
     /// Round 30: a program of the console's own (系统设置, 相机, 游戏记录, 主题,
     /// 说明书, the first-time setup) running on the console on the stage:
     /// it lies flat and comes up big, the cards go, the program has its two
@@ -244,6 +258,8 @@ struct LibraryMenuView: View {
     @ViewState private var stageRect = CGRect.zero
     @ViewState private var lowerRect = CGRect.zero
     @ViewState private var viewSize = CGSize.zero
+    /// The safe area round it (the phone console's layout keeps to it).
+    @ViewState private var viewInsets = EdgeInsets()
     @ViewState private var calloutShown = false
     @ViewState private var restoredCard = false
     /// The console's closeness when two fingers came down (round 30: the
@@ -297,11 +313,18 @@ struct LibraryMenuView: View {
         self.curtain = curtain
         self.openOnArrival = openOnArrival
         self.arrivalOpened = arrivalOpened
-        let finish = ShellFinish(rawValue: UserDefaults.standard.string(forKey: "foldarc.finish") ?? "") ?? .aqua
+        let finish = ShellFinish.library(UserDefaults.standard.string(forKey: "foldarc.finish"), style: AppStyle.stored)
         _stage = StateObject(wrappedValue: ConsoleStage(finish: finish))
     }
 
-    private var theme: LibraryTheme { LibraryTheme(rawValue: themeID) ?? .cream }
+    private var appStyle: AppStyle { AppStyle(rawValue: styleID) ?? AppStyle.first }
+    private var theme: LibraryLook { LibraryLook(LibraryTheme(rawValue: themeID) ?? .cream, style: appStyle) }
+    /// Round 33: the shelf's cards in the look: on paper or a plain ground
+    /// no reflection under them, their shadows the look's.
+    private func applyShelfLook() {
+        stage.shelf.setLook(reflections: !appStyle.isDrawn, shadow: appStyle.isDrawn ? theme.shadow : .black,
+                            strength: appStyle.isDrawn ? 0.75 : 1)
+    }
 
     struct LiftedCard {
         var index: Int
@@ -312,6 +335,9 @@ struct LibraryMenuView: View {
         /// does, so that the 3D card takes over where it is, as it is.
         var width: Double?
         var tilt = 0.0
+        /// Which software it is (cardID): `index` follows it when the shelf
+        /// changes while the card is in the hand (syncCentre).
+        var id = ""
         /// Off the shelf (the console turned round for it and goes back to
         /// where it stood), or out of the console's slot.
         enum Origin { case shelf(ConsoleView), console }
@@ -324,9 +350,9 @@ struct LibraryMenuView: View {
     // MARK: Cards
 
     private var cards: [GameCardInfo] {
-        var all = [GameCardInfo(title: "Orbit Garden", subtitle: String(localized: "原创演示 · 内置"), icon: nil, isDemo: true)]
+        var all = [GameCardInfo(title: "Orbit Garden", subtitle: String(localized: "原创演示 · 内置"), icon: nil, isDemo: true, id: LaunchPlan.demoCardID)]
         all += library.games.map { game in
-            GameCardInfo(title: game.title, subtitle: game.publisher ?? game.resolvedFormat.label, icon: GameIconCache.image(named: game.iconFileName), isDemo: false)
+            GameCardInfo(title: game.title, subtitle: game.publisher ?? game.resolvedFormat.label, icon: GameIconCache.image(named: game.iconFileName), isDemo: false, id: game.id)
         }
         // The 典藏卡带 owned, last: bronze, silver, gold.
         all += pro.cartridges.map { GameCardInfo.card(for: $0) }
@@ -412,7 +438,10 @@ struct LibraryMenuView: View {
                 upper = CGRect(x: 0, y: 0, width: size.width * 0.52, height: size.height)
                 lower = CGRect(x: size.width * 0.52, y: 0, width: size.width * 0.48, height: size.height)
             } else {
-                let top = hasFold ? fold!.minY : min(size.height * 0.5, size.width * 0.8 + 20 + insets.top)
+                // A phone without a fold: the console a little larger than half
+                // the display's height allowed it, nearly the display's width;
+                // the shelf under it (its cards smaller, shelfGeometry).
+                let top = hasFold ? fold!.minY : min(size.height * 0.55, size.width * 0.95 + 20 + insets.top)
                 let lowerStart = hasFold ? fold!.maxY : top
                 upper = CGRect(x: 0, y: 0, width: size.width, height: top)
                 lower = CGRect(x: 0, y: lowerStart, width: size.width, height: size.height - lowerStart)
@@ -429,11 +458,11 @@ struct LibraryMenuView: View {
                 content(layout)
                     .coordinateSpace(name: "library")
                     .onAppear {
-                        viewSize = layout.size; stageRect = layout.stageArea; lowerRect = layout.lower
+                        viewSize = layout.size; stageRect = layout.stageArea; lowerRect = layout.lower; viewInsets = layout.insets
                         stage.viewSize = layout.size; stage.stageRect = layout.stageArea; stage.programFold = layout.fold
                     }
                     .onChange(of: layout) { _, value in
-                        viewSize = value.size; stageRect = value.stageArea; lowerRect = value.lower
+                        viewSize = value.size; stageRect = value.stageArea; lowerRect = value.lower; viewInsets = value.insets
                         stage.viewSize = value.size; stage.stageRect = value.stageArea; stage.programFold = value.fold
                         stage.reframe()
                     }
@@ -445,7 +474,7 @@ struct LibraryMenuView: View {
         // console has come up for it.
         .overlay {
             // (铅笔盒 always: it opens over the whole display, its hinge on a Duo's fold.)
-            if let app = program.app, let rects = programRects, !rects.fit || app == .tinBox {
+            if let app = program.app, let rects = programRects, !rects.fit || app == .tinBox || programWhole {
                 programFullScreen(app)
                     .ignoresSafeArea(.keyboard)
                     .transition(.opacity)
@@ -461,12 +490,21 @@ struct LibraryMenuView: View {
             updateCameraAwake()
             // A cut stands once FoldArc leaves the screen.
             if phase == .background { finishPendingCut() }
+            // A card in the hand as FoldArc leaves the screen goes back where
+            // it came from (the finger is gone; the shelf's and the console's
+            // gestures end their part too): it is not left in the air with
+            // the console turned round, not answering a tap.
+            if phase == .background, let card = lifted {
+                NSLog("[library] FoldArc left the screen with a card in the hand: put back")
+                putDown(card)
+            }
         }
         #endif
         .onAppear {
             restoreInserted()
             syncCentre(animated: false)
             stage.setShadow(tint: theme.shadow, strength: theme.shadowStrength)
+            applyShelfLook()
             stage.setStylus(out: system.stylusOut, animated: false)
             stage.setEarphones(audio.headphones)
             // The charger's cable as the iPhone is now (round 26); plugged in
@@ -510,7 +548,19 @@ struct LibraryMenuView: View {
             // 11-07: the console's menu is printed in 主题's colours too.
             stage.showHome(homeState)
         }
-        .onChange(of: finishID) { _, id in stage.setFinish(ShellFinish(rawValue: id) ?? .aqua) }
+        .onChange(of: finishID) { _, id in stage.setFinish(ShellFinish.library(id, style: appStyle)) }
+        // Round 33: another look chosen (风格): the console drawn in it, its
+        // finish, its shadow, the shelf's, and the menu printed in the look's
+        // colours.
+        .onChange(of: styleID) { _, _ in
+            stage.setLook(appStyle)
+            stage.setFinish(ShellFinish.library(finishID, style: appStyle))
+            stage.setShadow(tint: theme.shadow, strength: theme.shadowStrength)
+            applyShelfLook()
+            // The card in the console drawn the new look's way too.
+            if let index = inserted, cards.indices.contains(index) { stage.restyleCard(cards[index]) }
+            stage.showHome(homeState)
+        }
         .onChange(of: selected) { _, _ in syncCentre(animated: true) }
         .onChange(of: library.games.map(\.id)) { _, _ in syncCentre(animated: true) }
         // 金卡带 bought, or gone: its card comes onto the shelf, or leaves it
@@ -522,7 +572,14 @@ struct LibraryMenuView: View {
             markers = StageMarkers()
             if programRects != nil { withAnimation(.easeOut(duration: 0.15)) { programRects = nil } }
         }
-        .onChange(of: stage.cardInserted) { _, _ in refreshMarkers() }
+        .onChange(of: stage.cardInserted) { _, home in
+            // Off its contacts under a finger, the card is kept as not all
+            // the way in at once (not only when the finger lets go): were
+            // FoldArc ended meanwhile, the next start would go straight into
+            // the software (LaunchPlan.decide).
+            if inserted != nil, lifted == nil, !launching { insertedOutStored = home ? 0 : max(0.01, stage.cardOut) }
+            refreshMarkers()
+        }
         .onChange(of: volume.level) { _, level in stage.showVolume(level) }
         // The iPhone's volume keys (round 23): the knob says what they did,
         // every press (round 24: at an end too, where it knocks against the
@@ -560,6 +617,10 @@ struct LibraryMenuView: View {
         // picture of the game held over the change dissolves into this, and
         // only then does the console come down onto its stage, so the move
         // is seen whole (before, it began under the white).
+        // (Left from the phone's own console: this one as close as that,
+        // its upper screen where the picture's is.)
+        stage.flatUpperScreen = ConsoleStage.phoneFramed ? phoneUpperScreen() : nil
+        ConsoleStage.phoneFramed = false
         stage.placeFlat()
         // Round 32 (POWER): the software's last two
         // frames on the LCDs while the console comes down, so what shrinks
@@ -604,6 +665,7 @@ struct LibraryMenuView: View {
         if let item = openOnArrival {
             arrivalOpened()
             homeSelection = item
+            homePage = ConsoleHomeLayout.page(of: item, onHandheld: false)
             try? await Task.sleep(for: .milliseconds(1100))
             perform(.open)
         }
@@ -827,13 +889,19 @@ struct LibraryMenuView: View {
             // 撤销 there and took its touch).
             // (Left out of the view, not only made clear: a clear one still answered
             // the accessibility tree over 撤销.)
-            let boxShown = !launching && !arriving && program.app == nil && stageZoom.progress < 0.3 && lastCut == nil
+            // (And while a file is imported: its bar lies there too.)
+            let barsAway = lastCut == nil && !library.importing
+            let boxShown = !launching && !arriving && program.app == nil && stageZoom.progress < 0.3 && barsAway
             if boxShown {
-                PencilBoxCorner(s: s) { openPencilBox() }
+                PencilBoxCorner(s: s, style: appStyle) { openPencilBox() }
                     .position(pencilCorner(layout))
                     .transition(.opacity)
+                // Round 33: 设置 in the other corner.
+                LibrarySettingsKey(s: s, ink: theme.ink) { openLibrarySettings() }
+                    .position(settingsCorner(layout))
+                    .transition(.opacity)
             }
-            if let app = program.app, let rects = programRects, rects.fit, app != .tinBox {
+            if let app = program.app, let rects = programRects, rects.fit, app != .tinBox, !programWhole {
                 programScreens(app, rects: rects)
                     .frame(width: size.width, height: size.height, alignment: .topLeading)
                     .transition(.opacity)
@@ -925,6 +993,13 @@ struct LibraryMenuView: View {
     /// its software through imports and removals, and comes out when the
     /// software is gone.
     private func syncCentre(animated: Bool) {
+        // The card in the hand stays the software it is: an import landing
+        // in front of it moves every card along the shelf.
+        if var held = lifted, !held.id.isEmpty, cardID(at: held.index) != held.id,
+           let moved = cards.indices.first(where: { cardID(at: $0) == held.id }) {
+            held.index = moved
+            lifted = held
+        }
         if let current = inserted {
             if let id = insertedID, let moved = cards.indices.first(where: { cardID(at: $0) == id }) {
                 if moved != current { inserted = moved }
@@ -985,11 +1060,15 @@ struct LibraryMenuView: View {
     // MARK: The stage
 
     private func stageChrome(upper: CGRect, stageArea: CGRect, insets: EdgeInsets, s: Double) -> some View {
-        ZStack(alignment: .topLeading) {
+        // Round 33: the looks' larger time (玻璃's on its capsule) keeps clear
+        // of a display's top edge where nothing is reserved there (the iPhone
+        // Duo's cover).
+        let clear = appStyle.isDrawn ? max(0, 8 - insets.top) : 0
+        return ZStack(alignment: .topLeading) {
             LibraryStatusStrip(theme: theme, s: s)
-                .padding(.top, insets.top).padding(.leading, insets.leading).padding(.trailing, insets.trailing)
+                .padding(.top, insets.top + clear).padding(.leading, insets.leading).padding(.trailing, insets.trailing)
                 .frame(width: upper.width)
-                .position(x: upper.midX, y: (18 * s + insets.top) / 2)
+                .position(x: upper.midX, y: (18 * s + insets.top + clear) / 2)
                 .opacity(program.app == nil ? 1 : 0)
             ConsoleStageGestures(stage: stage, origin: stageArea.origin, s: s, program: program.app != nil,
                                  onTap: { point in tapStage(point) },
@@ -1637,11 +1716,32 @@ struct LibraryMenuView: View {
     }
     /// 铅笔盒 from its corner of the library.
     private func openPencilBox() {
+        NSLog("[stage] the corner's box: set up %d, busy %d", system.setupDone ? 1 : 0, launching || lifted != nil || program.app != nil ? 1 : 0)
         guard system.setupDone else { startSetup(); return }
         guard !launching, lifted == nil, program.app == nil else { return }
         ConsoleSounds.shared.play(.select)
         programShortcut = nil
         openProgram(.tinBox)
+    }
+    /// Round 33: 设置 from its corner of the library: 系统设置 over the whole
+    /// display (on an iPhone Duo too, where a program stands on the
+    /// console's screens), its first row 风格. The console's own 设置 tile
+    /// still opens it on the console's screens.
+    private func openLibrarySettings() {
+        NSLog("[stage] the 设置 key: set up %d, busy %d", system.setupDone ? 1 : 0, launching || lifted != nil || program.app != nil ? 1 : 0)
+        guard system.setupDone else { startSetup(); return }
+        guard !launching, lifted == nil, program.app == nil else { return }
+        ConsoleSounds.shared.play(.select)
+        programShortcut = nil
+        programWhole = true
+        openProgram(.settings)
+        if program.app == nil { programWhole = false }
+    }
+    /// Where the 设置 key stands: the lower left of the shelf's half, level
+    /// with the box in the other corner.
+    private func settingsCorner(_ layout: Layout) -> CGPoint {
+        CGPoint(x: layout.lower.minX + layout.insets.leading + LibrarySettingsKey.inset(appStyle) * layout.s,
+                y: layout.lower.maxY - max(layout.insets.bottom, 6) - 26 * layout.s)
     }
     /// Where the corner's box lies: the lower right of the shelf's half,
     /// clear of the home indicator.
@@ -1773,7 +1873,13 @@ struct LibraryMenuView: View {
         let file = file(for: game)
         switch action {
         case .resume: beginLaunch { launch(file, true) }
-        case .restart: SaveStates.removeResume(for: file); beginLaunch { launch(file, false) }
+        // 重新开始 no longer deletes 继续上次 first (one tap beside it lost
+        // the progress for good): the game starts fresh with the resume
+        // state still there, and it is replaced only once the new session
+        // keeps one of its own (leaving the foreground, POWER); until then
+        // 继续上次 is still on the card, as it is after the handheld's own
+        // menu's 重新开始.
+        case .restart: beginLaunch { launch(file, false) }
         case .open: beginLaunch { launch(file, false) }
         // Only on the menu over suspended software (the handheld's).
         case .continueGame, .continueDemo, .closeGame, .closeDemo: break
@@ -1815,7 +1921,9 @@ struct LibraryMenuView: View {
         #endif
         NSLog("[stage] program %@ on the console", app.rawValue)
         withAnimation(.easeIn(duration: 0.2)) { calloutShown = false }
-        if programShortcut == nil, let item = app.homeItem { homeSelection = item; homeShortcut = nil }
+        // (Only a tile this console's menu has: 铅笔盒 from its corner left the
+        // cursor on a tile that is not there, its name on the upper screen.)
+        if programShortcut == nil, let item = app.homeItem, showOnMenu(item) { homeShortcut = nil }
         ConsoleHomeCursor.selection = homeSelection
         beforeProgram = (stage.view, stageZoom.progress)
         program.start(app, page: page, leave: { closeProgram() })
@@ -1837,6 +1945,7 @@ struct LibraryMenuView: View {
         ConsoleSounds.shared.play(.back)
         program.stop()
         programRects = nil
+        programWhole = false
         // Round 31: back to where it stood, as close as the pinch had it.
         if let saved = beforeProgram, saved.view.pose == .stage || saved.view.pose == .back {
             stage.restore(saved.view)
@@ -1857,11 +1966,12 @@ struct LibraryMenuView: View {
                 homeSelection = nil
             } else {
                 homeShortcut = nil
-                homeSelection = app.homeItem ?? .card
+                let shown = app.homeItem.map { showOnMenu($0) } ?? false
+                if !shown { homeSelection = .card }
             }
         } else if programFromCard {
             homeSelection = .card
-        } else if let item = app.homeItem { homeSelection = item }
+        } else if let item = app.homeItem { showOnMenu(item) }
         programFromCard = false
         stage.showHome(homeState)
         LastRun.note("library")
@@ -1873,6 +1983,16 @@ struct LibraryMenuView: View {
             try? await Task.sleep(for: .milliseconds(750))
             if program.app == nil { refreshMarkers() }
         }
+    }
+    /// The tile `item` chosen on the console's menu, its page turned to it.
+    /// False, and nothing changed, for one this console's menu does not have
+    /// (铅笔盒, opened from its corner of the library).
+    @discardableResult private func showOnMenu(_ item: ConsoleHomeItem) -> Bool {
+        guard ConsoleHomeLayout.items(onHandheld: false).contains(item) else { return false }
+        homeSelection = item
+        let page = ConsoleHomeLayout.page(of: item, onHandheld: false)
+        if page != homePage { homePage = page }
+        return true
     }
     /// The program's two screens laid over the console's (they are drawn
     /// as the handheld draws them, touched where they are).
@@ -1911,12 +2031,15 @@ struct LibraryMenuView: View {
     /// (数据管理), and the test files' way in.
     private var programContext: ConsoleAppContext {
         ConsoleAppContext(games: library.games, remove: { library.remove($0) }, session: program.session,
-                          testFiles: [], launchTestFile: { _ in })
+                          testFiles: [], launchTestFile: { _ in },
+                          phoneLooks: !DeviceShape.hasHinge && PhoneConsoleLayout.suits(CGSize(width: min(viewSize.width, viewSize.height), height: max(viewSize.width, viewSize.height))))
     }
-    /// 相机 runs only while the library is on screen and FoldArc active.
+    /// 相机 runs only while the library is on screen and FoldArc in the
+    /// foreground (passing through inactive — Control Center, a system
+    /// question — keeps it going, a video and a self-timer with it).
     private func updateCameraAwake() {
         #if os(iOS)
-        let active = appPhase.phase == .active
+        let active = appPhase.phase != .background
         #else
         let active = true
         #endif
@@ -1967,7 +2090,8 @@ struct LibraryMenuView: View {
                            height: max(1, r.height - layout.insets.bottom - 8 * layout.s))
         // 11-07: beside the
         // console (held across) the cards stand in a column.
-        return ShelfGeometry(frame: frame, s: layout.s, viewSize: layout.size, vertical: layout.sideBySide)
+        return ShelfGeometry(frame: frame, s: layout.s, viewSize: layout.size, vertical: layout.sideBySide,
+                             rowShare: layout.fold == nil && !layout.sideBySide ? 0.33 : 0.40)
     }
     /// The point the shelf shrinks toward under a pinch (the middle card).
     private func shelfAnchor(_ layout: Layout) -> UnitPoint {
@@ -2020,10 +2144,13 @@ struct LibraryMenuView: View {
                           // VoiceOver and the tests either.
                           active: program.app == nil && stageZoom.progress < 0.5, hole: hole,
                           onMiss: { tapBesideCards($0) },
-                          canDelete: { record(at: $0) != nil && !launching },
+                          // (Parental controls' 删除软件和数据 holds here too, as in 数据管理.)
+                          canDelete: { record(at: $0) != nil && !launching && !system.parental.restrictDelete },
+                          refusal: { deleteRefusal($0) },
                           onBurst: { burstCard($0) },
-                          onDelete: { cutCard($0) })
+                          onDelete: { cutCard(id: $0) })
             cutUndoBar(layout)
+            importBar(layout)
         }
         .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
     }
@@ -2049,7 +2176,7 @@ struct LibraryMenuView: View {
     /// shelf settles on the card beside it. False when it could not be: the
     /// card is then on the shelf again (a burst one's solid made anew).
     private func cutCard(_ index: Int) -> Bool {
-        guard let record = record(at: index), inserted != index, !launching else {
+        guard let record = record(at: index), inserted != index, !launching, !system.parental.restrictDelete else {
             stage.shelf.showAgain(index)
             return false
         }
@@ -2075,6 +2202,23 @@ struct LibraryMenuView: View {
             withAnimation(.easeOut(duration: 0.3)) { lastCut = nil }
         }
         return true
+    }
+    /// The card the shelf let go of, by its id (CardShelfView names it as it
+    /// bursts): where it stands now, whatever came onto the shelf or went
+    /// back meanwhile (an import, 撤销 of the card before) — never the card
+    /// that happens to stand where it stood.
+    private func cutCard(id: String) -> Bool {
+        guard let index = cards.indices.first(where: { cardID(at: $0) == id }) else {
+            NSLog("[library] the card let go is no longer on the shelf: nothing deleted")
+            return false
+        }
+        return cutCard(index)
+    }
+    /// Why the card `index` cannot be deleted (said as it goes over the edge).
+    private func deleteRefusal(_ index: Int) -> String {
+        if record(at: index) != nil, system.parental.restrictDelete { return String(localized: "家长控制限制了删除") }
+        if cartridge(at: index) != nil { return String(localized: "典藏卡带跟着购买，删不掉") }
+        return String(localized: "自带的演示卡删不掉")
     }
     /// 撤销: the game back in the library, its card in the middle.
     private func undoCut() {
@@ -2121,6 +2265,57 @@ struct LibraryMenuView: View {
             .accessibilityIdentifier("cut-undo-bar")
         }
     }
+    /// 「正在导入 …  42%  取消」 along the foot of the shelf while a file is
+    /// imported (over 撤销's bar when that is up too). The whole file is
+    /// copied and its hash worked out before anything comes of it, minutes
+    /// for a large one; before, nothing showed it, and the file was picked
+    /// again. Before the copy begins (a file in iCloud Drive coming down)
+    /// there is no percentage yet.
+    @ViewBuilder private func importBar(_ layout: Layout) -> some View {
+        if library.importing, let name = library.importingName {
+            let flow = shelfGeometry(layout).flow
+            let s = layout.s
+            let progress = library.importProgress
+            let waiting = library.importsWaiting
+            let line = progress == nil ? String(localized: "正在读取「\(name)」…") : String(localized: "正在导入「\(name)」")
+            HStack(spacing: 10 * s) {
+                ZStack {
+                    if let progress {
+                        Circle().stroke(theme.ink.opacity(0.18), lineWidth: 2.5 * s)
+                        Circle().trim(from: 0, to: max(0.02, progress))
+                            .stroke(theme.ink, style: StrokeStyle(lineWidth: 2.5 * s, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                    } else {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+                .frame(width: 15 * s, height: 15 * s)
+                Text(line).font(.system(size: 13 * s, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                if let progress {
+                    Text(verbatim: "\(Int((progress * 100).rounded(.down)))%").font(.system(size: 13 * s, weight: .heavy)).monospacedDigit()
+                }
+                if waiting > 0 {
+                    Text("还有 \(waiting) 个").font(.system(size: 11 * s, weight: .semibold)).foregroundStyle(theme.inkSoft).lineLimit(1)
+                }
+                Button { library.cancelImport() } label: {
+                    Text("取消").font(.system(size: 13 * s, weight: .heavy))
+                        .padding(.horizontal, 10 * s).padding(.vertical, 5 * s)
+                        .background(Capsule().fill(theme.accent.opacity(0.18)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("import-cancel")
+            }
+            .foregroundStyle(theme.ink)
+            .padding(.leading, 14 * s).padding(.trailing, 8 * s).padding(.vertical, 7 * s)
+            .background(Capsule().fill(.regularMaterial))
+            .frame(maxWidth: max(120, flow.width - 24))
+            .fixedSize(horizontal: false, vertical: true)
+            .position(x: flow.midX, y: flow.maxY - 22 * s - (lastCut == nil ? 0 : 40 * s))
+            .transition(.opacity.combined(with: .move(edge: .bottom)))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("import-bar")
+        }
+    }
 
     // MARK: Choosing, lifting, inserting, pulling out, launching
 
@@ -2160,31 +2355,34 @@ struct LibraryMenuView: View {
         guard index == centre else { tapCard(index); return }
         NSLog("[stage] shelf: %@ %@", start ? "in and start" : "in", cards[index].title)
         let from = stage.shelf.layout.cardWidth > 0 ? stage.shelf.layout.centre : CGPoint(x: lowerRect.midX, y: lowerRect.minY + lowerRect.height * 0.33)
+        // (Followed by what it is, not by its place: the shelf can change
+        // along the way, an import landing in front of it.)
+        let id = cardID(at: index)
         lift(index, point: from, phase: .began)
         Task { @MainActor in
             // Up off the shelf, toward the player, while the console turns
             // round (1 s) …
             try? await Task.sleep(for: .milliseconds(40))
-            guard lifted?.index == index else { return }
+            guard lifted?.id == id else { return }
             let up = CGPoint(x: from.x, y: from.y - max(40, stage.shelf.layout.cardWidth * 0.6))
             lifted?.point = up
             stage.carryLifted(to: up, duration: 0.42)
             try? await Task.sleep(for: .milliseconds(620))
-            guard lifted?.index == index else { return }
+            guard lifted?.id == id else { return }
             // … over the console …
             let over = CGPoint(x: stageRect.midX, y: stageRect.midY + stageRect.height * 0.1)
             lifted?.point = over
             stage.carryLifted(to: over, duration: 0.48)
             try? await Task.sleep(for: .milliseconds(540))
-            guard lifted?.index == index else { return }
+            guard let held = lifted, held.id == id else { return }
             // … and in (0.46 s to the slot, the slide and click) and back to
             // where it stood (0.9 s); then it starts, as A would start it.
-            lift(index, point: over, phase: .ended)
+            lift(held.index, point: over, phase: .ended)
             for _ in 0..<60 {
                 try? await Task.sleep(for: .milliseconds(100))
-                if inserted == index, stage.cardInserted, !stage.busy { break }
+                if insertedID == id, stage.cardInserted, !stage.busy { break }
             }
-            guard start, inserted == index, stage.cardInserted, !launching else { return }
+            guard start, insertedID == id, stage.cardInserted, !launching else { return }
             try? await Task.sleep(for: .milliseconds(250))
             homeSelection = .card
             homeConfirm()
@@ -2226,7 +2424,7 @@ struct LibraryMenuView: View {
             // Round 27: the solid itself comes off the shelf into the hand
             // (or is there already: it follows the finger from where it is).
             if inHand == nil { stage.liftFromShelf(index, at: point) } else { stage.moveLifted(to: point) }
-            lifted = LiftedCard(index: index, point: point, origin: .shelf(stage.view))
+            lifted = LiftedCard(index: index, point: point, origin: .shelf(stage.view), id: cardID(at: index))
             stage.turnToBack()
             stage.offerSlot(true)
             ConsoleHaptics.shared.play(.hingeDetent, .press)
@@ -2266,7 +2464,10 @@ struct LibraryMenuView: View {
             stage.offerSlot(true)
             // Round 27: the solid comes up out of the slot into the hand.
             stage.liftFromSlot(index, at: point)
-            lifted = LiftedCard(index: index, point: point, origin: .console)
+            lifted = LiftedCard(index: index, point: point, origin: .console, id: cardID(at: index))
+            // (Out of the slot: were FoldArc ended now, the next start is not
+            // into this software as if it were still in; LaunchPlan.decide.)
+            insertedOutStored = 1
             refreshMarkers()
             ConsoleHaptics.shared.play(.hingeDetent, .release)
         case .moved:
@@ -2360,17 +2561,46 @@ struct LibraryMenuView: View {
             stage.offerSlot(false)
             if case .shelf(let view) = card.origin { stage.restore(view) }
         }
+        // (Which software: named now. The shelf can change in the 300 ms
+        // below — an import landing in front — and the place would then be
+        // another card's: the menu would start a game other than the one in
+        // the slot.)
+        let id = cardID(at: card.index)
         Task { @MainActor in
             // On its way: the shelf closes the gap; the menu that will show
             // the card is the one printed ahead (round 21).
             try? await Task.sleep(for: .milliseconds(300))
+            guard let index = cards.indices.first(where: { cardID(at: $0) == id }) else {
+                NSLog("[library] the card going in has left the library meanwhile: out again")
+                stage.ejectCard(animated: true)
+                return
+            }
             withAnimation(.spring(duration: 0.5)) {
-                inserted = card.index; insertedID = cardID(at: card.index); insertedStored = insertedID ?? ""; insertedOutStored = 0
+                inserted = index; insertedID = id; insertedStored = id; insertedOutStored = 0
                 settle(on: nil, animated: false)
             }
-            resumeDate = resume(at: card.index)
+            resumeDate = resume(at: index)
             homeSelection = .card
         }
+    }
+
+    /// The picture of the upper screen of the phone's own console
+    /// (PhoneConsoleLayout; LCDFrame's 6 points in from the screen's frame),
+    /// in this view: where the console here brings its upper LCD
+    /// (ConsoleStage.flatUpperScreen). Nil where that console is not drawn:
+    /// an iPhone with a hinge, a display that is not an upright phone's.
+    private func phoneUpperScreen() -> CGRect? {
+        guard !DeviceShape.hasHinge, PhoneConsoleLayout.suits(viewSize) else { return nil }
+        let console = PhoneConsoleLayout.calculate(size: viewSize, top: viewInsets.top, bottom: viewInsets.bottom)
+        return console.upper.insetBy(dx: 6, dy: 6)
+    }
+    /// The play view will come up as that console: 掌机模式 is the mode kept
+    /// (not 掌机模式 · 经典, the folding console as it lies here), and no
+    /// controller is there to change it to 手柄模式 as it connects.
+    private var playsOnPhoneConsole: Bool {
+        guard ScreenLayout.stored == .handheld, PhoneHandheldLook.stored == .large else { return false }
+        let padChanges = UserDefaults.standard.object(forKey: GamepadLayout.autoModeKey) as? Bool ?? true
+        return !(padChanges && GameControllerInput.shared.padName != nil)
     }
 
     /// 开启 / 继续上次: the console comes up until it fills the screen, the
@@ -2386,6 +2616,13 @@ struct LibraryMenuView: View {
         markers = StageMarkers()
         FrameMeter.shared.begin("launch.zoom")
         ConsoleSounds.shared.play(.launch)
+        // On an iPhone with no hinge 掌机模式 is the console laid out for a
+        // phone, its screens larger than this one's flat across the
+        // display: this one comes up until its upper screen is where that
+        // console's is, and the game's picture dissolves out of it there.
+        let phoneScreen = playsOnPhoneConsole ? phoneUpperScreen() : nil
+        stage.flatUpperScreen = phoneScreen
+        ConsoleStage.phoneFramed = phoneScreen != nil
         stage.fillScreen(duration: 1.0)
         // Round 24: no white over the end of the zoom any more. LibraryView
         // holds a still picture of the console filling the screen over the
@@ -2545,14 +2782,13 @@ struct ShelfRecedes: ViewModifier {
 
 /// The time and the battery over the paper, quietly; nothing else.
 struct LibraryStatusStrip: View {
-    var theme: LibraryTheme
+    var theme: LibraryLook
     var s: Double
     @ObservedObject private var battery = BatteryLight.shared
     var body: some View {
         ZStack {
             TimelineView(.everyMinute) { context in
-                Text(context.date, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
-                    .font(.system(size: 11 * s, weight: .semibold, design: .rounded)).monospacedDigit()
+                clock(Text(context.date, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)))
                     // The library's landmark for assistive access and the tests.
                     .accessibilityIdentifier("游戏库")
             }
@@ -2568,6 +2804,26 @@ struct LibraryStatusStrip: View {
         .foregroundStyle(theme.inkSoft)
         .padding(.horizontal, 14 * s)
         .frame(height: 18 * s)
+    }
+    /// Round 33: the time the look's way: 彩铅 in graphite, a little larger;
+    /// 玻璃 on a capsule of glass; 白 in the serif.
+    @ViewBuilder private func clock(_ text: Text) -> some View {
+        switch theme.style {
+        case .retro:
+            text.font(.system(size: 11 * s, weight: .semibold, design: .rounded)).monospacedDigit()
+        case .pencil:
+            text.font(.system(size: 15 * s, weight: .semibold)).monospacedDigit()
+        case .glass:
+            // (No taller than 28 points: a large display's scale would take
+            // it into the console below.)
+            text.font(.system(size: min(14 * s, 14), weight: .semibold)).monospacedDigit()
+                .foregroundStyle(theme.ink)
+                .padding(.horizontal, min(14 * s, 14))
+                .frame(height: min(30 * s, 28))
+                .background { GlassFace(shape: Capsule(), lift: 0.6) }
+        case .white:
+            text.font(.system(size: 16 * s, design: .serif)).monospacedDigit()
+        }
     }
 }
 
@@ -2630,13 +2886,19 @@ struct ConsoleStageGestures: View {
     }
     @ViewState private var mode: Mode?
     @ViewState private var lastTranslation = CGSize.zero
+    /// The drag as the gesture itself has it: back to false when the system
+    /// takes the finger away (FoldArc leaving the screen, an alert), when
+    /// SwiftUI calls no `onEnded` (`cancelled`).
+    @GestureState private var dragging = false
     /// The closest a pinch brings the console; there it is gone into (round 26).
     static let maxZoom = 2.4
     var body: some View {
         Color.clear.contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 3)
+                .updating($dragging) { _, on, _ in on = true }
                 .onChanged { value in changed(value) }
                 .onEnded { value in ended(value) })
+            .onChange(of: dragging) { _, on in if !on { cancelled() } }
             .gesture(TwoFingerTap { if !program { stage.flip() } })
             // A finger held still shows the other side too (one-handed, and
             // the UI tests cannot tap with two fingers on the Duo).
@@ -2766,6 +3028,26 @@ struct ConsoleStageGestures: View {
         mode = nil
         lastTranslation = .zero
     }
+    /// The finger taken away mid-drag: what it was doing ends as a let-go
+    /// would — the card being drawn out stays where it is, one in the hand
+    /// goes back (let go away from the console), the stick comes back to the
+    /// middle — instead of the next drag carrying on from it.
+    private func cancelled() {
+        Task { @MainActor in
+            // (A drag that ended has cleared `mode` in onEnded; a new one
+            // since holds `dragging` again.)
+            guard !dragging, let mode else { return }
+            NSLog("[stage] a drag on the console was cancelled by the system")
+            switch mode {
+            case .pull: pullEnded()
+            case .hand: carry(CGPoint(x: -10_000, y: -10_000), .dropped)
+            case .stick: onStickMove?(nil)
+            case .turn, .volume, .depth, .still, .swipe: break
+            }
+            self.mode = nil
+            lastTranslation = .zero
+        }
+    }
 }
 
 #if os(iOS)
@@ -2791,7 +3073,7 @@ struct TwoFingerTap: Gesture {
 
 /// The name of a part, next to the finger.
 struct PartCallout: View {
-    var theme: LibraryTheme
+    var theme: LibraryLook
     var name: String
     var s: Double
     var body: some View {
@@ -2859,6 +3141,32 @@ struct PartCallout: View {
         paused = []
         since = now
         save()
+        keepCheckpoint(true)
+    }
+    /// 游戏记录's rows: one per software as the player knows it by name. The
+    /// log is kept by file (the copy's name, its hash), so the same game in
+    /// two files — a .3ds and a .cia, two dumps, a compressed copy — stood
+    /// in two rows of the same name, its time split between them; such
+    /// entries are put together here, their time and sessions added up, the
+    /// first and the last day of either. Longest played first.
+    func rows(games: [GameRecord]) -> [Entry] {
+        var byTitle: [String: Entry] = [:]
+        for entry in entries.values {
+            let title = games.first { $0.fileName == entry.id }?.title ?? entry.title
+            guard var row = byTitle[title] else {
+                var row = entry
+                row.title = title
+                byTitle[title] = row
+                continue
+            }
+            row.seconds += entry.seconds
+            row.sessions += entry.sessions
+            row.first = min(row.first, entry.first)
+            // (The row is named after the file played last.)
+            if entry.last > row.last { row.last = entry.last; row.id = entry.id }
+            byTitle[title] = row
+        }
+        return byTitle.values.sorted { $0.seconds != $1.seconds ? $0.seconds > $1.seconds : $0.title < $1.title }
     }
     /// The software's name, once its own is read (SMDH).
     func retitle(_ title: String) {
@@ -2867,11 +3175,31 @@ struct PartCallout: View {
         save()
     }
     /// Off screen for a while (`reason`: background, lid…): not counted.
+    /// Written at once: FoldArc in the background is often ended by the
+    /// system with no word (no willTerminate), and the time played until now
+    /// went with it.
     func pause(_ reason: String) {
         guard current != nil else { return }
         add()
         paused.insert(reason)
         since = nil
+        save()
+    }
+    /// While a software is on screen the time so far is written once a
+    /// minute too (a crash, or the system ending FoldArc in the foreground,
+    /// keeps all but the last minute).
+    private var checkpoint: Timer?
+    private func keepCheckpoint(_ on: Bool) {
+        checkpoint?.invalidate()
+        checkpoint = nil
+        guard on else { return }
+        checkpoint = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                guard PlayLog.shared.current != nil, PlayLog.shared.since != nil else { return }
+                PlayLog.shared.add()
+                PlayLog.shared.save()
+            }
+        }
     }
     func resume(_ reason: String) {
         guard current != nil else { return }
@@ -2886,6 +3214,7 @@ struct PartCallout: View {
         since = nil
         paused = []
         save()
+        keepCheckpoint(false)
     }
     private func add() {
         guard let id = current, let since else { return }
@@ -2901,6 +3230,7 @@ struct PartCallout: View {
     }
     /// 格式化主机 (round 23): the log goes with everything else.
     func forgetAll() {
+        keepCheckpoint(false)
         current = nil; since = nil; paused = []
         entries = [:]
         try? FileManager.default.removeItem(at: url)

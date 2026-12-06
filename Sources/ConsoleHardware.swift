@@ -280,6 +280,35 @@ enum RetroHardwareInk {
     static let ink = Color(shellRGB: 0x5C6067)
 }
 
+/// PS-03: a screen of the console while the game asked for starts (black,
+/// and on the upper screen that it is starting), or after it could not.
+/// Not the demo's pictures: that is another program, and its keys, sounds
+/// and status are not the game's.
+struct CoreWaitScreen: View {
+    var wait: DemoSession.CoreWait
+    /// The upper screen says it; the touch screen is black.
+    var says = true
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack {
+                Color.black
+                if says {
+                    let size = max(10, min(18, proxy.size.height * 0.075))
+                    VStack(spacing: size * 0.7) {
+                        if wait == .starting { ProgressView().tint(Color.white.opacity(0.85)) }
+                        Text(wait == .starting ? String(localized: "正在启动…") : String(localized: "没能启动"))
+                            .font(.system(size: size, weight: .semibold, design: .rounded))
+                            .foregroundStyle(Color.white.opacity(0.8))
+                    }
+                }
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(wait == .starting ? Text("正在启动游戏") : Text("游戏没能启动"))
+    }
+}
+
 struct HardwareConsole: View {
     @ObservedObject var session: DemoSession
     var finish: ShellFinish
@@ -305,6 +334,12 @@ struct HardwareConsole: View {
     /// hierarchy there, where an environment read is not allowed).
     var screenOverlay: ScreenOverlay? = nil
     @Environment(\.screenOverlay) private var environmentOverlay
+    /// The look the two faces are drawn in (round 33). DuoConsoleView, which
+    /// draws them outside this view's hierarchy, hands its own over; nil:
+    /// the one in use where this view is.
+    var style: AppStyle? = nil
+    @CurrentStyle private var ownStyle
+    private var look: AppStyle { style ?? ownStyle }
 
     static let designWidth = 760.0
     static let designHeight = ConsoleMetrics.panel.height * 2 + ConsoleMetrics.hingeHeight
@@ -312,7 +347,9 @@ struct HardwareConsole: View {
     var body: some View {
         GeometryReader { proxy in
             let scale = proxy.size.width / Self.designWidth
-            let console = withOverlay(environmentOverlay)
+            // Round 33: the whole console lying on a page, in the look in use
+            // (its two halves, the hinge between them and its shadow too).
+            let console = withOverlay(environmentOverlay).inStyle(look)
             VStack(spacing: 0) {
                 console.upperShell
                     .rotation3DEffect(.degrees(-lidTilt), axis: (x: 1, y: 0, z: 0), anchor: .bottom, perspective: 0.22)
@@ -330,12 +367,13 @@ struct HardwareConsole: View {
                 }
             }
             .frame(width: Self.designWidth, height: Self.designHeight)
-            .shadow(color: .black.opacity(0.6), radius: 28, x: 0, y: 24)
+            .modifier(ConsoleDropShadow(style: look))
             .scaleEffect(scale, anchor: .topLeading)
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
             .preference(key: LowerScreenWidthKey.self, value: ConsoleMetrics.lowerLCD.width * scale)
         }
         .aspectRatio(Self.designWidth / Self.designHeight, contentMode: .fit)
+        .environment(\.styleLock, look)
     }
 
     func withOverlay(_ overlay: ScreenOverlay?) -> HardwareConsole {
@@ -343,37 +381,59 @@ struct HardwareConsole: View {
         console.screenOverlay = overlay
         return console
     }
+    /// The same console, its faces drawn in `style`.
+    func inStyle(_ style: AppStyle) -> HardwareConsole {
+        var console = self
+        console.style = style
+        return console
+    }
 
     var upperShell: some View {
         ZStack {
-            shellPlate(height: 440)
-            RoundedRectangle(cornerRadius: 34).fill(Color(white: 0.045))
-                .overlay(RoundedRectangle(cornerRadius: 34).strokeBorder(.white.opacity(0.10), lineWidth: 1.5))
-                .padding(11)
-                .overlay {
-                    if finish.isLight {
-                        RoundedRectangle(cornerRadius: 34).fill(finish.light.opacity(0.94)).padding(11)
-                            .allowsHitTesting(false)
-                    }
-                }
-            // A subtle diagonal sheen across the glass surround, away from the LCD.
-            RoundedRectangle(cornerRadius: 29)
-                .fill(LinearGradient(stops: [.init(color: .white.opacity(0.085), location: 0), .init(color: .clear, location: 0.45), .init(color: .white.opacity(0.015), location: 1)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                .padding(15).allowsHitTesting(false)
+            if look.isDrawn {
+                drawnShell(.upper)
+            } else {
+                retroUpperShell
+            }
             upperFace
         }.frame(width: 760, height: 440)
+    }
+    /// The inside of the lid as it was first drawn: the casing, the black
+    /// glass round the screen and its sheen.
+    @ViewBuilder private var retroUpperShell: some View {
+        shellPlate(height: 440)
+        RoundedRectangle(cornerRadius: 34).fill(Color(white: 0.045))
+            .overlay(RoundedRectangle(cornerRadius: 34).strokeBorder(.white.opacity(0.10), lineWidth: 1.5))
+            .padding(11)
+            .overlay {
+                if finish.isLight {
+                    RoundedRectangle(cornerRadius: 34).fill(finish.light.opacity(0.94)).padding(11)
+                        .allowsHitTesting(false)
+                }
+            }
+        // A subtle diagonal sheen across the glass surround, away from the LCD.
+        RoundedRectangle(cornerRadius: 29)
+            .fill(LinearGradient(stops: [.init(color: .white.opacity(0.085), location: 0), .init(color: .clear, location: 0.45), .init(color: .white.opacity(0.015), location: 1)], startPoint: .topLeading, endPoint: .bottomTrailing))
+            .padding(15).allowsHitTesting(false)
     }
 
     var upperFace: some View {
         ZStack {
-            lens.position(x: 380, y: 27)
-            Circle().fill(Color(white: 0.14)).frame(width: 7, height: 7).position(x: 406, y: 27)
+            if look.isDrawn {
+                StyleLens(style: look).frame(width: 14, height: 14).position(x: 380, y: 27)
+                Circle().fill((look.ink ?? Color.black).opacity(0.3)).frame(width: 4, height: 4).position(x: 406, y: 27)
+            } else {
+                lens.position(x: 380, y: 27)
+                Circle().fill(Color(white: 0.14)).frame(width: 7, height: 7).position(x: 406, y: 27)
+            }
             LCDFrame {
                 Group {
                     if let overlay = screenOverlay {
                         overlay.top
                     } else if let core = session.core {
                         CoreTopScreen(session: core)
+                    } else if let wait = session.coreWait {
+                        CoreWaitScreen(wait: wait)
                     } else {
                         StarField(state: session.state, squareCorners: true, depth: session.depth3D)
                             .screenFilter(native: ScreenPixels.upper)
@@ -381,30 +441,63 @@ struct HardwareConsole: View {
                 }
                     .overlay(Color.black.opacity(1 - brightness).allowsHitTesting(false))
                     .overlay { if session.paused && screenOverlay == nil { pauseBadge } }
-            }.frame(width: ConsoleMetrics.upperLCD.width + 12, height: ConsoleMetrics.upperLCD.height + 12)
-                .position(x: ConsoleMetrics.upperLCD.midX, y: ConsoleMetrics.upperLCD.midY)
+            }
+            // 12-02: a touch on it brings up the 放大 key where there is one.
+            .modifier(ScreenZoomRevealTap())
+            .frame(width: ConsoleMetrics.upperLCD.width + 12, height: ConsoleMetrics.upperLCD.height + 12)
+            .position(x: ConsoleMetrics.upperLCD.midX, y: ConsoleMetrics.upperLCD.midY)
             SpeakerGrille().position(x: 74, y: 211)
             SpeakerGrille().position(x: 686, y: 211)
             DepthSlider(depth: Binding(get: { session.depth3D }, set: { session.setDepth3D($0) }), ink: finish.ink, haptics: haptics)
                 .position(x: 706, y: 313)
             VolumeSlider(ink: finish.ink, haptics: haptics)
                 .position(x: 54, y: 313)
-            ForEach([46.0, 714.0], id: \.self) { x in
-                bumper.position(x: x, y: 42)
-                bumper.position(x: x, y: 406)
+            // (The rubber stand-offs are the first drawing's.)
+            if !look.isDrawn {
+                ForEach([46.0, 714.0], id: \.self) { x in
+                    bumper.position(x: x, y: 42)
+                    bumper.position(x: x, y: 406)
+                }
             }
         }.frame(width: 760, height: 440)
     }
 
     var lowerShell: some View {
         ZStack {
-            shellPlate(height: 440)
-            RoundedRectangle(cornerRadius: 35)
-                .fill(LinearGradient(colors: [finish.light, finish.dark.opacity(0.65)], startPoint: .top, endPoint: .bottom))
-                .overlay(RoundedRectangle(cornerRadius: 35).strokeBorder(.white.opacity(0.1)))
-                .padding(.horizontal, 9).padding(.top, 3).padding(.bottom, 10)
+            if look.isDrawn {
+                drawnShell(.lower)
+            } else {
+                shellPlate(height: 440)
+                RoundedRectangle(cornerRadius: 35)
+                    .fill(LinearGradient(colors: [finish.light, finish.dark.opacity(0.65)], startPoint: .top, endPoint: .bottom))
+                    .overlay(RoundedRectangle(cornerRadius: 35).strokeBorder(.white.opacity(0.1)))
+                    .padding(.horizontal, 9).padding(.top, 3).padding(.bottom, 10)
+            }
             lowerFace
         }.frame(width: 760, height: 440)
+    }
+    /// Round 33: a half of the console in one of the looks — its body, and
+    /// the one line round it that makes it a thing lying on the page (彩铅:
+    /// a graphite outline; 玻璃: a navy hairline and a light edge; 白: a
+    /// hairline).
+    @ViewBuilder private func drawnShell(_ part: StyleBody.Part) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 42, style: .continuous)
+        ZStack {
+            switch look {
+            case .pencil:
+                StyleBody(style: look, part: part).clipShape(SketchShape.rounded(42))
+                SketchShape.rounded(42).stroke(StylePaint.graphite, lineWidth: 2.2).padding(1.1)
+            case .glass:
+                StyleBody(style: look, part: part).clipShape(shape)
+                shape.inset(by: 1.5).stroke(Color.white.opacity(0.85), lineWidth: 1.5)
+                shape.stroke(StylePaint.navy.opacity(0.14), lineWidth: 1)
+            case .white, .retro:
+                Color.white.clipShape(shape)
+                shape.stroke(Color.black.opacity(0.12), lineWidth: 1)
+            }
+        }
+        .frame(width: 760, height: 440)
+        .allowsHitTesting(false)
     }
 
     var lowerFace: some View {
@@ -415,6 +508,8 @@ struct HardwareConsole: View {
                         overlay.bottom
                     } else if let core = session.core {
                         CoreTouchScreen(session: core).disabled(session.paused)
+                    } else if let wait = session.coreWait {
+                        CoreWaitScreen(wait: wait, says: false)
                     } else {
                         TouchMap(state: session.state, touch: session.touch, squareCorners: true, showCoordinates: session.showTouchCoordinates)
                             .screenFilter(native: ScreenPixels.lower)
@@ -438,22 +533,21 @@ struct HardwareConsole: View {
                 VStack(spacing: 5) {
                     Image(systemName: "house").font(.system(size: 12, weight: .medium))
                         .frame(width: 53, height: 22)
-                        .background(LinearGradient(colors: [finish.dark.opacity(0.55), finish.light.opacity(0.25)], startPoint: .top, endPoint: .bottom), in: Capsule())
-                        .recessed(Capsule(), depth: 1.6, light: finish.isLight ? 0.6 : 0.2, dark: 0.55)
-                    Text("HOME").font(.system(size: 8, weight: .medium)).tracking(1)
-                }.foregroundStyle(finish.ink).frame(width: 80, height: 50)
+                        .modifier(ConsolePill(style: look, finish: finish, depth: 1.6))
+                    Text("HOME").font(.system(size: 8, weight: look.isDrawn ? .semibold : .medium)).tracking(look.isDrawn ? 1.5 : 1)
+                        .foregroundStyle(look.legend ?? finish.ink)
+                }.foregroundStyle(look.ink ?? finish.ink).frame(width: 80, height: 50)
                     .contentShape(Rectangle())
             }.buttonStyle(HardwareButtonStyle(part: .homeButton, haptics: haptics))
                 .accessibilityLabel(session.homeKeyLabel)
                 .position(x: 380, y: 399)
-            MicHole(ink: finish.ink, haptics: haptics, blowing: session.micBlowing) { session.setMicBlowing($0) }
+            MicHole(ink: finish.ink, haptics: haptics, blowing: session.micBlowing, touchAbove: 0, touchBelow: 0) { session.setMicBlowing($0) }
                 .position(x: 480, y: 391)
             Button(action: showPower ?? showHome) {
-                Image(systemName: "power").font(.system(size: 10)).foregroundStyle(finish.ink)
+                Image(systemName: "power").font(.system(size: 10)).foregroundStyle(look.ink ?? finish.ink)
                     .accessibilityHidden(true)
                     .frame(width: 34, height: 17)
-                    .background(LinearGradient(colors: [finish.dark.opacity(0.55), finish.light.opacity(0.25)], startPoint: .top, endPoint: .bottom), in: Capsule())
-                    .recessed(Capsule(), depth: 1.4, light: finish.isLight ? 0.6 : 0.2, dark: 0.55)
+                    .modifier(ConsolePill(style: look, finish: finish, depth: 1.4))
                     // The switch is small, its touch area is not (64×40, about
                     // 56×35 pt on iPhone Duo): a 34×17 target missed taps
                     // (round 16 suite, a tap on POWER during a game).
@@ -471,7 +565,7 @@ struct HardwareConsole: View {
                     .animation(.easeInOut(duration: 0.45), value: battery.charging)
                     .accessibilityElement().accessibilityLabel(battery.charging ? "充电指示灯：正在充电" : (battery.pluggedIn ? "充电指示灯：已充满" : "充电指示灯：未充电"))
             }.allowsHitTesting(false).position(x: 703, y: 435)
-            Text("Z E R O").font(.system(size: 8, weight: .semibold)).foregroundStyle(finish.ink).position(x: 83, y: 406)
+            ConsoleName(style: look, ink: finish.ink).position(x: 83, y: 406)
             // Headphones connected: the plug in the jack on the front edge,
             // its cable falling away (round 23; the 3D console shows the
             // whole pair).
@@ -481,7 +575,15 @@ struct HardwareConsole: View {
         }.frame(width: 760, height: 440)
     }
 
-    var hingeBarrel: some View {
+    @ViewBuilder var hingeBarrel: some View {
+        if look.isDrawn {
+            // Round 33: the looks' barrel (the halves' bodies meet over it).
+            StyleHingeBarrel(style: look).frame(width: 742, height: ConsoleMetrics.hingeHeight)
+        } else {
+            retroHingeBarrel
+        }
+    }
+    private var retroHingeBarrel: some View {
         let casing = outer ?? finish
         return ZStack {
             RoundedRectangle(cornerRadius: 14)
@@ -541,9 +643,33 @@ struct HardwareConsole: View {
             .frame(width: 760, height: height)
     }
     private var pauseBadge: some View {
-        Label("PAUSED", systemImage: "pause.fill").font(.system(size: 14, weight: .bold, design: .monospaced))
+        // (The first look keeps the word as it always was, in every language.)
+        Label(look.isDrawn ? String(localized: "PAUSED") : "PAUSED", systemImage: "pause.fill").font(.system(size: 14, weight: .bold, design: .monospaced))
             .foregroundStyle(.white).padding(.horizontal, 20).padding(.vertical, 12)
             .background(.black.opacity(0.7), in: Capsule())
+    }
+}
+
+/// Round 33: the shadow under the whole console lying on a page — the
+/// first drawing's dark one; in the looks a soft one in their own dark
+/// (彩铅: the pencil's shading, out from under its front edge).
+struct ConsoleDropShadow: ViewModifier {
+    var style: AppStyle
+    @ViewBuilder func body(content: Content) -> some View {
+        switch style {
+        case .retro:
+            content.shadow(color: .black.opacity(0.6), radius: 28, x: 0, y: 24)
+        case .pencil:
+            content.background(alignment: .bottom) {
+                PencilShadow().opacity(0.55)
+                    .frame(width: HardwareConsole.designWidth * 0.94, height: 72)
+                    .offset(x: 10, y: 36)
+            }
+        case .glass:
+            content.shadow(color: StylePaint.navy.opacity(0.16), radius: 24, x: 0, y: 18)
+        case .white:
+            content.shadow(color: .black.opacity(0.10), radius: 22, x: 0, y: 16)
+        }
     }
 }
 
@@ -555,6 +681,12 @@ struct FullScreenShellSurface: View {
     var finish: ShellFinish
     var upper = false
     var cover = false
+    /// A folding console's lower half (round 33: a look whose light falls
+    /// down across both halves draws its lower part here).
+    var lowerHalf = false
+    /// Round 33: the body in the look in use. The closed lid (`cover`) is
+    /// still drawn the one way.
+    @CurrentStyle private var style
     // (Round 31 b2 drew a rim of a two-tone finish's outer colour round the
     // edge; the display's rounded corners cut it off: gone again. The casing stays edge to edge in
     // the faces' colour; the outer colour is the hinge's. b5: the fine bevel
@@ -562,6 +694,13 @@ struct FullScreenShellSurface: View {
     // 2 pt in) went too: the rounded corners cut it the same way. Nothing
     // is drawn along the edges now; the vignette darkens the corners softly.)
     var body: some View {
+        if style.isDrawn, !cover {
+            StyleBody(style: style, part: upper ? .upper : (lowerHalf ? .lower : .whole))
+        } else {
+            shell
+        }
+    }
+    private var shell: some View {
         ZStack {
             // Casing colour: a broad top-left light, mid tone, deeper bottom-right.
             Rectangle().fill(LinearGradient(stops: [
@@ -620,9 +759,22 @@ enum ScreenPixels {
 
 struct LCDFrame<Content: View>: View {
     @ViewBuilder var content: () -> Content
+    /// Round 33: the rim in the look in use.
+    @CurrentStyle private var style
     // 11-07: MicPointer keeps its arrow and words off it.
     var body: some View { obstacleBody.micPointerObstacle() }
     @ViewBuilder private var obstacleBody: some View {
+        if style.isDrawn {
+            // The picture stands the same 6 points in; no glass over it.
+            content()
+                .overlay { ScreenCorners(style: style).allowsHitTesting(false) }
+                .padding(6)
+                .background { ScreenRim(style: style) }
+        } else {
+            hardwareFrame
+        }
+    }
+    private var hardwareFrame: some View {
         content()
             .overlay {
                 // Glass over the panel: a faint diagonal reflection and a
@@ -648,7 +800,14 @@ struct LCDFrame<Content: View>: View {
     }
 }
 struct SpeakerGrille: View {
+    @CurrentStyle private var style
     var body: some View {
+        Group {
+            if style.isDrawn { StyleGrille(style: style) } else { drilled }
+        }
+        .frame(width: 30, height: 52).accessibilityHidden(true)
+    }
+    private var drilled: some View {
         VStack(spacing: 5) {
             ForEach(0..<5) { row in
                 HStack(spacing: 5) {
@@ -661,20 +820,25 @@ struct SpeakerGrille: View {
                     }
                 }
             }
-        }.frame(width: 30, height: 52).accessibilityHidden(true)
+        }
     }
 }
 struct LED: View {
     var color: Color
     var lit = true
+    @CurrentStyle private var style
     var body: some View {
-        ZStack {
-            Capsule().fill(.black.opacity(0.55))
-            Capsule().fill(lit ? color : Color(white: 0.12)).padding(0.8)
-            Capsule().fill(LinearGradient(colors: [.white.opacity(lit ? 0.55 : 0.18), .clear], startPoint: .top, endPoint: .center)).padding(1.2)
+        if style.isDrawn {
+            StyleLight(style: style, color: color, lit: lit).frame(width: 5, height: 8)
+        } else {
+            ZStack {
+                Capsule().fill(.black.opacity(0.55))
+                Capsule().fill(lit ? color : Color(white: 0.12)).padding(0.8)
+                Capsule().fill(LinearGradient(colors: [.white.opacity(lit ? 0.55 : 0.18), .clear], startPoint: .top, endPoint: .center)).padding(1.2)
+            }
+            .frame(width: 5, height: 8)
+            .shadow(color: lit ? color.opacity(0.7) : .clear, radius: 5)
         }
-        .frame(width: 5, height: 8)
-        .shadow(color: lit ? color.opacity(0.7) : .clear, radius: 5)
     }
 }
 struct HardwareButtonStyle: ButtonStyle {
@@ -701,13 +865,20 @@ struct SmallKey: View {
     var accessibility: String
     /// Width of the touch area (the dome and its label).
     var width = 112.0
+    /// How far above and below its 36 points a touch still takes it, where
+    /// the keys round it leave the room (a finger's 44: ControllerMode).
+    var touchAbove = 0.0
+    var touchBelow = 0.0
     var press: (Bool) -> Void
     @GestureState private var held = false
     /// 手柄样式 圆润: the casing's own plastic, a size larger.
     @Environment(\.controlLook) private var look
+    /// Round 33: the look in use comes before 圆润's plastic.
+    @CurrentStyle private var style
     /// In b67b's render 圆润 on the cover read 「SEL…」: in a narrow
     /// column the soft key's name goes under it.
     private var stacked: Bool {
+        if style.isDrawn { return false }
         if case .soft = look { return width < 84 }
         return false
     }
@@ -715,7 +886,11 @@ struct SmallKey: View {
     var body: some View { obstacleBody.micPointerObstacle() }
     @ViewBuilder private var obstacleBody: some View {
         HStack(spacing: 9) {
-            if case .soft(let finish) = look {
+            if style.isDrawn {
+                StyleDot(style: style, held: held).frame(width: 16, height: 16)
+                Text(title).font(.system(size: 9.5, weight: .semibold)).tracking(0.8).foregroundStyle(style.legend ?? ink)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+            } else if case .soft(let finish) = look {
                 if stacked {
                     VStack(spacing: 2) {
                         SoftKeyFace(shape: Circle(), finish: finish, held: held).frame(width: 26, height: 26)
@@ -738,7 +913,8 @@ struct SmallKey: View {
                     .shadow(color: isLight ? .white.opacity(0.7) : .black.opacity(0.7), radius: 0, y: isLight ? 0.7 : -0.7)
             }
         }
-        .frame(width: width, height: stacked ? 42 : 36, alignment: stacked ? .center : .leading).contentShape(Rectangle())
+        .frame(width: width, height: stacked ? 42 : 36, alignment: stacked ? .center : .leading)
+        .contentShape(TallerTouch(above: touchAbove, below: touchBelow))
         .gesture(DragGesture(minimumDistance: 0).updating($held) { _, state, _ in state = true })
         .onChange(of: held) { _, down in
             press(down)
@@ -762,6 +938,8 @@ struct DepthSlider: View {
     /// Knob travel along the 65-point track (knob 19 high).
     static let travel = 46.0
     @ViewState private var dragStart: Double?
+    /// Round 33: the track, the knob and the print in the look in use.
+    @CurrentStyle private var style
     // 11-07: MicPointer keeps its arrow and words off it.
     var body: some View { obstacleBody.micPointerObstacle() }
     @ViewBuilder private var obstacleBody: some View {
@@ -771,18 +949,23 @@ struct DepthSlider: View {
                 LED(color: Color(red: 0.45, green: 0.8, blue: 1), lit: depth > 0).scaleEffect(0.8)
             }
             ZStack(alignment: .bottom) {
-                Capsule().fill(Color(white: 0.02)).frame(width: 5, height: 65)
-                    .overlay(Capsule().strokeBorder(LinearGradient(colors: [.black, .white.opacity(0.2)], startPoint: .top, endPoint: .bottom), lineWidth: 0.8))
-                RoundedRectangle(cornerRadius: 2.5)
-                    .fill(LinearGradient(colors: [Color(white: 0.46), Color(white: 0.26)], startPoint: .top, endPoint: .bottom))
-                    .frame(width: 13, height: 19)
-                    .overlay(VStack(spacing: 2.5) { ForEach(0..<3) { _ in Capsule().fill(.black.opacity(0.35)).frame(width: 7, height: 1) } })
-                    .raised(RoundedRectangle(cornerRadius: 2.5), light: 0.45, dark: 0.6, lift: 1.5)
-                    .offset(y: -depth * Self.travel)
+                if style.isDrawn {
+                    StyleSliderTrack(style: style)
+                    StyleSliderKnob(style: style).offset(y: -depth * Self.travel)
+                } else {
+                    Capsule().fill(Color(white: 0.02)).frame(width: 5, height: 65)
+                        .overlay(Capsule().strokeBorder(LinearGradient(colors: [.black, .white.opacity(0.2)], startPoint: .top, endPoint: .bottom), lineWidth: 0.8))
+                    RoundedRectangle(cornerRadius: 2.5)
+                        .fill(LinearGradient(colors: [Color(white: 0.46), Color(white: 0.26)], startPoint: .top, endPoint: .bottom))
+                        .frame(width: 13, height: 19)
+                        .overlay(VStack(spacing: 2.5) { ForEach(0..<3) { _ in Capsule().fill(.black.opacity(0.35)).frame(width: 7, height: 1) } })
+                        .raised(RoundedRectangle(cornerRadius: 2.5), light: 0.45, dark: 0.6, lift: 1.5)
+                        .offset(y: -depth * Self.travel)
+                }
             }.frame(height: 65)
             Text("OFF").font(.system(size: 8, weight: .semibold))
         }
-        .foregroundStyle(ink)
+        .foregroundStyle(style.legend ?? ink)
         .padding(.horizontal, 10).contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 0)
             .onChanged { value in
@@ -956,6 +1139,8 @@ struct VolumeSlider: View {
     @ViewState private var shownPress: VolumePress?
     @ViewState private var pressStamp = 0
     @ViewState private var bump = 0.0
+    /// Round 33: the track, the knob and the print in the look in use.
+    @CurrentStyle private var style
     /// The system's own slider lies under the knob (a real iPhone).
     private var systemSlider: Bool {
         #if os(iOS)
@@ -971,16 +1156,23 @@ struct VolumeSlider: View {
             Image(systemName: volume.level == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
                 .font(.system(size: 10, weight: .semibold)).frame(width: 18, height: 13)
             ZStack(alignment: .bottom) {
-                Capsule().fill(Color(white: 0.02)).frame(width: 5, height: 65)
-                    .overlay(Capsule().strokeBorder(LinearGradient(colors: [.black, .white.opacity(0.2)], startPoint: .top, endPoint: .bottom), lineWidth: 0.8))
-                RoundedRectangle(cornerRadius: 2.5)
-                    .fill(LinearGradient(colors: [Color(white: 0.46), Color(white: 0.26)], startPoint: .top, endPoint: .bottom))
-                    .frame(width: 13, height: 19)
-                    .overlay(VStack(spacing: 2.5) { ForEach(0..<3) { _ in Capsule().fill(.black.opacity(0.35)).frame(width: 7, height: 1) } })
-                    .raised(RoundedRectangle(cornerRadius: 2.5), light: 0.45, dark: 0.6, lift: 1.5)
-                    .offset(y: -volume.level * Self.travel + bump)
-                    // Moved by the keys it glides; under a finger it follows.
-                    .animation(dragStart == nil ? .spring(duration: 0.26, bounce: 0.18) : nil, value: volume.level)
+                if style.isDrawn {
+                    StyleSliderTrack(style: style)
+                    StyleSliderKnob(style: style)
+                        .offset(y: -volume.level * Self.travel + bump)
+                        .animation(dragStart == nil ? .spring(duration: 0.26, bounce: 0.18) : nil, value: volume.level)
+                } else {
+                    Capsule().fill(Color(white: 0.02)).frame(width: 5, height: 65)
+                        .overlay(Capsule().strokeBorder(LinearGradient(colors: [.black, .white.opacity(0.2)], startPoint: .top, endPoint: .bottom), lineWidth: 0.8))
+                    RoundedRectangle(cornerRadius: 2.5)
+                        .fill(LinearGradient(colors: [Color(white: 0.46), Color(white: 0.26)], startPoint: .top, endPoint: .bottom))
+                        .frame(width: 13, height: 19)
+                        .overlay(VStack(spacing: 2.5) { ForEach(0..<3) { _ in Capsule().fill(.black.opacity(0.35)).frame(width: 7, height: 1) } })
+                        .raised(RoundedRectangle(cornerRadius: 2.5), light: 0.45, dark: 0.6, lift: 1.5)
+                        .offset(y: -volume.level * Self.travel + bump)
+                        // Moved by the keys it glides; under a finger it follows.
+                        .animation(dragStart == nil ? .spring(duration: 0.26, bounce: 0.18) : nil, value: volume.level)
+                }
             }
             .frame(height: 65)
             // Round 26: the iPhone's own slider under the knob (transparent;
@@ -995,7 +1187,7 @@ struct VolumeSlider: View {
             }
             Text("VOL").font(.system(size: 8, weight: .semibold))
         }
-        .foregroundStyle(ink)
+        .foregroundStyle(style.legend ?? ink)
         .overlay(alignment: .leading) {
             if let shownPress {
                 Text(shownPress.label)
@@ -1076,17 +1268,24 @@ struct MicHole: View {
     var ink: Color
     var haptics = true
     var blowing = false
+    /// How far above and below its 30 points a touch still takes it: a
+    /// finger's 44 where the keys round it leave the room (ControllerMode's
+    /// layouts say where they do not; the drawn console keeps none).
+    var touchAbove = 7.0
+    var touchBelow = 7.0
     var blow: (Bool) -> Void
     @GestureState private var held = false
+    /// Round 33: the hole and its name in the look in use.
+    @CurrentStyle private var style
     var body: some View {
         HStack(spacing: 5) {
-            Circle().fill(.black.opacity(blowing ? 0.9 : 0.6)).frame(width: 4, height: 4)
-                .overlay(Circle().stroke(Palette.mint.opacity(blowing ? 0.7 : 0), lineWidth: 1.5).scaleEffect(blowing ? 3 : 1))
+            Circle().fill((style.ink ?? Color.black).opacity(blowing ? 0.9 : 0.6)).frame(width: 4, height: 4)
+                .overlay(Circle().stroke((style.isDrawn ? StylePaint.accent : Palette.mint).opacity(blowing ? 0.7 : 0), lineWidth: 1.5).scaleEffect(blowing ? 3 : 1))
                 .animation(.easeOut(duration: 0.25), value: blowing)
-            Text("MIC").font(.system(size: 7))
+            Text("MIC").font(.system(size: 7, weight: style.isDrawn ? .semibold : .regular))
         }
-        .foregroundStyle(ink)
-        .frame(width: 64, height: 30).contentShape(Rectangle())
+        .foregroundStyle(style.legend ?? ink)
+        .frame(width: 64, height: 30).contentShape(TallerTouch(above: touchAbove, below: touchBelow))
         // 11-07: where MicPointer's arrow points (MicHoleAnchorKey).
         .transformAnchorPreference(key: MicHoleAnchorKey.self, value: .bounds) { $0.holes.append($1) }
         .gesture(DragGesture(minimumDistance: 0).updating($held) { _, state, _ in state = true })
@@ -1277,16 +1476,29 @@ struct HardwareKey: View {
     var color = Color.white.opacity(0.7)
     var capColor: Color?
     var haptics = true
+    /// How far round its rim a touch still takes it (a key drawn smaller
+    /// than a finger's 44 points: ControllerMode's abxy).
+    var touchOutset = 0.0
     var press: (PadButton, Bool) -> Void
     @GestureState private var held = false
     /// 手柄样式 圆润: the casing's own plastic instead of a dark key.
     @Environment(\.controlLook) private var look
+    /// Round 33: the look in use comes before 圆润's plastic.
+    @CurrentStyle private var style
     // 11-07: MicPointer keeps its arrow and words off it.
     var body: some View { obstacleBody.micPointerObstacle() }
     @ViewBuilder private var obstacleBody: some View {
         GeometryReader { proxy in
             Group {
-                if case .soft(let finish) = look {
+                if style.isDrawn {
+                    ZStack {
+                        StyleKeyFace(style: style, held: held, patch: key.pencil?.colour, turn: key.pencil?.turn ?? 0)
+                        Text(key.rawValue.uppercased())
+                            .font(.system(size: proxy.size.width * 0.34, weight: style.letterWeight))
+                            .foregroundStyle(style.ink ?? Color.black)
+                            .offset(y: held ? 1 : 0)
+                    }
+                } else if case .soft(let finish) = look {
                     ZStack {
                         SoftKeyFace(shape: Circle(), finish: finish, held: held)
                         SoftLetters(text: key.rawValue.uppercased(), finish: finish, size: proxy.size.width * 0.38)
@@ -1296,13 +1508,16 @@ struct HardwareKey: View {
                     hardwareFace(proxy)
                 }
             }
-                .contentShape(Circle())
+                .contentShape(Circle().inset(by: -touchOutset))
                 .gesture(DragGesture(minimumDistance: 0).updating($held) { _, state, _ in state = true })
                 .onChange(of: held) { _, value in
                     press(key, value)
                     ConsoleHaptics.shared.play(.faceButton, value ? .press : .release, enabled: haptics)
                 }
         }
+        // One element for the whole key, whatever its face is drawn with (a
+        // look's face is a letter over outlines and pencil).
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(key.rawValue.uppercased()) 按键").accessibilityAddTraits(.isButton)
         .accessibilityAction { press(key, true); press(key, false) }
         .onDisappear { press(key, false) }
@@ -1325,6 +1540,9 @@ struct AnalogPad: View {
     var haptics = true
     /// The Orbit Garden demo gives the sticks a meaning; a real game does not.
     var demo = true
+    /// How far round its rim a touch still takes it (the C Stick's 40
+    /// points to a finger's 44 in ControllerMode).
+    var touchOutset = 0.0
     var changed: (Point) -> Void
     @GestureState private var translation = CGSize.zero
     @GestureState private var active = false
@@ -1333,6 +1551,8 @@ struct AnalogPad: View {
     @ViewState private var displaced = false
     /// 手柄样式 圆润: the casing's own plastic.
     @Environment(\.controlLook) private var look
+    /// Round 33: the look in use comes before 圆润's plastic.
+    @CurrentStyle private var style
     // 11-07: MicPointer keeps its arrow and words off it.
     var body: some View { obstacleBody.micPointerObstacle() }
     @ViewBuilder private var obstacleBody: some View {
@@ -1342,12 +1562,14 @@ struct AnalogPad: View {
             let magnitude = hypot(translation.width, translation.height)
             let ratio = magnitude > limit ? limit / magnitude : 1
             Group {
-                if case .soft(let finish) = look {
+                if style.isDrawn {
+                    StyleStickFace(style: style, held: active, offset: CGSize(width: translation.width * ratio, height: translation.height * ratio), isCStick: isCStick)
+                } else if case .soft(let finish) = look {
                     SoftStickFace(finish: finish, held: active, offset: CGSize(width: translation.width * ratio, height: translation.height * ratio), isCStick: isCStick)
                 } else {
                     hardwareFace(diameter: diameter, ratio: ratio)
                 }
-            }.contentShape(Circle())
+            }.contentShape(Circle().inset(by: -touchOutset))
                 .gesture(DragGesture(minimumDistance: 0)
                     .updating($translation) { value, state, _ in state = value.translation }
                     .updating($active) { _, state, _ in state = true }
@@ -1371,7 +1593,11 @@ struct AnalogPad: View {
                         atRim = false; displaced = false
                     }
                 }
-        }.accessibilityLabel(isCStick ? (demo ? "小摇杆，拖动移动信标" : "小摇杆") : (demo ? "摇杆，拖动移动飞船" : "摇杆"))
+        }
+        // One element for the whole pad, whatever its face is drawn with (a
+        // look's face is outlines and pencil, with no element of its own).
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(isCStick ? (demo ? "小摇杆，拖动移动信标" : "小摇杆") : (demo ? "摇杆，拖动移动飞船" : "摇杆"))
             .onDisappear { changed(Point(x: 0, y: 0)) }
     }
     private func hardwareFace(diameter: Double, ratio: Double) -> some View {
@@ -1417,12 +1643,16 @@ struct DirectionPad: View {
     @ViewState private var lastKeys: Set<PadButton> = []
     /// 手柄样式 圆润: the casing's own plastic.
     @Environment(\.controlLook) private var look
+    /// Round 33: the look in use comes before 圆润's plastic.
+    @CurrentStyle private var style
     // 11-07: MicPointer keeps its arrow and words off it.
     var body: some View { obstacleBody.micPointerObstacle() }
     @ViewBuilder private var obstacleBody: some View {
         GeometryReader { proxy in
             Group {
-                if case .soft(let finish) = look {
+                if style.isDrawn {
+                    StyleCrossFace(style: style, held: active)
+                } else if case .soft(let finish) = look {
                     SoftCrossFace(finish: finish, held: active)
                 } else {
                     hardwareFace(proxy)

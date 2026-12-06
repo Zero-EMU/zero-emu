@@ -671,11 +671,14 @@ enum ROMImporter {
 
     /// `copy` inside a coordinated read: a file in iCloud Drive or another
     /// file provider is brought down first, and nobody writes it meanwhile.
-    static func copyCoordinated(_ source: URL, into root: URL, progress: ((Double) -> Void)? = nil) throws -> GameRecord {
+    /// `coordinator`: the caller's, to cancel a read still waiting for the
+    /// file to come down; `known`: the library's games by size (ids), see `copy`.
+    static func copyCoordinated(_ source: URL, into root: URL, coordinator: NSFileCoordinator = NSFileCoordinator(),
+                                known: [Int64: Set<String>] = [:], progress: ((Double) -> Void)? = nil) throws -> GameRecord {
         var coordinationError: NSError?
         var result: Result<GameRecord, Error> = .failure(ImportFailure.missingFile)
-        NSFileCoordinator().coordinate(readingItemAt: source, options: [.withoutChanges], error: &coordinationError) { url in
-            result = Result { try copy(url, into: root, progress: progress) }
+        coordinator.coordinate(readingItemAt: source, options: [.withoutChanges], error: &coordinationError) { url in
+            result = Result { try copy(url, into: root, known: known, progress: progress) }
         }
         if let coordinationError { throw coordinationError }
         return try result.get()
@@ -713,6 +716,13 @@ enum ROMImporter {
         #endif
     }
 
+    #if DEBUG
+    /// `--foldarc-slow-import=<ms>` (DEBUG): each chunk copied waits that
+    /// long, so that the UI tests see the library's import bar and its 取消.
+    static let slowImport: UInt32? = ProcessInfo.processInfo.arguments
+        .first { $0.hasPrefix("--foldarc-slow-import=") }
+        .flatMap { UInt32($0.dropFirst("--foldarc-slow-import=".count)) }
+    #endif
     /// A write that failed because the volume is full.
     static func isOutOfSpace(_ error: Error) -> Bool {
         let error = error as NSError
@@ -735,7 +745,7 @@ enum ROMImporter {
     /// A compressed file (Z3DS) is checked through what is inside it and
     /// kept as it is, compressed (the core runs it so). Of a CIA package the
     /// first content — the program — is what is kept, as a .cxi.
-    static func copy(_ source: URL, into root: URL, progress: ((Double) -> Void)? = nil,
+    static func copy(_ source: URL, into root: URL, known: [Int64: Set<String>] = [:], progress: ((Double) -> Void)? = nil,
                      freeSpace: (URL) -> Int64? = ROMImporter.availableCapacity(at:),
                      chunkSize: Int = 1024 * 1024) throws -> GameRecord {
         let fm = FileManager.default
@@ -793,6 +803,26 @@ enum ROMImporter {
         let smdh = (try? SMDH.locate(format: format, header: header, read: read)) ?? nil
         let size = Int64(range.length)
         try input.seek(toOffset: range.offset)
+        // The same size as a game in the library (`known`: ids by size): read
+        // through once, nothing written, for its hash. The same file again
+        // is turned away now — not after a whole copy, and never with "no
+        // space" on a full device for a file that needs none.
+        if let ids = known[size], !ids.isEmpty {
+            var probe = SHA256()
+            var probed: Int64 = 0
+            var shown = -1
+            while probed < size, let chunk = try input.read(upToCount: Int(min(Int64(chunkSize), size - probed))), !chunk.isEmpty {
+                try Task.checkCancellation()
+                probe.update(data: chunk)
+                probed += Int64(chunk.count)
+                if let progress, size > 0 {
+                    let percent = Int(probed * 100 / size)
+                    if percent != shown { shown = percent; progress(Double(min(probed, size)) / Double(size)) }
+                }
+            }
+            if probed == size, ids.contains(probe.finalize().map { String(format: "%02x", $0) }.joined()) { throw ImportFailure.duplicate }
+            try input.seek(toOffset: range.offset)
+        }
         let folder = root.appendingPathComponent("ROMs", isDirectory: true)
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         if let free = freeSpace(folder), free < size { throw ImportFailure.noSpace(size) }
@@ -809,6 +839,9 @@ enum ROMImporter {
         do {
             while total < size, let chunk = try input.read(upToCount: Int(min(Int64(chunkSize), size - total))), !chunk.isEmpty {
                 try Task.checkCancellation()
+                #if DEBUG
+                if let slow = slowImport { usleep(slow * 1000) }
+                #endif
                 hash.update(data: chunk)
                 try output.write(contentsOf: chunk)
                 total += Int64(chunk.count)
@@ -1946,11 +1979,25 @@ struct GoldReelPlan: Equatable, Sendable {
         let digits = Array("0123456789ABCDEF")
         return String((0..<4).map { digits[Int((seed >> UInt64(12 - 4 * $0)) & 0xF)] })
     }
-    /// This device's cartridge: drawn the first time, kept after.
-    static func stored(_ defaults: UserDefaults = .standard) -> GoldReelPlan {
-        if let text = defaults.string(forKey: seedKey), let seed = UInt64(text) { return GoldReelPlan(seed: seed) }
+    /// This device's 金卡带: drawn the first time, kept after.
+    static func stored(_ defaults: UserDefaults = .standard) -> GoldReelPlan { stored(for: .gold, defaults) }
+    /// This device's cartridge of a kind, each its own number and order
+    /// ("每一盘都有自己的编号": the three used to share one): drawn the first
+    /// time, kept after. 金卡带's under the key it always had, so an owner's
+    /// number does not change; 铜 and 银 under their own.
+    static func stored(for cartridge: Cartridge, _ defaults: UserDefaults = .standard) -> GoldReelPlan {
+        let key = cartridge == .gold ? seedKey : seedKey + "." + cartridge.rawValue
+        if let text = defaults.string(forKey: key), let seed = UInt64(text) { return GoldReelPlan(seed: seed) }
+        // 铜 or 银 this device already had while the three shared one number
+        // (CartridgeRecord's date for it is kept): it keeps the number its
+        // 卡带证 showed then, under its own key from now on.
+        if cartridge != .gold, defaults.object(forKey: "FoldArc.cartridge.\(cartridge.rawValue).since") != nil,
+           let text = defaults.string(forKey: seedKey), let seed = UInt64(text) {
+            defaults.set(text, forKey: key)
+            return GoldReelPlan(seed: seed)
+        }
         let seed = UInt64.random(in: 1...UInt64.max)
-        defaults.set(String(seed), forKey: seedKey)
+        defaults.set(String(seed), forKey: key)
         return GoldReelPlan(seed: seed)
     }
 }
@@ -2656,6 +2703,10 @@ struct PencilArt: Equatable, Sendable {
     }
     /// The lid as drawn (the cover's own portrait frame, its hinge on the left).
     static let lid = CGSize(width: 466, height: 678)
+    /// The lid drawn taller for a phone's shut box (PencilBands.lidTall put into its plain panel): as tall as a
+    /// phone's display for its width, the same on both sides (no hinge), its corners rounder (the app lays it under
+    /// the display's own).
+    static let lidTall = CGSize(width: 466, height: 678 + PencilBands.lidTall.total)
     static let letterA = PencilArt("pencilbox-letter-a", 82.71, 82.71, 3.6, 4.5)
     static let letterO = PencilArt("pencilbox-letter-o", 82.71, 82.71, 3.6, 4.5)
     static let letterE = PencilArt("pencilbox-letter-e", 82.71, 82.71, 3.6, 4.5)
@@ -3563,10 +3614,13 @@ enum PencilLayout {
 struct PencilLidPlacement: Equatable {
     let canvas: CGSize
     let rotation: Double
-    static func calculate(size: CGSize, flipped: Bool = false, interfaceRotation: Double? = nil) -> Self {
+    /// `tall`: the taller lid (a phone's shut box, PencilArt.lidTall): it covers what there is (its corners go
+    /// under the display's), where the cover's lid fits in it.
+    static func calculate(size: CGSize, flipped: Bool = false, interfaceRotation: Double? = nil, tall: Bool = false) -> Self {
         guard let turn = interfaceRotation else {
-            let k = min(size.width / PencilArt.lid.width, size.height / PencilArt.lid.height)
-            return Self(canvas: CGSize(width: PencilArt.lid.width * k, height: PencilArt.lid.height * k), rotation: flipped ? 180 : 0)
+            let art = tall ? PencilArt.lidTall : PencilArt.lid
+            let k = tall ? max(size.width / art.width, size.height / art.height) : min(size.width / art.width, size.height / art.height)
+            return Self(canvas: CGSize(width: art.width * k, height: art.height * k), rotation: flipped ? 180 : 0)
         }
         var angle = (-turn + (flipped ? 180 : 0)).truncatingRemainder(dividingBy: 360)
         if angle <= -180 { angle += 360 }
@@ -3574,6 +3628,57 @@ struct PencilLidPlacement: Equatable {
         let across = abs(abs(angle) - 90) < 1
         return Self(canvas: across ? CGSize(width: size.height, height: size.width) : size, rotation: angle)
     }
+    /// A piece's middle is kept as a part of the lid's height as drawn (PencilArt.lid); on the taller lid it is drawn
+    /// through PencilBands.lidTall, so nothing moves on the lid it was put on: where it is drawn (a part of the
+    /// canvas's height), and from there what is kept (in a band: the band's top line).
+    static func drawnY(_ kept: Double, tall: Bool) -> Double {
+        guard tall else { return kept }
+        return PencilBands.lidTall.map(kept * PencilArt.lid.height) / PencilArt.lidTall.height
+    }
+    static func keptY(_ drawn: Double, tall: Bool) -> Double {
+        guard tall else { return drawn }
+        return PencilBands.lidTall.unmap(drawn * PencilArt.lidTall.height) / PencilArt.lid.height
+    }
+}
+
+/// Horizontal bands of new rows put into a drawing, each at a line (points of the drawing as it was) and so high:
+/// a y of the drawing as it was moves down by every band put in at or above it. Back again: between the bands
+/// exactly; inside a band, its top line.
+struct PencilBands: Equatable, Sendable {
+    let lines: [Double]
+    let heights: [Double]
+    static let none = PencilBands(lines: [], heights: [])
+    /// The open box drawn tall (PencilOpenLayout.tall), as tall as a phone's display for its width: paper under the
+    /// lid's top edge (the lid's tags come below the status bar), under the lid's inside, between the rack and the
+    /// wells, through each row of wells, and floor under the wells (the ribbon above the home indicator). The lid's
+    /// two bands are as high as the box's four: the hinge stays the middle.
+    static let openTall = PencilBands(lines: [22, 440, 731, 810, 888, 926], heights: [94, 156, 12, 88, 90, 60])
+    /// The shut lid drawn tall (PencilArt.lidTall): one band above its latch, one below, the latch still half way.
+    static let lidTall = PencilBands(lines: [230, 405], heights: [165, 166])
+    var total: Double { heights.reduce(0, +) }
+    func map(_ y: Double) -> Double {
+        var out = y
+        for (line, height) in zip(lines, heights) where y >= line { out += height }
+        return out
+    }
+    func unmap(_ y: Double) -> Double {
+        var shift = 0.0
+        for (line, height) in zip(lines, heights) {
+            let top = line + shift
+            if y < top { break }
+            if y < top + height { return line }
+            shift += height
+        }
+        return y - shift
+    }
+    /// A rect: its top and its foot each moved (a band inside it makes it taller).
+    func map(_ r: CGRect) -> CGRect {
+        let top = map(Double(r.minY))
+        return CGRect(x: Double(r.minX), y: top, width: Double(r.width), height: map(Double(r.maxY)) - top)
+    }
+    /// A picture's rect: moved by its top, its size kept.
+    func moved(_ r: CGRect) -> CGRect { CGRect(x: Double(r.minX), y: map(Double(r.minY)), width: Double(r.width), height: Double(r.height)) }
+    func map(_ p: CGPoint) -> CGPoint { CGPoint(x: Double(p.x), y: map(Double(p.y))) }
 }
 
 /// The box open over the whole inner display (PencilBoxOpen): where each
@@ -3662,6 +3767,17 @@ struct PencilOpenLayout: Sendable {
     let shavings: CGRect
     /// The rack stood up: where its nine holes are (a pencil of each colour has its own, PencilTool.hole).
     let rackHoles: [CGPoint]
+    /// The bands of rows this drawing has over the upright one (only the tall one has any): its y for an upright y.
+    var bands: PencilBands = .none
+
+    var isTall: Bool { !bands.lines.isEmpty }
+    /// A y of the upright drawing in this one; a rect of the upright drawing (its top and foot), and a picture's
+    /// (moved by its top, its size kept). Held across: as it is.
+    func y(_ upright: Double) -> Double { bands.map(upright) }
+    func rect(_ upright: CGRect) -> CGRect { bands.map(upright) }
+    func moved(_ upright: CGRect) -> CGRect { bands.moved(upright) }
+    /// Held upright (and tall): the middle of the hinge, between the lid's inside above and the box below.
+    var hinge: Double { y(Double(Self.upright.size.height) / 2) }
 
     static let upright = PencilOpenLayout(
         size: CGSize(width: 669, height: 951), background: "pencilbox-open.jpg", strapsFile: "pencilbox-open-straps.png",
@@ -3757,6 +3873,40 @@ struct PencilOpenLayout: Sendable {
         hole: CGPoint(x: 853, y: 509), shavings: CGRect(x: 844, y: 556, width: 64, height: 56),
         rackHoles: (0..<9).map { CGPoint(x: 784.5, y: 438 - 46.75 * Double($0)) })
 
+    /// A phone held upright, its display taller than the upright drawing: the upright drawing with bands of rows
+    /// put in (PencilBands.openTall: under the lid's top edge, under the lid's inside, between the rack and the
+    /// wells, through each row of wells, under the wells), 669 × 1451, the hinge still the middle. Every y is the
+    /// upright one's through the bands; the wells are taller, so what lies in them is a little larger.
+    static let tall: PencilOpenLayout = {
+        let u = PencilOpenLayout.upright, b = PencilBands.openTall
+        // (each well's things larger by its own measure: the wells are no wider, only taller)
+        let topGrowth = [1.0, 1.1, 1.2, 1.12, 1.0, 1.15, 1.2, 1.2]
+        func grown(_ wells: [[Spot]], _ by: [Double]) -> [[Spot]] {
+            zip(wells, by).map { spots, k in spots.map { Spot(thing: $0.thing, dx: $0.dx, dy: $0.dy * k, turn: $0.turn, u: $0.u * k) } }
+        }
+        let lowerGrowth = [Double](repeating: 1.15, count: u.wells.count)
+        return PencilOpenLayout(
+            size: CGSize(width: Double(u.size.width), height: b.map(Double(u.size.height))), background: "pencilbox-open-tall.jpg",
+            strapsFile: u.strapsFile,
+            wells: u.wells.map { b.map($0) },
+            spots: grown(u.spots, topGrowth),
+            lower: u.lower.map { grown($0, lowerGrowth) },
+            slots: u.slots.map { Slot(x: $0.x, y: b.map($0.y), turn: $0.turn) },
+            straps: b.moved(u.straps),
+            // (the latch stays up under the phone's status bar; what a finger takes reaches down to its tag)
+            back: b.moved(u.back), lidTag: b.moved(u.lidTag), latch: b.moved(u.latch).union(b.moved(u.lidTag)),
+            lidReach: b.map(u.lidReach), lidOutside: b.map(u.lidOutside),
+            photo: b.moved(u.photo), notes: b.moved(u.notes), write: b.moved(u.write), ribbon: b.moved(u.ribbon),
+            strapsHint: b.map(u.strapsHint), strapScale: u.strapScale, pageDots: b.map(u.pageDots), toast: b.map(u.toast),
+            rack: b.moved(u.rack), rackFile: u.rackFile, rackUpFile: u.rackUpFile,
+            button: b.map(u.button),
+            strapLines: u.strapLines.map { b.map($0) }, strapX0: u.strapX0, strapX1: u.strapX1, strapH: u.strapH,
+            toolsAcross: false, toolScale: u.toolScale, toolBack: u.toolBack, rulerLine: b.map(u.rulerLine), grooveLines: u.grooveLines.map { b.map($0) },
+            hole: b.map(u.hole), shavings: b.moved(u.shavings),
+            rackHoles: u.rackHoles.map { b.map($0) },
+            bands: b)
+    }()
+
     /// The tray's layers, and what each well holds on one (the same in both drawings).
     static var trays: Int { 1 + upright.lower.count }
     func spots(layer: Int) -> [[Spot]] { layer <= 0 || lower.isEmpty ? spots : lower[min(layer, lower.count) - 1] }
@@ -3810,7 +3960,16 @@ struct PencilOpenPlacement: Equatable {
     let k: Double
     let across: Bool
     let center: CGPoint
-    var layout: PencilOpenLayout { across ? .across : .upright }
+    /// A phone held upright, its display tall enough: the tall drawing (PencilOpenLayout.tall).
+    var tall = false
+    /// The tall drawing covering the display, edge to edge (its corners go under the display's own): a display
+    /// as tall as the drawing, give or take a little (an iPhone with Face ID). A squatter one has it whole in it.
+    var fills = false
+    var layout: PencilOpenLayout { across ? .across : (tall ? .tall : .upright) }
+    /// How much taller than wide a display (no fold) has to be for the tall drawing.
+    static let tallAspect = 1.55
+    /// ... and to be covered by it.
+    static let fillAspect = 2.0
     static func calculate(size: CGSize, fold: CGRect?) -> Self {
         // (In both drawings the hinge is the middle: on the fold's middle.)
         if let fold, fold.width > 0, fold.height > 0 {
@@ -3820,6 +3979,12 @@ struct PencilOpenPlacement: Equatable {
             return Self(k: size.height / PencilOpenLayout.across.size.height, across: true, center: CGPoint(x: fold.midX, y: size.height / 2))
         }
         let across = size.width > size.height
+        if fold == nil, !across, size.width > 0, size.height / size.width >= tallAspect {
+            let art = PencilOpenLayout.tall.size
+            let fills = size.height / size.width >= fillAspect
+            let k = fills ? max(size.width / art.width, size.height / art.height) : min(size.width / art.width, size.height / art.height)
+            return Self(k: k, across: false, center: CGPoint(x: size.width / 2, y: size.height / 2), tall: true, fills: fills)
+        }
         let art = across ? PencilOpenLayout.across.size : PencilOpenLayout.upright.size
         let k = min(size.width / art.width, size.height / art.height)
         return Self(k: k, across: across, center: CGPoint(x: size.width / 2, y: size.height / 2))
@@ -4094,9 +4259,9 @@ enum PencilBoxStyle: String, CaseIterable, Identifiable, Sendable {
     }
     /// The box's own pictures (the things in it are every style's, and so is the red button).
     static let boxFiles: Set<String> = [
-        "pencilbox-open.jpg", "pencilbox-across.jpg", "pencilbox-open-straps.png", "pencilbox-across-straps.png",
+        "pencilbox-open.jpg", "pencilbox-open-tall.jpg", "pencilbox-across.jpg", "pencilbox-open-straps.png", "pencilbox-across-straps.png",
         "pencilbox-open-rack.png", "pencilbox-open-rack-up.png", "pencilbox-across-rack.png", "pencilbox-across-rack-up.png",
-        "pencilbox-lid.jpg", "pencilbox-lid-inside.jpg", "pencilbox-tray.jpg", "pencilbox-icon-open.png", "pencilbox-icon-closed.png",
+        "pencilbox-lid.jpg", "pencilbox-lid-tall.jpg", "pencilbox-lid-inside.jpg", "pencilbox-tray.jpg", "pencilbox-icon-open.png", "pencilbox-icon-closed.png",
         "pencilbox-strap-band.png", "pencilbox-strap-end.png",
     ]
     /// Those whose colour changes, each with a mask beside it (the straps keep theirs).

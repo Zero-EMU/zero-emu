@@ -273,10 +273,19 @@ final class CurtainUIView: UIView {
     /// never stands still between the two (round 24: the console going on
     /// growing as the game comes up, the game moving off as the library
     /// comes back). False if none could be taken.
-    func coverWithPicture(whitenAfter delay: Double, drift: CGFloat) -> Bool {
+    /// `phone`: the picture is of the phone's own console (掌机模式 on an
+    /// iPhone with no hinge, PhoneConsoleLayout) or of the library's console
+    /// brought up to it — it drifts about the middle of that console's upper
+    /// screen, which so stays where it is on both sides of the change.
+    func coverWithPicture(whitenAfter delay: Double, drift: CGFloat, phone: Bool = false) -> Bool {
         guard let window, let shot = window.snapshotView(afterScreenUpdates: false) else { return false }
         dropPicture()
         stamp += 1
+        if phone, window.bounds.height > 0, PhoneConsoleLayout.suits(window.bounds.size) {
+            let console = PhoneConsoleLayout.calculate(size: window.bounds.size, top: Double(window.safeAreaInsets.top), bottom: Double(window.safeAreaInsets.bottom))
+            // (Before the frame is set: the frame then places the picture as before.)
+            shot.layer.anchorPoint = CGPoint(x: 0.5, y: console.upper.midY / window.bounds.height)
+        }
         shot.frame = convert(window.bounds, from: window)
         shot.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addSubview(shot)
@@ -386,9 +395,9 @@ struct SplashCurtain: UIViewControllerRepresentable {
     /// (round 24): the change under it then dissolves from that picture.
     /// The picture whitens if the change keeps it up longer than `whitenAfter`.
     /// False when no picture could be taken (raise it white then).
-    func coverWithPicture(whitenAfter delay: Double = 0.9, drift: Double = 1) -> Bool {
+    func coverWithPicture(whitenAfter delay: Double = 0.9, drift: Double = 1, phone: Bool = false) -> Bool {
         #if os(iOS)
-        guard let view = CurtainUIView.current, view.coverWithPicture(whitenAfter: delay, drift: CGFloat(drift)) else { return false }
+        guard let view = CurtainUIView.current, view.coverWithPicture(whitenAfter: delay, drift: CGFloat(drift), phone: phone) else { return false }
         fade = 0
         self.delay = 0
         if !up { up = true }
@@ -495,7 +504,9 @@ final class MainThreadWatch: @unchecked Sendable {
             guard self.timer == nil else { return }
             let timer = DispatchSource.makeTimerSource(queue: self.queue)
             timer.schedule(deadline: .now() + 1, repeating: .milliseconds(50))
-            timer.setEventHandler { [weak self] in
+            // (`= self`, written out: the queue's closure around this one holds the watch, which
+            // lives as long as the app does; said so, the compiler no longer remarks on it.)
+            timer.setEventHandler { [weak self = self] in
                 guard let self, !self.waiting else { return }
                 self.waiting = true
                 let asked = CACurrentMediaTime()
@@ -640,6 +651,10 @@ final class TouchProbeWindow: UIWindow {
                 delegate.install(in: scene, urls: [])
             }
         }
+        // Whether the system lets this app show several windows (the scene
+        // manifest and the device: the iPhone Duo's inner display can), in the
+        // log: a second one is closed again (FoldArcSceneDelegate.install).
+        NSLog("[scene] several windows allowed: %@", UIApplication.shared.supportsMultipleScenes ? "yes" : "no")
         return true
     }
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
@@ -664,6 +679,10 @@ final class TouchProbeWindow: UIWindow {
 
 @MainActor final class FoldArcSceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
+    /// A second window of the app, being closed again (install): its
+    /// comings and goings are not the app's (AppScenePhase drives the first
+    /// window's game: pausing it, saving where it is).
+    private var closingAgain = false
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         // 11-05: a launch from a Home Screen quick action (read by
@@ -680,6 +699,24 @@ final class TouchProbeWindow: UIWindow {
     func install(in scene: UIScene, urls: [URL]) {
         ExternalDocumentInbox.shared.receive(urls)
         guard window == nil, let windowScene = scene as? UIWindowScene else { return }
+        // A second window of the app: the iPhone Duo's inner display opens
+        // one beside the first for an app whose scene manifest allows several
+        // (the generated one does). One console runs at a time — every
+        // play view's session drives the one core (FALibretroCore.shared) and
+        // the same save files — so it is closed again and the first window
+        // comes forward. Files handed to it went to the inbox above.
+        if windowScene.session.role == .windowApplication, let first = Self.windowSceneShown(besides: windowScene) {
+            closingAgain = true
+            OrientationTrace.shared.event("a second window opened: closed again, the first brought forward")
+            NSLog("[scene] a second window opened: closed again, the first brought forward")
+            DispatchQueue.main.async {
+                UIApplication.shared.activateSceneSession(for: UISceneSessionActivationRequest(session: first.session))
+                UIApplication.shared.requestSceneSessionDestruction(windowScene.session, options: nil) { error in
+                    NSLog("[scene] the second window could not be closed: %@", error.localizedDescription)
+                }
+            }
+            return
+        }
         if CoverOrientationPolicy.shared.isOnCoverDisplay(windowScene) {
             DisplayRoleMonitor.shared.launchedOnCover = true
             OrientationTrace.shared.event("scene created on the cover display")
@@ -690,15 +727,27 @@ final class TouchProbeWindow: UIWindow {
         let window = UIWindow(windowScene: windowScene)
         #endif
         window.backgroundColor = UIColor(SplashView.background)
+        // (The keyboard of the look stored, before any text field is shown.)
+        KeyboardLook.follow(AppStyle.stored)
         window.rootViewController = FoldArcRootController(rootView: AnyView(LibraryView().preferredColorScheme(.dark)))
         self.window = window
         window.makeKeyAndVisible()
         OrientationTrace.shared.event("scene window installed io=\(OrientationFormat.orientation(windowScene.effectiveGeometry.interfaceOrientation)) screen=\(OrientationFormat.screen(windowScene.screen))")
     }
+    /// Another of the app's own windows, already showing the library or a
+    /// game (not a TV's scene, nor the camera's on the cover).
+    private static func windowSceneShown(besides scene: UIWindowScene) -> UIWindowScene? {
+        for other in UIApplication.shared.connectedScenes where other !== scene && other.session.role == .windowApplication {
+            guard let shown = other as? UIWindowScene, (shown.delegate as? FoldArcSceneDelegate)?.window != nil else { continue }
+            return shown
+        }
+        return nil
+    }
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
         ExternalDocumentInbox.shared.receive(URLContexts.map(\.url))
     }
     func sceneDidBecomeActive(_ scene: UIScene) {
+        guard !closingAgain else { return }
         AppScenePhase.shared.phase = .active; LastRun.note("active")
         // Zero EMU Pro: asked again whenever the app comes forward (a
         // subscription can have run out, or been bought on another device).
@@ -706,9 +755,10 @@ final class TouchProbeWindow: UIWindow {
         // 存档同步 (round 31): what changed elsewhere, before playing.
         SaveSyncModel.shared.syncSoon("active")
     }
-    func sceneWillResignActive(_ scene: UIScene) { AppScenePhase.shared.phase = .inactive }
-    func sceneWillEnterForeground(_ scene: UIScene) { AppScenePhase.shared.phase = .inactive }
+    func sceneWillResignActive(_ scene: UIScene) { if !closingAgain { AppScenePhase.shared.phase = .inactive } }
+    func sceneWillEnterForeground(_ scene: UIScene) { if !closingAgain { AppScenePhase.shared.phase = .inactive } }
     func sceneDidEnterBackground(_ scene: UIScene) {
+        guard !closingAgain else { return }
         AppScenePhase.shared.phase = .background; LastRun.note("background")
         SaveSyncModel.shared.syncNow("background")
         // The quick actions on the icon follow 游戏记录 (11-05).
@@ -1661,11 +1711,21 @@ struct LibraryView: View {
     /// (PlayView.playsOnCover).
     private var startsOnCover: Bool {
         #if os(iOS)
+        #if DEBUG
+        if Self.coverShellForTests { return false }
+        #endif
         return deviceLidClosed != nil && displayRole.libraryOnCover
         #else
         return false
         #endif
     }
+
+    #if DEBUG
+    /// `--foldarc-cover-shell`: what is started on the cover sleeps under the
+    /// console's shell instead of playing there (the UI tests' way to the
+    /// shell with the lid kept shut: its pull-down's ‹, PS-01).
+    private static let coverShellForTests = ProcessInfo.processInfo.arguments.contains("--foldarc-cover-shell")
+    #endif
 
     /// How long the logo stays up at least; how long we wait for the first
     /// hinge report before assuming a single-display device; and how long
@@ -1681,6 +1741,11 @@ struct LibraryView: View {
     /// hinge never does and shows the library once `splashTimeout` has run
     /// out, so it has it built meanwhile, as before round 22.
     private static let hingeGrace: Duration = .milliseconds(400)
+    /// The hinge has reported on this device (ever), and how many launches
+    /// waited for it in vain: a phone with no hinge, once it has waited out
+    /// one launch, keeps its logo only `splashMinimum` from then on.
+    static let hingeSeenKey = "FoldArc.hinge.seen"
+    static let hingeSilentKey = "FoldArc.hinge.silentLaunches"
     private static let splashSettle: Duration = .milliseconds(600)
     /// Longest the splash waits, after the first hinge report, for the cover
     /// window to leave landscape (the 10-27 trace needed ~0.9 s on a slow
@@ -1858,7 +1923,16 @@ struct LibraryView: View {
                     libraryAllowed = true
                     OrientationTrace.shared.event("splash: no hinge report after 0.4 s, library built under the logo")
                 }
-                try? await Task.sleep(for: LibraryView.splashTimeout - LibraryView.hingeGrace)
+                // A phone that has never heard its hinge, over a launch that
+                // waited for it, has none: it is not kept on the logo for the
+                // whole wait at every start (a Duo reports within a fraction
+                // of a second, and has said so once: hingeSeenKey).
+                let silent = !UserDefaults.standard.bool(forKey: LibraryView.hingeSeenKey)
+                    && UserDefaults.standard.integer(forKey: LibraryView.hingeSilentKey) >= 1
+                try? await Task.sleep(for: (silent ? LibraryView.splashMinimum : LibraryView.splashTimeout) - LibraryView.hingeGrace)
+                if deviceLidClosed == nil, !UserDefaults.standard.bool(forKey: LibraryView.hingeSeenKey) {
+                    UserDefaults.standard.set(UserDefaults.standard.integer(forKey: LibraryView.hingeSilentKey) + 1, forKey: LibraryView.hingeSilentKey)
+                }
             }
             #endif
             // No hinge report by now: not a Duo, or the hinge is silent.
@@ -1875,6 +1949,7 @@ struct LibraryView: View {
             #endif
             let firstHardwareReport = deviceLidClosed == nil && closed != nil
             deviceLidClosed = closed
+            if firstHardwareReport, !UserDefaults.standard.bool(forKey: Self.hingeSeenKey) { UserDefaults.standard.set(true, forKey: Self.hingeSeenKey) }
             // On Duo the first foreground display is already the handheld
             // when this launch goes into software (round 23: the card in a
             // set-up console; before, the demo, always). Subsequent hinge
@@ -1945,6 +2020,9 @@ struct LibraryView: View {
                 let album = stage.albumOnly, inAlbum = stage.phase == .album
                 OrientationTrace.shared.event("library: lid closed with the \(album ? "album" : "camera") on, the \(inAlbum ? "album" : "camera") on the cover")
                 NSLog("[camera] lid shut over the library's camera: the cover's deck%@", inAlbum ? " (its album)" : "")
+                // (A video is kept and said on the cover; 冲洗 goes on in the
+                // cover's album — a drawing is kept by close() itself.)
+                stage.handOver()
                 stage.close()
                 selected = nil
                 consoleApp = album ? .album : .camera
@@ -2008,7 +2086,18 @@ struct LibraryView: View {
             guard let request else { return }
             Task { @MainActor in
                 HomeScreenShortcuts.shared.pending = nil
-                guard !showingDemo else { NSLog("[shortcuts] %@: a software is up, not started", request.id); return }
+                guard !showingDemo else {
+                    // PS-22: not closed for the other one; the menu over it says why nothing else opened.
+                    NSLog("[shortcuts] %@: a software is up, not started", request.id)
+                    let wanted: String
+                    switch HomeScreenShortcuts.plan(for: request, games: library.games, root: Storage.root) {
+                    case .demo?: wanted = "Orbit Garden"
+                    case .game(let file, _)?: wanted = library.games.first { ConsoleHomeProgram.file(for: $0).standardizedFileURL == file.standardizedFileURL }?.title ?? ""
+                    default: wanted = ""
+                    }
+                    NotificationCenter.default.post(name: .foldArcQuickActionWhilePlaying, object: wanted)
+                    return
+                }
                 guard ConsoleSettings.shared.setupDone else { NSLog("[shortcuts] %@: the console is not set up yet", request.id); return }
                 switch HomeScreenShortcuts.plan(for: request, games: library.games, root: Storage.root) {
                 case .demo?:
@@ -2091,7 +2180,9 @@ struct LibraryView: View {
         // that long to come up (相机 909 ms in round 25; the console's menu
         // longer, and its picture went white for 0.3 s): those hold the
         // picture up to 1.7 s instead.
-        let pictured = curtain.coverWithPicture(whitenAfter: whitenAfter, drift: 1.045)
+        // (Brought up to the phone's own console, ConsoleStage.phoneFramed:
+        // the picture goes on growing about that console's upper screen.)
+        let pictured = curtain.coverWithPicture(whitenAfter: whitenAfter, drift: 1.045, phone: ConsoleStage.phoneFramed)
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
@@ -2108,7 +2199,7 @@ struct LibraryView: View {
         // Round 32: after POWER the software's last frames ride down on the
         // console (ConsoleStage.handoff), so the picture is given longer
         // before it would whiten: the change should be seen whole.
-        if curtain.coverWithPicture(whitenAfter: ConsoleStage.handoff == nil ? 0.9 : 2.2, drift: 0.965) {
+        if curtain.coverWithPicture(whitenAfter: ConsoleStage.handoff == nil ? 0.9 : 2.2, drift: 0.965, phone: ConsoleStage.phoneFramed) {
             FrameMeter.shared.begin("close.swap")
             var transaction = Transaction()
             transaction.disablesAnimations = true
@@ -2151,7 +2242,9 @@ struct LibraryView: View {
         coreGame = file
         resumeGame = resume
         consoleApp = nil
-        selected = nil
+        // (`selected` is kept: the card in the middle of the shelf when the
+        // game started is in the middle again when the library comes back,
+        // not the first card of a long shelf.)
         showingDemo = true
     }
     /// What the console's menu, full size on the handheld, opens (round 26):
@@ -2177,7 +2270,8 @@ struct LibraryView: View {
                 }
                 guard AzaharSession.isCoreAvailable, let game = library.games.first(where: { $0.id == id }) else { return }
                 let file = ConsoleHomeProgram.file(for: game)
-                if action == .restart { SaveStates.removeResume(for: file) }
+                // PS-09: 重新开始 keeps 继续上次 until the new start saves its
+                // own (a touch beside 继续上次 took it at once).
                 curtainSwap { launch(file, resume: action == .resume) }
             case .camera, .album, .settings, .importFiles, .activity, .theme, .manual, .modes, .pictureFrame, .tinBox:
                 // Round 31: the play view opens these in place and does not
@@ -2245,7 +2339,7 @@ struct LibraryView: View {
         if showingDemo && coreGame == nil {
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(60))
-                ConsoleStage.warmUp(finish: ShellFinish(rawValue: UserDefaults.standard.string(forKey: "foldarc.finish") ?? "") ?? .aqua)
+                ConsoleStage.warmUp(finish: ShellFinish.library(UserDefaults.standard.string(forKey: "foldarc.finish"), style: AppStyle.stored))
             }
         }
         #endif

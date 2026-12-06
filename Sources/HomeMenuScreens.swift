@@ -47,13 +47,32 @@ struct HomeMenuContext {
 /// live picture, and the key prompts.
 struct HomeMenuTopScreen: View {
     var ctx: HomeMenuContext
+    /// Under one of HOME's pages (B goes back), not the menu (B lets go of
+    /// the cursor).
+    var pages = false
+    @ObservedObject private var battery = BatteryLight.shared
+    @CurrentStyle private var style
     var body: some View {
         GeometryReader { proxy in
             let s = max(0.55, min(1, proxy.size.width / 440))
             ZStack {
                 SystemMenuBackdrop()
                 VStack(spacing: 0) {
-                    MenuStatusStrip(s: s, title: "HOME", trailing: ctx.mode.wrappedValue.title, showsPercent: true)
+                    if style.isDrawn {
+                        // DC-07: the menu's own strip (主菜单, the date and the
+                        // time), as on its upper screen with any other tile
+                        // chosen, at the size it is drawn there.
+                        TimelineView(.everyMinute) { context in
+                            ConsoleHomeStatusBar(title: String(localized: "主菜单"), minute: Int(context.date.timeIntervalSince1970 / 60),
+                                                 battery: battery.level, charging: battery.pluggedIn)
+                                .frame(width: 500, height: 30)
+                                .scaleEffect(proxy.size.width / 500, anchor: .topLeading)
+                                .frame(width: proxy.size.width, height: 30 * proxy.size.width / 500, alignment: .topLeading)
+                        }
+                    } else {
+                        // The first look keeps its strip as it always was.
+                        MenuStatusStrip(s: s, title: "HOME", trailing: ctx.mode.wrappedValue.title, showsPercent: true)
+                    }
                     Spacer(minLength: 0)
                     HStack(alignment: .center, spacing: 14 * s) {
                         ctx.screen
@@ -88,7 +107,7 @@ struct HomeMenuTopScreen: View {
                                 .lineLimit(4).fixedSize(horizontal: false, vertical: true)
                             HStack(spacing: 5 * s) {
                                 if ctx.paused {
-                                    Text("PAUSED").font(.system(size: 7.5 * s, weight: .bold, design: .monospaced))
+                                    Text(style.isDrawn ? String(localized: "PAUSED") : "PAUSED").font(.system(size: 7.5 * s, weight: .bold, design: .monospaced))
                                         .padding(.horizontal, 6 * s).padding(.vertical, 2.5 * s)
                                         .foregroundStyle(.white).background(SystemMenuStyle.ink, in: Capsule())
                                 }
@@ -104,7 +123,8 @@ struct HomeMenuTopScreen: View {
                     HStack(spacing: 12 * s) {
                         MenuKeyHint(key: "✚", text: String(localized: "移动"), s: s)
                         MenuKeyHint(key: "A", text: String(localized: "决定"), s: s)
-                        MenuKeyHint(key: "B", text: String(localized: "返回"), s: s)
+                        // (DC-07: on the menu B lets go of the cursor.)
+                        MenuKeyHint(key: "B", text: pages ? String(localized: "返回") : String(localized: "取消选择"), s: s)
                         MenuKeyHint(key: "HOME", text: ctx.isDemo ? String(localized: "继续演示") : String(localized: "继续游戏"), s: s)
                     }
                     .padding(.bottom, 6 * s)
@@ -498,10 +518,11 @@ private struct HomeCloseDialog: View {
                 .onTapGesture { ctx.confirmingClose.wrappedValue = false }
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 8 * s) {
-                Text("关闭软件？").font(.system(size: 12 * s, weight: .bold, design: .rounded))
-                Text("未保存的进度会丢失。关闭后回到游戏库。").font(.system(size: 9 * s)).foregroundStyle(SystemMenuStyle.inkSoft)
+                Text("关闭软件？").font(.system(size: AppMetrics.text(12, s), weight: .bold, design: .rounded))
+                Text("未保存的进度会丢失。关闭后回到游戏库。").font(.system(size: AppMetrics.text(9, s))).foregroundStyle(SystemMenuStyle.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 8 * s) {
+                // Two buttons a finger high, apart enough not to take one for the other.
+                HStack(spacing: max(12, 8 * s)) {
                     dialogButton("取消", id: "close.cancel", color: SystemMenuStyle.inkSoft, identifier: "close-cancel") { ctx.confirmingClose.wrappedValue = false }
                     dialogButton("关闭软件", id: "close.confirm", color: SystemMenuStyle.stop, identifier: "close-confirm", action: ctx.confirmClose)
                 }
@@ -518,8 +539,9 @@ private struct HomeCloseDialog: View {
     }
     private func dialogButton(_ title: String, id: String, color: Color, identifier: String, action: @escaping () -> Void) -> some View {
         Button { model.focus = id; action() } label: {
-            Text(title).font(.system(size: 10 * s, weight: .bold, design: .rounded)).foregroundStyle(.white)
+            Text(title).font(.system(size: AppMetrics.text(10, s), weight: .bold, design: .rounded)).foregroundStyle(.white)
                 .padding(.horizontal, 12 * s).padding(.vertical, 6 * s)
+                .frame(minHeight: AppMetrics.touch)
                 .background(color, in: Capsule())
                 .overlay { if model.focus == id { MenuCursorRing(shape: Capsule(), s: s, color: .white) } }
         }

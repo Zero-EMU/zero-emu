@@ -341,6 +341,10 @@ enum OrientationFormat {
     var launchedOnCover = false
     var coverSettled: Bool { displaySettled && isOuter == true }
     var innerSettled: Bool { displaySettled && isOuter == false }
+    /// Zero EMU on the cover display now: play's window there, or — no game
+    /// holding the window — the library there. Words that speak of the Duo
+    /// open or shut go by it (I-32), not by the hinge alone.
+    var onCover: Bool { isOuter ?? libraryOnCover }
     static let coverTargetRotation: Double = 0
     static let settleDelay: Duration = .milliseconds(150)
     static let settleCap: TimeInterval = 1.5

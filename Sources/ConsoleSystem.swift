@@ -1996,7 +1996,8 @@ final class SaveSyncStop: @unchecked Sendable {
     /// contents as they are, so nothing is copied again).
     /// 11-07: in English, the same on every device; it was
     /// 「Zero EMU 存档」 (from 11-07 afternoon) and 「FoldArc 存档」 before.
-    static let folderName = "Zero EMU Saves"
+    /// (`nonisolated`: a constant, read by the backup's own functions off the main actor too.)
+    nonisolated static let folderName = "Zero EMU Saves"
     static let oldFolderNames = ["Zero EMU 存档", "FoldArc 存档"]
     /// Files › Zero EMU › Conflicts (the old 「存档冲突」 renamed, and in it
     /// each run's 「同步删掉的」 → Deleted by Sync).
@@ -2100,6 +2101,32 @@ final class SaveSyncStop: @unchecked Sendable {
         UserDefaults.standard.set(on, forKey: Self.enabledKey)
         NSLog("[sync] %@", on ? "on" : "off")
         if on { syncNow("turned on") }
+    }
+    /// 格式化: 存档同步 off and all it was set up with forgotten — where the
+    /// saves went, the folder picked, the games left out, the last runs'
+    /// notes, deletions waiting to go — as on a console never set up, so
+    /// that nothing deleted here comes back from the other side. What is
+    /// there is not touched (set up again, it can bring it back, on purpose).
+    func forgetAll() {
+        if running { stopper.request(true) }
+        pending?.cancel()
+        pending = nil
+        enabled = false
+        let defaults = UserDefaults.standard
+        for key in [Self.enabledKey, Self.placeKey, Self.bookmarkKey, Self.folderNameKey, Self.lastKey, Self.leftOutKey, Self.folderTagKey] {
+            defaults.removeObject(forKey: key)
+        }
+        place = .folder
+        folderName = nil
+        lastSync = nil
+        lastReport = nil
+        problem = nil
+        leftOut = []
+        let manager = FileManager.default
+        let kept = (try? manager.contentsOfDirectory(at: Storage.root, includingPropertiesForKeys: nil)) ?? []
+        for file in kept where file.lastPathComponent.hasPrefix("save-sync-index-") { try? manager.removeItem(at: file) }
+        try? manager.removeItem(at: Self.pendingDeletions)
+        NSLog("[sync] off and forgotten (format)")
     }
     /// A folder picked in the Files picker (security-scoped): kept as a
     /// bookmark for the next launches.

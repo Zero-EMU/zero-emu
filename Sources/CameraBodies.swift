@@ -1866,7 +1866,7 @@ enum CameraShell: String, Sendable {
         case .console: return String(localized: "掌机")
         case .pocket: return String(localized: "数码卡片机")
         case .disposable: return String(localized: "一次性相机")
-        case .instant: return String(localized: "拍立得")
+        case .instant: return String(localized: "即显相机")
         case .camcorder: return String(localized: "摄像机")
         case .keyPhone: return String(localized: "翻盖手机")
         case .compact: return String(localized: "胶片机")
@@ -2032,7 +2032,9 @@ enum CameraBodySamples {
     private static let queue = DispatchQueue(label: "foldarc.camera.samples", qos: .userInitiated)
     private static let context = CIContext(options: [.cacheIntermediates: false, .workingColorSpace: CameraLook.colorSpace, .outputColorSpace: CameraLook.colorSpace])
 
-    static func make(from plain: CGImage, each: @escaping @Sendable (CameraBody, CGImage) -> Void) {
+    /// `strengths`: each body's 浓淡 as kept (1 where none is given), so
+    /// that a card is what that body takes now.
+    static func make(from plain: CGImage, strengths: [CameraBody: Double] = [:], each: @escaping @Sendable (CameraBody, CGImage) -> Void) {
         queue.async {
             let picture = CIImage(cgImage: plain)
             let date = Date()
@@ -2042,7 +2044,7 @@ enum CameraBodySamples {
                 if body == .native {
                     made = CameraLook.module3DS(picture, grain: 0.075, seed: 7, mean: 0.45)
                 } else {
-                    made = CameraBodyLook.develop(CameraLook.given(picture, body: body, grain: 0.075, seed: 7), body: body, strength: 1, seed: 7, date: date, still: false)
+                    made = CameraBodyLook.develop(CameraLook.given(picture, body: body, grain: 0.075, seed: 7), body: body, strength: strengths[body] ?? 1, seed: 7, date: date, still: false)
                 }
                 let small = CameraLook.scaled(CameraBodyLook.screen(made, body: body), by: 0.5)
                 if let image = context.createCGImage(small, from: CGRect(origin: .zero, size: size), format: .RGBA8, colorSpace: CameraLook.colorSpace) {

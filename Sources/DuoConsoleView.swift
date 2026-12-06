@@ -116,10 +116,13 @@ struct HandheldFixedFrame<Content: View>: View {
                             .frame(width: reference.width, height: reference.height)
                             .rotationEffect(.degrees(turn))
                             .position(x: size.width / 2, y: size.height / 2)
-                            // The console's pull-down navigation starts at its own
-                            // top edge; keep the system gesture on that window
-                            // edge from taking the first swipe.
-                            .defersSystemGestures(on: Self.edges(transform.referenceTopEdge))
+                            // PS-12: the system's swipes from the console's own top
+                            // and foot wait for a second one — the foot has the
+                            // cross, START / SELECT, HOME and POWER (the pull-down
+                            // the top edge was kept for went in round 17) — and the
+                            // home indicator stays out of sight, 放大's keys too.
+                            .defersSystemGestures(on: Self.edges(transform.referenceTopEdge).union(Self.edges(Self.opposite(transform.referenceTopEdge))))
+                            .persistentSystemOverlays(CameraTry.overlays ? .automatic : .hidden)
                             .onChange(of: turn, initial: true) { _, value in
                                 OrientationTrace.shared.event("handheld fixed frame turn=\(Int(value)) window=\(Int(size.width))x\(Int(size.height))")
                             }
@@ -130,13 +133,26 @@ struct HandheldFixedFrame<Content: View>: View {
                 .ignoresSafeArea()
             }
         } else {
+            // (A phone's 掌机模式 · 经典: the whole console on the display,
+            // its foot along the display's — PS-12, as above.)
             content(nil, nil)
+                .defersSystemGestures(on: .bottom)
+                .persistentSystemOverlays(CameraTry.overlays ? .automatic : .hidden)
         }
         #else
         content(nil, nil)
         #endif
     }
 
+    /// The window edge across from `edge` (where the reference frame's foot is drawn).
+    private static func opposite(_ edge: FixedFrameTransform.WindowEdge) -> FixedFrameTransform.WindowEdge {
+        switch edge {
+        case .top: return .bottom
+        case .leading: return .trailing
+        case .bottom: return .top
+        case .trailing: return .leading
+        }
+    }
     private static func edges(_ edge: FixedFrameTransform.WindowEdge) -> Edge.Set {
         switch edge {
         case .top: return .top
@@ -181,6 +197,12 @@ struct DuoConsoleView: View {
     @ViewState private var hingeLowered = false
     @ViewState private var hingePlaceSet = false
     private var halfOpen: Bool { previewHalfOpen ?? (hingePosture.status == .partiallyOpen) }
+    /// Round 33: the look in use, handed to the two faces (they are drawn
+    /// outside a view of their own). Its ground is what shows round the
+    /// two halves; the first drawing keeps the shell's.
+    @CurrentStyle private var style
+    private var ground: Color { style.ground ?? finish.light }
+    private var ink: Color { style.ink ?? finish.ink }
 
     var body: some View {
         // Read system insets before the inner canvas covers the full viewport.
@@ -196,7 +218,9 @@ struct DuoConsoleView: View {
                 let placement = FoldPlacement.handheld(size: proxy.size, insets: insets, snapshot: snapshot)
                 let lowered = (previewHalfOpen ?? hingeLowered) ? placement.loweredHinge : nil
                 ZStack(alignment: .topLeading) {
-                    finish.light
+                    // (One of the looks, where the fold cannot show the
+                    // handheld at all: the way out is drawn for a dark page.)
+                    if placement.canPresent || !style.isDrawn { ground } else { Palette.background }
                     if placement.canShowHandheld {
                         // Each physical half owns its artwork, toolbar and input
                         // surface; clipping and hit bounds stay within that half.
@@ -208,7 +232,7 @@ struct DuoConsoleView: View {
                             shellPart(hardware.upperFace, in: local(placement.upperBody, to: upperArea), scale: placement.scale)
                         }
                         panelRegion(placement.lowerRegion) {
-                            FullScreenShellSurface(finish: finish)
+                            FullScreenShellSurface(finish: finish, lowerHalf: true)
                             shellPart(hardware.lowerFace, in: local(placement.lowerBody, to: placement.lowerRegion), scale: placement.scale)
                             // Round 29: the shoulder keys are on the hinge
                             // (HingeShoulderKeys), which goes down a little
@@ -229,7 +253,7 @@ struct DuoConsoleView: View {
                         // it is the upper/lower handheld mapping requested here.
                         panelRegion(placement.upperRegion) {
                             Image(systemName: "rotate.right")
-                                .font(.system(size: 48, weight: .light)).foregroundStyle(finish.ink)
+                                .font(.system(size: 48, weight: .light)).foregroundStyle(ink)
                                 .position(x: placement.upperRegion.width / 2, y: placement.upperRegion.height / 2)
                         }
                         panelRegion(placement.lowerRegion) {
@@ -281,6 +305,7 @@ struct DuoConsoleView: View {
     private var hardware: HardwareConsole {
         HardwareConsole(session: session, finish: finish, brightness: brightness, haptics: haptics, showHome: showHome, showHelp: showHelp, showPower: showPower)
             .withOverlay(screenOverlay)
+            .inStyle(style)
     }
     private func shellPart<V: View>(_ view: V, in rect: CGRect, scale: Double) -> some View {
         view.frame(width: ConsoleMetrics.panel.width, height: ConsoleMetrics.panel.height)
@@ -298,7 +323,7 @@ struct DuoConsoleView: View {
     private func panelRegion<V: View>(_ region: CGRect, @ViewBuilder content: () -> V) -> some View {
         ZStack(alignment: .topLeading) { content() }
             .frame(width: region.width, height: region.height, alignment: .topLeading)
-            .background(finish.light)
+            .background(ground)
             .clipped()
             .contentShape(Rectangle())
             .position(x: region.midX, y: region.midY)
@@ -307,9 +332,9 @@ struct DuoConsoleView: View {
         VStack(spacing: 14) {
             Text("让折叠线横过屏幕").font(.system(size: 18, weight: .semibold, design: .rounded))
             Text("转动设备，让主屏在上，触摸副屏和按键在下。")
-                .font(.system(size: 13)).foregroundStyle(finish.ink).multilineTextAlignment(.center)
+                .font(.system(size: 13)).foregroundStyle(ink).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-        }.padding(24).foregroundStyle(finish.ink)
+        }.padding(24).foregroundStyle(ink)
     }
     /// `hinge`: where the hinge is drawn when not on the crease (half open,
     /// FoldPlacement.loweredHinge).
@@ -322,6 +347,10 @@ struct DuoConsoleView: View {
             HingeShoulderKeys(finish: outer ?? finish, haptics: haptics, press: session.press)
                 .frame(width: rect.width, height: rect.height)
                 .position(x: rect.midX, y: rect.midY)
+        } else if p.axis == .horizontal, style.isDrawn {
+            StyleHingeBarrel(style: style)
+                .frame(width: p.hinge.width, height: p.hinge.height)
+                .position(x: p.hinge.midX, y: p.hinge.midY)
         } else if p.axis == .horizontal {
             // Hinge barrel: a cylinder lit from above (dark, bright crest just
             // above centre, dark again), split into knuckles by four seams,
@@ -348,7 +377,7 @@ struct DuoConsoleView: View {
                 .clipped()
                 .position(x: p.hinge.midX, y: p.hinge.midY).allowsHitTesting(false)
         } else {
-            Rectangle().fill(.black.opacity(0.8)).frame(width: p.foldBand.width, height: p.foldBand.height)
+            Rectangle().fill(style.isDrawn ? ink.opacity(0.12) : Color.black.opacity(0.8)).frame(width: p.foldBand.width, height: p.foldBand.height)
                 .position(x: p.foldBand.midX, y: p.foldBand.midY).allowsHitTesting(false)
         }
     }
@@ -401,28 +430,39 @@ struct HingeShoulderKeys: View {
     var press: (PadButton, Bool) -> Void
     /// Where the pieces end, as fractions of the width: L | ZL | barrel | ZR | R.
     static let stops: [Double] = [0, 0.16, 0.29, 0.71, 0.84, 1]
+    /// Round 33: the barrel in the look in use (the keys draw their own).
+    @CurrentStyle private var style
     var body: some View {
         GeometryReader { proxy in
             let w = proxy.size.width, h = proxy.size.height
             let x = Self.stops.map { $0 * w }
             ZStack(alignment: .topLeading) {
-                // The barrel between the keys, and the dark of the gaps behind them all.
-                Rectangle().fill(Color.black.opacity(0.55))
-                HingeBarrel(finish: finish)
-                    .frame(width: x[3] - x[2] - 2, height: h)
-                    .position(x: (x[2] + x[3]) / 2, y: h / 2)
-                    .allowsHitTesting(false)
+                if style.isDrawn {
+                    // The body shows between the pieces: no dark gaps.
+                    StyleHingeBarrel(style: style)
+                        .frame(width: x[3] - x[2] - 2, height: h)
+                        .position(x: (x[2] + x[3]) / 2, y: h / 2)
+                } else {
+                    // The barrel between the keys, and the dark of the gaps behind them all.
+                    Rectangle().fill(Color.black.opacity(0.55))
+                    HingeBarrel(finish: finish)
+                        .frame(width: x[3] - x[2] - 2, height: h)
+                        .position(x: (x[2] + x[3]) / 2, y: h / 2)
+                        .allowsHitTesting(false)
+                }
                 key(.l, from: x[0], to: x[1], height: h, outer: .leading)
                 key(.zl, from: x[1], to: x[2], height: h, outer: nil)
                 key(.zr, from: x[3], to: x[4], height: h, outer: nil)
                 key(.r, from: x[4], to: x[5], height: h, outer: .trailing)
-                // Where the two halves meet the hinge: a shadow line each side.
-                VStack(spacing: 0) {
-                    Rectangle().fill(.black.opacity(0.5)).frame(height: 1)
-                    Spacer(minLength: 0)
-                    Rectangle().fill(.black.opacity(0.6)).frame(height: 1)
+                if !style.isDrawn {
+                    // Where the two halves meet the hinge: a shadow line each side.
+                    VStack(spacing: 0) {
+                        Rectangle().fill(.black.opacity(0.5)).frame(height: 1)
+                        Spacer(minLength: 0)
+                        Rectangle().fill(.black.opacity(0.6)).frame(height: 1)
+                    }
+                    .allowsHitTesting(false)
                 }
-                .allowsHitTesting(false)
             }
         }
     }
@@ -471,6 +511,8 @@ struct HingeShoulderKey: View {
     var touchAbove = 10.0
     var touchBelow = 10.0
     @GestureState private var held = false
+    /// Round 33: the key in the look in use.
+    @CurrentStyle private var style
     // 11-07: MicPointer keeps its arrow and words off it.
     var body: some View { obstacleBody.micPointerObstacle() }
     @ViewBuilder private var obstacleBody: some View {
@@ -479,6 +521,10 @@ struct HingeShoulderKey: View {
             let shape = HingeKeyShape(outer: outer, radius: h * 0.5, inner: min(4, h * 0.18))
             let sink = held ? max(1, h * 0.06) : 0
             ZStack {
+              if style.isDrawn {
+                StyleHingeKeyFace(style: style, outer: outer, held: held, label: label)
+                    .padding(.vertical, h * 0.1)
+              } else {
                 // The key's body: the shell's plastic as a lit cylinder, a
                 // shade deeper than the barrel so that it reads as its own part.
                 shape.fill(LinearGradient(stops: [
@@ -504,9 +550,10 @@ struct HingeShoulderKey: View {
                 }
                 // Its rim: a hairline of light along the top, a dark line round it.
                 shape.stroke(LinearGradient(colors: [.white.opacity(held ? 0.05 : 0.32), .black.opacity(0.35)], startPoint: .top, endPoint: .bottom), lineWidth: 0.8)
+              }
             }
             .frame(width: w, height: h)
-            .offset(y: sink)
+            .offset(y: style.isDrawn ? 0 : sink)
             .animation(.spring(duration: 0.08, bounce: 0.2), value: held)
         }
         // A finger a little above or below the band takes the key too.

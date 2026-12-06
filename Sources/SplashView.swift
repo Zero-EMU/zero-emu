@@ -114,8 +114,9 @@ struct SplashView: View {
 
 /// The splash's ring: the icon's C2 (its diameter 62 % of the icon, the line
 /// 5.5 %), and the timing — the ring drawn 0.10–0.75 s, the name rising
-/// 0.55–0.95 s, 正在准备掌机… 1.10–1.50 s (LibraryView keeps the splash up
-/// 1.15 s at least, so the name is always seen whole).
+/// 0.55–0.95 s, 正在准备掌机… 1.60–2.00 s (LibraryView keeps the splash up
+/// 1.15 s at least, so the name is always seen whole; the line only when
+/// the start really takes longer, not as the logo fades at an ordinary one).
 enum SplashRing {
     static let diameter = 128.0
     static let line = diameter * 0.055 / 0.62
@@ -126,7 +127,7 @@ enum SplashRing {
     static let status = String(localized: "正在准备掌机…")
     static let drawDelay = 0.10, drawDuration = 0.65
     static let nameDelay = 0.55, nameDuration = 0.40
-    static let statusDelay = 1.10, statusDuration = 0.40
+    static let statusDelay = 1.60, statusDuration = 0.40
     /// The ring's ink: the icon's black, or (dark) its white.
     static func ink(dark: Bool) -> Color { dark ? Color(red: 245 / 255, green: 245 / 255, blue: 243 / 255) : Color(red: 17 / 255, green: 17 / 255, blue: 17 / 255) }
     static func progress(_ time: Double, delay: Double, duration: Double) -> Double { min(1, max(0, (time - delay) / duration)) }
