@@ -13068,7 +13068,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "New Sheet"
+            "value": "New"
           }
         }
       }
@@ -18561,18 +18561,18 @@
         }
       }
     },
-    "A B X Y 默认按位置对应（右 A、下 B、上 X、左 Y），可以在 系统设置 › 其他设置 › 手柄 换成按字母（Xbox 手柄上印着 A 的键就是 A），或一个个改；L / R 肩键，ZL / ZR 扳机；左摇杆就是掌机的摇杆，右摇杆就是小摇杆；Menu = START，Options = SELECT；Home 键（系统不占用它时）打开 HOME，再按继续。接上手柄会自动换到手柄模式（两块屏放大，屏幕上不再有按键），拔掉换回原来的模式，也可以在「手柄」里关掉": {
+    "A B X Y 默认按位置对应（右 A、下 B、上 X、左 Y），可以在 系统设置 › 其他设置 › 手柄 换成按字母（Xbox 手柄上印着 A 的键就是 A），或一个个改；L / R 肩键，ZL / ZR 扳机；左摇杆就是掌机的摇杆，右摇杆就是小摇杆；Menu = START，Options = SELECT；Home 键（系统不占用它时）打开 HOME，再按继续。接上手柄会自动换到手柄模式（两块屏放大，屏幕上不再有按键），拔掉换回原来的模式，也可以在「手柄」里关掉。连发在 系统设置 › 其他设置 › 手柄 › 连发：A B X Y L R ZL ZR 各自开关，按住就一下一下连着按，屏幕上的键、键盘也一样": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "A B X Y 默认按位置对应（右 A、下 B、上 X、左 Y），可以在 系统设置 › 其他设置 › 手柄 换成按字母（Xbox 手柄上印着 A 的键就是 A），或一个个改；L / R 肩键，ZL / ZR 扳机；左摇杆就是掌机的摇杆，右摇杆就是小摇杆；Menu = START，Options = SELECT；Home 键（系统不占用它时）打开 HOME，再按继续。接上手柄会自动换到手柄模式（两块屏放大，屏幕上不再有按键），拔掉换回原来的模式，也可以在「手柄」里关掉"
+            "value": "A B X Y 默认按位置对应（右 A、下 B、上 X、左 Y），可以在 系统设置 › 其他设置 › 手柄 换成按字母（Xbox 手柄上印着 A 的键就是 A），或一个个改；L / R 肩键，ZL / ZR 扳机；左摇杆就是掌机的摇杆，右摇杆就是小摇杆；Menu = START，Options = SELECT；Home 键（系统不占用它时）打开 HOME，再按继续。接上手柄会自动换到手柄模式（两块屏放大，屏幕上不再有按键），拔掉换回原来的模式，也可以在「手柄」里关掉。连发在 系统设置 › 其他设置 › 手柄 › 连发：A B X Y L R ZL ZR 各自开关，按住就一下一下连着按，屏幕上的键、键盘也一样"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "A B X Y map by position by default (right A, bottom B, top X, left Y); switch to by letter (the key printed A on an Xbox controller is A) or change them one by one in System Settings › Other Settings › Controller. L / R are the shoulders, ZL / ZR the triggers; the left stick works the handheld’s stick, the right stick its small stick; Menu = START, Options = SELECT; the Home button (when the system leaves it alone) opens HOME, press again to continue. Connecting a controller switches to Controller mode (both screens enlarged, no on-screen buttons); unplugging switches back — this can be turned off under Controller"
+            "value": "A B X Y map by position by default (right A, bottom B, top X, left Y); switch to by letter (the key printed A on an Xbox controller is A) or change them one by one in System Settings › Other Settings › Controller. L / R are the shoulders, ZL / ZR the triggers; the left stick works the handheld’s stick, the right stick its small stick; Menu = START, Options = SELECT; the Home button (when the system leaves it alone) opens HOME, press again to continue. Connecting a controller switches to Controller mode (both screens enlarged, no on-screen buttons); unplugging switches back — this can be turned off under Controller. Turbo is in System Settings › Other Settings › Controller › Turbo: A, B, X, Y, L, R, ZL and ZR each have their own switch, and a button held presses itself again and again, as the screen's buttons and a keyboard's do"
           }
         }
       }
@@ -31137,18 +31137,18 @@
         }
       }
     },
-    "开着的才出现在主菜单最上面那一排。保存进度、读取进度只在有软件暂停着时出现；存档位、按键点屏、倍速只在游戏暂停着时出现。铅笔盒、画面滤镜这些也都在主菜单的图标里或系统设置里。": {
+    "开着的才出现在主菜单最上面那一排。保存进度、读取进度、截图只在有软件暂停着时出现；存档位、按键点屏、倍速只在游戏暂停着时出现。铅笔盒、画面滤镜这些也都在主菜单的图标里或系统设置里。": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "开着的才出现在主菜单最上面那一排。保存进度、读取进度只在有软件暂停着时出现；存档位、按键点屏、倍速只在游戏暂停着时出现。铅笔盒、画面滤镜这些也都在主菜单的图标里或系统设置里。"
+            "value": "开着的才出现在主菜单最上面那一排。保存进度、读取进度、截图只在有软件暂停着时出现；存档位、按键点屏、倍速只在游戏暂停着时出现。铅笔盒、画面滤镜这些也都在主菜单的图标里或系统设置里。"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Only the ones turned on appear along the top of the HOME Menu. Save state and Load state appear only while software is paused; Save Slot, Key taps and Speed only while a game is paused. The Pencil Box, Screen filter and the rest are also among the HOME Menu's icons or in System Settings."
+            "value": "Only the ones turned on appear along the top of the HOME Menu. Save state, Load state and Screenshot appear only while software is paused; Save Slot, Key taps and Speed only while a game is paused. The Pencil Box, Screen filter and the rest are also among the HOME Menu's icons or in System Settings."
           }
         }
       }
@@ -37782,7 +37782,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Save a Copy"
+            "value": "Save"
           }
         },
         "zh-Hans": {
@@ -38641,18 +38641,18 @@
         }
       }
     },
-    "掌机下屏的主菜单一页两排各四个图标：卡带、相机、相册、设置；导入、游戏记录、主题、说明书——「游玩模式」和「画框」在第二页：在下屏左右滑动翻页（或点底栏中间的小圆点，十字键走过一排的头尾也会翻过去）。最上面一排是小图标：游戏笔记、屏幕亮度、画面滤镜（游戏暂停时前面还有保存进度、读取进度；铅笔盒可以在 系统设置 › 其他设置 › 主菜单顶上的按键 里加上），点一下就开。十字键或摇杆移动选择，A 打开，B 返回。在游戏库里、按电源键或两指放大进掌机、游戏里按 HOME，看到的都是同一个主菜单；只有「导入」只在游戏库里有（导入的卡带落在游戏库的架子上）。没插卡带时其他的也能用。": {
+    "掌机下屏的主菜单一页两排各四个图标：卡带、相机、相册、设置；导入、游戏记录、主题、说明书——「游玩模式」和「画框」在第二页：在下屏左右滑动翻页（或点底栏中间的小圆点，十字键走过一排的头尾也会翻过去）。最上面一排是小图标：游戏笔记、屏幕亮度、画面滤镜（游戏暂停时前面还有保存进度、读取进度和截图——截图把两块屏此刻的画面拼成一张存进「照片」；铅笔盒可以在 系统设置 › 其他设置 › 主菜单顶上的按键 里加上），点一下就开。十字键或摇杆移动选择，A 打开，B 返回。在游戏库里、按电源键或两指放大进掌机、游戏里按 HOME，看到的都是同一个主菜单；只有「导入」只在游戏库里有（导入的卡带落在游戏库的架子上）。没插卡带时其他的也能用。": {
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The HOME Menu on the handheld’s lower screen has two rows of four icons per page: Game Card, Camera, Album, Settings; Import, Activity Log, Themes, Manual — Play Modes and Picture Frame are on page two: swipe left or right on the lower screen (or tap the dots in the bottom bar; the D-pad also wraps past the end of a row). The top row holds small icons: Game Notes, Brightness and Screen Filter (with Save state and Load state before them while a game is paused; Pencil Box can be added in System Settings › Other Settings › HOME top-row buttons); one tap opens them. The D-pad or stick moves the selection, A opens, B goes back. In the library, inside the handheld (POWER, or zoom in with two fingers), or on HOME in a game, it is the same menu; only Import is library-only (imported cards land on the library’s shelf). Everything else works without a card."
-          }
-        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "掌机下屏的主菜单一页两排各四个图标：卡带、相机、相册、设置；导入、游戏记录、主题、说明书——「游玩模式」和「画框」在第二页：在下屏左右滑动翻页（或点底栏中间的小圆点，十字键走过一排的头尾也会翻过去）。最上面一排是小图标：游戏笔记、屏幕亮度、画面滤镜（游戏暂停时前面还有保存进度、读取进度；铅笔盒可以在 系统设置 › 其他设置 › 主菜单顶上的按键 里加上），点一下就开。十字键或摇杆移动选择，A 打开，B 返回。在游戏库里、按电源键或两指放大进掌机、游戏里按 HOME，看到的都是同一个主菜单；只有「导入」只在游戏库里有（导入的卡带落在游戏库的架子上）。没插卡带时其他的也能用。"
+            "value": "掌机下屏的主菜单一页两排各四个图标：卡带、相机、相册、设置；导入、游戏记录、主题、说明书——「游玩模式」和「画框」在第二页：在下屏左右滑动翻页（或点底栏中间的小圆点，十字键走过一排的头尾也会翻过去）。最上面一排是小图标：游戏笔记、屏幕亮度、画面滤镜（游戏暂停时前面还有保存进度、读取进度和截图——截图把两块屏此刻的画面拼成一张存进「照片」；铅笔盒可以在 系统设置 › 其他设置 › 主菜单顶上的按键 里加上），点一下就开。十字键或摇杆移动选择，A 打开，B 返回。在游戏库里、按电源键或两指放大进掌机、游戏里按 HOME，看到的都是同一个主菜单；只有「导入」只在游戏库里有（导入的卡带落在游戏库的架子上）。没插卡带时其他的也能用。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The HOME Menu on the handheld’s lower screen has two rows of four icons per page: Game Card, Camera, Album, Settings; Import, Activity Log, Themes, Manual — Play Modes and Picture Frame are on page two: swipe left or right on the lower screen (or tap the dots in the bottom bar; the D-pad also wraps past the end of a row). The top row holds small icons: Game Notes, Brightness and Screen Filter (with Save state, Load state and Screenshot before them while a game is paused — Screenshot puts both screens as they are into Photos as one picture; Pencil Box can be added in System Settings › Other Settings › HOME top-row buttons); one tap opens them. The D-pad or stick moves the selection, A opens, B goes back. In the library, inside the handheld (POWER, or zoom in with two fingers), or on HOME in a game, it is the same menu; only Import is library-only (imported cards land on the library’s shelf). Everything else works without a card."
           }
         }
       }
@@ -40077,6 +40077,2502 @@
           "stringUnit": {
             "state": "translated",
             "value": "Holding the iPhone upright in Handheld mode, or using iPhone Duo as a handheld (closed or open), you can enlarge the game’s two screens: each time you enter a game a small round key appears near the lower edge of the upper screen and puts itself away after a few seconds; tap the upper screen and it comes back. Tap the key and both screens grow while the keys take another arrangement; bring it up and tap it again to restore them. With the screens enlarged, HOME opens the HOME Menu over the whole display. Each way of holding remembers its own setting."
+          }
+        }
+      }
+    },
+    "相机没有启动起来。退出相机再打开试试；还不行就重启 iPad。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相机没有启动起来。退出相机再打开试试；还不行就重启 iPad。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The camera did not start. Leave the camera and open it again; if that fails, restart the iPad."
+          }
+        }
+      }
+    },
+    "屏幕正在被录制或远程查看\n这时 iPad 会清空相机画面，停掉就有了": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "屏幕正在被录制或远程查看\n这时 iPad 会清空相机画面，停掉就有了"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The screen is being recorded or viewed remotely\nThe iPad blanks the camera while that runs; stop it and the picture returns"
+          }
+        }
+      }
+    },
+    "摄像头没有送来画面\n电脑在远程查看这台 iPad 时会这样（右上角紫色图标，点它停掉）；不是的话重启 iPad": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "摄像头没有送来画面\n电脑在远程查看这台 iPad 时会这样（右上角紫色图标，点它停掉）；不是的话重启 iPad"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No picture from the camera\nThis happens while a computer is viewing this iPad remotely (purple icon at the top right; tap it to stop). Otherwise restart the iPad"
+          }
+        }
+      }
+    },
+    "到 iPad 的 设置 › Zero EMU 打开「相机」，或点下屏的「打开设置」。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "到 iPad 的 设置 › Zero EMU 打开「相机」，或点下屏的「打开设置」。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on Camera in the iPad’s Settings › Zero EMU, or tap Open Settings on the lower screen."
+          }
+        }
+      }
+    },
+    "到 iPad 的 设置 › Zero EMU 打开「相机」，或点下面的「打开设置」。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "到 iPad 的 设置 › Zero EMU 打开「相机」，或点下面的「打开设置」。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on Camera in the iPad’s Settings › Zero EMU, or tap Open Settings below."
+          }
+        }
+      }
+    },
+    "对着 iPad 吹气": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对着 iPad 吹气"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blow on the iPad"
+          }
+        }
+      }
+    },
+    "对着 iPad 吹气（或者按住掌机的 MIC），画面里飘出星星、爱心、音符和泡泡": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对着 iPad 吹气（或者按住掌机的 MIC），画面里飘出星星、爱心、音符和泡泡"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blow on the iPad (or hold the handheld’s MIC) and stars, hearts, notes and bubbles drift across the picture"
+          }
+        }
+      }
+    },
+    "这台 iPad 上没有找到摄像头": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 iPad 上没有找到摄像头"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No camera found on this iPad"
+          }
+        }
+      }
+    },
+    "iPad 太热了，相机先停一下": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPad 太热了，相机先停一下"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The iPad is too hot; the camera is pausing"
+          }
+        }
+      }
+    },
+    "摄像头没有送来画面\n（iPad 自带的相机也黑的话，重启 iPad 再试）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "摄像头没有送来画面\n（iPad 自带的相机也黑的话，重启 iPad 再试）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No picture from the camera\n(if the iPad’s own Camera is black too, restart the iPad and try again)"
+          }
+        }
+      }
+    },
+    "用 iPad 的前后摄像头拍照：L、R 或 A 拍，九种镜头，照片存进主机的 SD 卡": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用 iPad 的前后摄像头拍照：L、R 或 A 拍，九种镜头，照片存进主机的 SD 卡"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Take photos with the iPad’s front and back cameras: L, R or A shoots; nine lenses; photos go to the handheld’s SD card"
+          }
+        }
+      }
+    },
+    "掌机、桌面、手柄、TV、沉浸五种玩法：iPad 怎么拿，画面放在哪里": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "掌机、桌面、手柄、TV、沉浸五种玩法：iPad 怎么拿，画面放在哪里"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Five ways to play — handheld, tabletop, controller, TV, immersive: how to hold the iPad and where the picture goes"
+          }
+        }
+      }
+    },
+    "一幅一直在动的风景，早晚的光跟着时间走；把 iPad 立在桌上，就是一个会动的画框": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一幅一直在动的风景，早晚的光跟着时间走；把 iPad 立在桌上，就是一个会动的画框"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A scenery that keeps moving, its light following the clock. Stand the iPad on a desk and it is a living picture frame."
+          }
+        }
+      }
+    },
+    "iPad 就是掌机：两块屏放到最大，按键在两边，拇指够得到的地方。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPad 就是掌机：两块屏放到最大，按键在两边，拇指够得到的地方。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The iPad is the handheld: both screens as large as they go, the keys either side, under your thumbs."
+          }
+        }
+      }
+    },
+    "画面在上，所有按键放大排在下面，窗口小的时候也好按。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画面在上，所有按键放大排在下面，窗口小的时候也好按。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The picture on top, all the buttons enlarged below — easy to press in a small window too."
+          }
+        }
+      }
+    },
+    "电视上放游戏画面（装在你选的电视里），iPad 拿在手里当手柄：按键和下屏都在 iPad 上。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电视上放游戏画面（装在你选的电视里），iPad 拿在手里当手柄：按键和下屏都在 iPad 上。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The game on the TV (inside the TV set you choose); the iPad in your hands is the controller, with the buttons and the lower screen on it."
+          }
+        }
+      }
+    },
+    "从 iPad 照片里选": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从 iPad 照片里选"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose from iPad Photos"
+          }
+        }
+      }
+    },
+    "按住它，或者对着 iPad 的麦克风吹气：把飞船吹向上方": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按住它，或者对着 iPad 的麦克风吹气：把飞船吹向上方"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold it, or blow on the iPad’s microphone: the ship is pushed upward"
+          }
+        }
+      }
+    },
+    "要吹气的游戏：对着 iPad 吹气，或者按住 MIC；游戏开始听的时候，有箭头指着掌机上的 MIC。Zero EMU 只听有没有在吹，不录音": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要吹气的游戏：对着 iPad 吹气，或者按住 MIC；游戏开始听的时候，有箭头指着掌机上的 MIC。Zero EMU 只听有没有在吹，不录音"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For games that ask you to blow: blow on the iPad or hold MIC; when a game starts listening, an arrow points at the handheld’s MIC. Zero EMU only listens for a breath; it records nothing"
+          }
+        }
+      }
+    },
+    "这台 iPad 现在不允许 App 内购买（屏幕使用时间里的限制）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 iPad 现在不允许 App 内购买（屏幕使用时间里的限制）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In-app purchases are not allowed on this iPad right now (a Screen Time restriction)"
+          }
+        }
+      }
+    },
+    "现代电视上两块屏怎么摆：上下两屏、左右并排，或只显示上屏。（旧电视里只放上屏，下屏在 iPad 上。）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "现代电视上两块屏怎么摆：上下两屏、左右并排，或只显示上屏。（旧电视里只放上屏，下屏在 iPad 上。）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "How the two screens sit on a modern TV: stacked, side by side, or upper screen only. (Old TVs show the upper screen only; the lower one is on the iPad.)"
+          }
+        }
+      }
+    },
+    "主机的时间跟着这台 iPad。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主机的时间跟着这台 iPad。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The handheld’s clock follows this iPad."
+          }
+        }
+      }
+    },
+    "开着（默认）：iPad 开了静音（控制中心里的铃铛），游戏照样出声，像掌机一样只听音量。关掉：跟着 iPad 的静音走。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开着（默认）：iPad 开了静音（控制中心里的铃铛），游戏照样出声，像掌机一样只听音量。关掉：跟着 iPad 的静音走。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On (default): with the iPad set to silent (the bell in Control Centre), games still play — like a handheld, only the volume counts. Off: follows the iPad’s silent setting."
+          }
+        }
+      }
+    },
+    "对着 iPad 吹气（或者按住掌机上的 MIC），看主机收到的声音。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对着 iPad 吹气（或者按住掌机上的 MIC），看主机收到的声音。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blow on the iPad (or hold the handheld’s MIC) and see what the handheld hears."
+          }
+        }
+      }
+    },
+    "iPad 没有震动马达，这一项在 iPad 上不起作用。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPad 没有震动马达，这一项在 iPad 上不起作用。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The iPad has no vibration motor; this does nothing on an iPad."
+          }
+        }
+      }
+    },
+    "这台 iPad 的网络": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 iPad 的网络"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This iPad’s network"
+          }
+        }
+      }
+    },
+    "主机存储在「文件」App 的「我的 iPad › Zero EMU › Azahar」里，可以备份、拷到电脑，或者放 Homebrew。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主机存储在「文件」App 的「我的 iPad › Zero EMU › Azahar」里，可以备份、拷到电脑，或者放 Homebrew。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System storage lives in the Files app under On My iPad › Zero EMU › Azahar; back it up, copy it to a computer, or put homebrew there."
+          }
+        }
+      }
+    },
+    "主机的时间跟着这台 iPad，软件读到的也是它。要改，到 iPad 的「设置 › 通用 › 日期与时间」里改。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主机的时间跟着这台 iPad，软件读到的也是它。要改，到 iPad 的「设置 › 通用 › 日期与时间」里改。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The handheld’s clock follows this iPad, and that is what software reads. To change it, go to the iPad’s Settings › General › Date & Time."
+          }
+        }
+      }
+    },
+    "iPad 开了静音时游戏照样出声，像掌机一样只听音量；想跟着 iPad 的静音走，就关掉这一项。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPad 开了静音时游戏照样出声，像掌机一样只听音量；想跟着 iPad 的静音走，就关掉这一项。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "With the iPad set to silent, games still play — like a handheld, only the volume counts; turn this off to follow the iPad’s silent setting."
+          }
+        }
+      }
+    },
+    "iPad 开了静音时游戏不出声，和 iPad 的提示音一样。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPad 开了静音时游戏不出声，和 iPad 的提示音一样。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "With the iPad set to silent, games are silent, like the iPad’s alert sounds."
+          }
+        }
+      }
+    },
+    "音量就是 iPad 的音量：用 iPad 的音量键调。iPad 上的掌机不画 VOL 滑块；窗口窄、换成手机那台掌机时，它的 VOL 滑块和音量键调的是同一个。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音量就是 iPad 的音量：用 iPad 的音量键调。iPad 上的掌机不画 VOL 滑块；窗口窄、换成手机那台掌机时，它的 VOL 滑块和音量键调的是同一个。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The volume is the iPad’s volume: set it with the iPad’s volume buttons. The handheld on an iPad has no VOL slider; in a narrow window, where the phone’s handheld is drawn, its VOL slider and the volume buttons set the same thing."
+          }
+        }
+      }
+    },
+    "音量用 iPad 的音量键；窗口窄、换成手机那台掌机时，也能拖它的 VOL 滑块。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音量用 iPad 的音量键；窗口窄、换成手机那台掌机时，也能拖它的 VOL 滑块。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set the volume with the iPad’s volume buttons; in a narrow window, where the phone’s handheld is drawn, its VOL slider works too."
+          }
+        }
+      }
+    },
+    "对着 iPad 吹气（箭头指着掌机上的 MIC），或者按住 MIC 孔，主机都收到一阵吹气的声音。Zero EMU 只听有没有在吹，不录音。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对着 iPad 吹气（箭头指着掌机上的 MIC），或者按住 MIC 孔，主机都收到一阵吹气的声音。Zero EMU 只听有没有在吹，不录音。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blow on the iPad (the arrow points at the handheld’s MIC) or hold the MIC hole: either way the handheld hears a puff of breath. Zero EMU only listens for a breath; it records nothing."
+          }
+        }
+      }
+    },
+    "对着 iPad 吹气，或者按住下面的 MIC，主机都收到一阵吹气的声音。Zero EMU 只听有没有在吹，不录音。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对着 iPad 吹气，或者按住下面的 MIC，主机都收到一阵吹气的声音。Zero EMU 只听有没有在吹，不录音。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blow on the iPad or hold MIC below: either way the handheld hears a puff of breath. Zero EMU only listens for a breath; it records nothing."
+          }
+        }
+      }
+    },
+    "iPad 没有震动马达，按键不会震；这一页的开关和强度在 iPad 上不起作用。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPad 没有震动马达，按键不会震；这一页的开关和强度在 iPad 上不起作用。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The iPad has no vibration motor, so the keys do not tap; the switch and the strength here do nothing on an iPad."
+          }
+        }
+      }
+    },
+    "蓝牙手柄在 iPad 的 设置 › 蓝牙 里配对": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "蓝牙手柄在 iPad 的 设置 › 蓝牙 里配对"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pair a Bluetooth controller in the iPad’s Settings › Bluetooth"
+          }
+        }
+      }
+    },
+    "App 自己的 iCloud 空间现在用不了：这台 iPad 要登录 iCloud，并在 设置 › Apple 账户 › iCloud 里允许 Zero EMU 使用 iCloud 云盘。也可以先选 iCloud 云盘里的一个文件夹，一样能同步。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App 自己的 iCloud 空间现在用不了：这台 iPad 要登录 iCloud，并在 设置 › Apple 账户 › iCloud 里允许 Zero EMU 使用 iCloud 云盘。也可以先选 iCloud 云盘里的一个文件夹，一样能同步。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app’s own iCloud space can’t be used right now: this iPad must be signed in to iCloud, with Zero EMU allowed to use iCloud Drive under Settings › Apple Account › iCloud. Or choose a folder in iCloud Drive for now: it syncs just as well."
+          }
+        }
+      }
+    },
+    "还不能用：这台 iPad 要登录 iCloud，并在 设置 › Apple 账户 › iCloud 里允许 Zero EMU 使用 iCloud 云盘": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还不能用：这台 iPad 要登录 iCloud，并在 设置 › Apple 账户 › iCloud 里允许 Zero EMU 使用 iCloud 云盘"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not available yet: this iPad must be signed in to iCloud, with Zero EMU allowed to use iCloud Drive under Settings › Apple Account › iCloud"
+          }
+        }
+      }
+    },
+    " · 屏幕镜像：电视上和 iPad 一样": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " · 屏幕镜像：电视上和 iPad 一样"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " · Screen mirroring: the TV shows what the iPad shows"
+          }
+        }
+      }
+    },
+    "电视上画的就是这台电视，正在玩的上屏在它的屏幕里；下屏和按键在 iPad 上。换了马上生效，没接电视也能先选好。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电视上画的就是这台电视，正在玩的上屏在它的屏幕里；下屏和按键在 iPad 上。换了马上生效，没接电视也能先选好。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This is the set drawn on the TV, with the game’s upper screen inside its screen; the lower screen and buttons are on the iPad. Takes effect at once, and can be chosen before a TV is connected."
+          }
+        }
+      }
+    },
+    "看看这台 iPad 现在有没有网络。Zero EMU 没有账号，也没有自己的服务器：游戏、存档和设置都在本机；存档同步是可选的，走你自己的 iCloud。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "看看这台 iPad 现在有没有网络。Zero EMU 没有账号，也没有自己的服务器：游戏、存档和设置都在本机；存档同步是可选的，走你自己的 iCloud。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "See whether this iPad is online. Zero EMU has no accounts and no server of its own: games, saves and settings stay on this device; save sync is optional and goes through your own iCloud."
+          }
+        }
+      }
+    },
+    "游戏、存档和设置都存在这台 iPad 上，Zero EMU 没有自己的服务器，也不收集数据。购买走 App Store；存档同步是可选的，走你自己的 iCloud。软件自己想上网的功能（在线对战、商店）在模拟的主机里连不上。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "游戏、存档和设置都存在这台 iPad 上，Zero EMU 没有自己的服务器，也不收集数据。购买走 App Store；存档同步是可选的，走你自己的 iCloud。软件自己想上网的功能（在线对战、商店）在模拟的主机里连不上。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Games, saves and settings are kept on this iPad; Zero EMU has no server of its own and collects no data. Purchases go through the App Store; save sync is optional and uses your own iCloud. Features in which software itself tries to go online (online play, shops) can’t connect inside the emulated handheld."
+          }
+        }
+      }
+    },
+    "iPad 的存储空间不够了。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPad 的存储空间不够了。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your iPad is out of storage."
+          }
+        }
+      }
+    },
+    "画面换成合上的掌机，看看它的机盖；游戏先停着，从下沿往上推就掀开，接着玩。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画面换成合上的掌机，看看它的机盖；游戏先停着，从下沿往上推就掀开，接着玩。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The display shows the handheld shut, its lid to see; the game waits. Push up from the lower edge to open it and play on."
+          }
+        }
+      }
+    },
+    "主菜单的「相机」拍一张，或点「导入」从 iPad 的「照片」里挑一张，就会在这里。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主菜单的「相机」拍一张，或点「导入」从 iPad 的「照片」里挑一张，就会在这里。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Take one with Camera on the HOME Menu, or tap Import to pick one from the iPad’s Photos, and it will be here."
+          }
+        }
+      }
+    },
+    "回到拍照拍一张，或点「导入」从 iPad 的「照片」里挑一张，就会在这里。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回到拍照拍一张，或点「导入」从 iPad 的「照片」里挑一张，就会在这里。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go back and take a picture, or tap Import to pick one from the iPad’s Photos: it will be here."
+          }
+        }
+      }
+    },
+    "早晚的光跟着这台设备的时间": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "早晚的光跟着这台设备的时间"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Light follows this device’s clock"
+          }
+        }
+      }
+    },
+    "选好就在放了。把 iPad 立在桌上，它就是一个会动的画框。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选好就在放了。把 iPad 立在桌上，它就是一个会动的画框。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It plays as soon as you choose. Stand the iPad on a desk and it is a living picture frame."
+          }
+        }
+      }
+    },
+    "导出存档：游戏自己的存档和「保存进度」存的即时存档打成一个 zip，用分享面板存进「文件」、发到电脑或 AirDrop 给另一台设备。换设备、重装之前留一份。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出存档：游戏自己的存档和「保存进度」存的即时存档打成一个 zip，用分享面板存进「文件」、发到电脑或 AirDrop 给另一台设备。换设备、重装之前留一份。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export Saves: the games’ own saves and the save states made with Save state go into one zip; the share sheet saves it to Files, sends it to a computer, or AirDrops it to another device. Keep one before changing devices or reinstalling."
+          }
+        }
+      }
+    },
+    "月付和年付是自动续期的订阅：确认购买时从 Apple 账户扣款，每一期结束前 24 小时内自动续下一期并扣款，除非在那之前取消。取消或换方案：点「管理订阅」，或到 iPad 的 设置 › Apple 账户 › 订阅。永久是一次买断，不续期。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "月付和年付是自动续期的订阅：确认购买时从 Apple 账户扣款，每一期结束前 24 小时内自动续下一期并扣款，除非在那之前取消。取消或换方案：点「管理订阅」，或到 iPad 的 设置 › Apple 账户 › 订阅。永久是一次买断，不续期。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monthly and Yearly are auto-renewing subscriptions: payment is charged to your Apple Account when you confirm the purchase. A subscription renews automatically, charged within the 24 hours before the current period ends, unless you cancel at least 24 hours before the end. To cancel or change plans, tap Manage Subscription, or go to Settings › Apple Account › Subscriptions on your iPad. Lifetime is a one-time purchase and does not renew."
+          }
+        }
+      }
+    },
+    "TV模式：电视上画一台你选的电视，游戏的上屏装在它的屏幕里（选「现代电视」就不画外壳，画面铺满电视）；iPad 拿在手里当手柄，按键和下屏都在 iPad 上。别的模式下接电视，电视上和 iPad 一模一样（屏幕镜像）。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TV模式：电视上画一台你选的电视，游戏的上屏装在它的屏幕里（选「现代电视」就不画外壳，画面铺满电视）；iPad 拿在手里当手柄，按键和下屏都在 iPad 上。别的模式下接电视，电视上和 iPad 一模一样（屏幕镜像）。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TV Mode: the TV shows a TV set of your choice with the game’s upper screen inside its screen (Modern TV draws no casing and fills the picture); the iPad in your hands is the controller, with the buttons and the lower screen. In the other modes a connected TV shows exactly what the iPad shows (screen mirroring)."
+          }
+        }
+      }
+    },
+    "主菜单的「相机」（或点一下掌机的 L、R 肩键）直接在掌机上打开：卡带收起来，掌机放大铺平，上屏是取景，下屏是相机的按钮（窗口小、换成手机那台掌机时，相机铺满窗口）。按 L、R 或 A 拍照；下屏可以换内侧（前置摄像头）/ 外侧（后置摄像头）相机，选镜头：普通、闪闪（按住 MIC 吹气）、合体（先外侧拍对方、再内侧拍自己）、白日梦、暗处、针孔、不可思议；还有 3 秒 / 10 秒定时、手动调整（胶片、亮度、对比度、锐度）。十字键开关水平仪，B 返回，HOME 回到主菜单。相机开着时按 iPad 的音量键也能拍照；相机关了就还给系统。「调整」里有老相机的设置——闪光（关、自动、开、防红眼）、白平衡（自动、日光、阴天、白炽灯、荧光灯；设错了光，照片就偏那个颜色）、ISO（自动、100 到 1600：越高越亮、噪点越多）、曝光补偿（±2，半档一级）、日期（印在照片右下角），所有镜头都用。底栏的「机型」（或按 Y）是模拟的老相机：原生、老 CCD、暖金胶卷、即显相纸、一次性胶卷、磁带 DV、银盐黑白、千禧像素、00后梦核、冷蓝 CCD、闪光直拍、正片、褪色老照片、交叉冲印、玩具相机、电影卷、放学路上、微机课、生日那晚、VCD 截图（色调、颗粒、暗角、漏光、日期印、相纸都是 Zero EMU 自己做的，不是哪个牌子的），十字键在卡片间走、A 用、X 固定到镜头栏（最多四台，接在九个镜头后面，再点一下回到原生）、B 返回；L、R（或卡片下面的 − ＋）调这台机型的浓淡：25% 到 150%，100% 是原样，每台各记各的；机型和镜头叠着用。镜头里的「两联」按两次（两张竖着的半格并排成一张），「四连拍」按四次（四张拼在一张相纸上），拍够了才存进相册；中途按 B 这一张重新拼。照片是 640 × 480 的 JPEG，存在「文件」App 的 我的 iPad › Zero EMU › Azahar › sdmc › DCIM › 100FOLDA，下屏「相册」里可以看和删除。快门声不受音量影响。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主菜单的「相机」（或点一下掌机的 L、R 肩键）直接在掌机上打开：卡带收起来，掌机放大铺平，上屏是取景，下屏是相机的按钮（窗口小、换成手机那台掌机时，相机铺满窗口）。按 L、R 或 A 拍照；下屏可以换内侧（前置摄像头）/ 外侧（后置摄像头）相机，选镜头：普通、闪闪（按住 MIC 吹气）、合体（先外侧拍对方、再内侧拍自己）、白日梦、暗处、针孔、不可思议；还有 3 秒 / 10 秒定时、手动调整（胶片、亮度、对比度、锐度）。十字键开关水平仪，B 返回，HOME 回到主菜单。相机开着时按 iPad 的音量键也能拍照；相机关了就还给系统。「调整」里有老相机的设置——闪光（关、自动、开、防红眼）、白平衡（自动、日光、阴天、白炽灯、荧光灯；设错了光，照片就偏那个颜色）、ISO（自动、100 到 1600：越高越亮、噪点越多）、曝光补偿（±2，半档一级）、日期（印在照片右下角），所有镜头都用。底栏的「机型」（或按 Y）是模拟的老相机：原生、老 CCD、暖金胶卷、即显相纸、一次性胶卷、磁带 DV、银盐黑白、千禧像素、00后梦核、冷蓝 CCD、闪光直拍、正片、褪色老照片、交叉冲印、玩具相机、电影卷、放学路上、微机课、生日那晚、VCD 截图（色调、颗粒、暗角、漏光、日期印、相纸都是 Zero EMU 自己做的，不是哪个牌子的），十字键在卡片间走、A 用、X 固定到镜头栏（最多四台，接在九个镜头后面，再点一下回到原生）、B 返回；L、R（或卡片下面的 − ＋）调这台机型的浓淡：25% 到 150%，100% 是原样，每台各记各的；机型和镜头叠着用。镜头里的「两联」按两次（两张竖着的半格并排成一张），「四连拍」按四次（四张拼在一张相纸上），拍够了才存进相册；中途按 B 这一张重新拼。照片是 640 × 480 的 JPEG，存在「文件」App 的 我的 iPad › Zero EMU › Azahar › sdmc › DCIM › 100FOLDA，下屏「相册」里可以看和删除。快门声不受音量影响。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camera on the HOME Menu (or a tap on the handheld’s L or R shoulder) opens right on the handheld: the cards go away, the handheld enlarges and lies flat, the upper screen is the viewfinder and the lower one holds the camera’s buttons (in a narrow window, where the phone’s handheld is drawn, the camera fills the window). Press L, R or A to shoot; the lower screen switches between the inner (front) and outer (back) cameras and picks a lens: Plain, Sparkle (hold MIC and blow), Merge (outer for the other person first, then inner for you), Daydream, Low Light, Pinhole, Mystery; plus a 3 s / 10 s timer and manual adjustments (film, brightness, contrast, sharpness). The D-pad toggles the level, B goes back, HOME returns to the menu. With the camera open, the iPad’s volume buttons shoot too; with the camera closed they go back to the system. Adjust holds the old-camera settings — flash (off, auto, on, red-eye), white balance (auto, daylight, cloudy, incandescent, fluorescent; set for the wrong light and the photo takes that cast), ISO (auto, 100 to 1600: higher is brighter and noisier), exposure compensation (±2 in half stops), date (stamped at the bottom right), used by every lens. Model in the bottom bar (or Y) is a simulated old camera: Native, Old CCD, Warm Gold Film, Instant Print, Disposable, Tape DV, Silver B&W, Y2K Pixels, Dreamcore, Cool Blue CCD, Direct Flash, Slide Film, Faded Print, Cross Process, Toy Camera, Cine Film, After School, Computer Class, Birthday Night, VCD Still (the tones, grain, vignettes, light leaks, date stamps and papers are all Zero EMU’s own, not any brand’s); the D-pad moves between the cards, A uses one, X pins it to the lens bar (up to four, after the nine lenses; tap again to return to Native), B goes back; L and R (or the − and + under the cards) set how strong this model’s look is, from 25% to 150% — 100% is the look as made, each model keeps its own; models and lenses stack. Of the lenses, Diptych takes two presses (two upright half frames side by side on one picture) and Four-up takes four (four pictures on one sheet of paper); the picture goes to the album when the last is taken, and B on the way starts the sheet again. Photos are 640 × 480 JPEGs kept in the Files app under On My iPad › Zero EMU › Azahar › sdmc › DCIM › 100FOLDA, and can be viewed and deleted in Album on the lower screen. The shutter sound ignores the volume."
+          }
+        }
+      }
+    },
+    "主菜单的「相册」直接打开相机拍的照片（相机里的「相册」是同一个）：下屏翻看，上屏放大，X 或「删除」删掉一张，B 回主菜单。「导入」从 iPad 的「照片」里挑一张（只有挑的那张会交给 Zero EMU），上屏马上是它被机型冲出来的样子：下屏点机型换一台，L、R 或 − ＋ 调浓淡，「保存」存成相册里的一张新照片（原来那张不动；竖着的照片还是竖着，日期印在侧边），「不保存」就什么都不留。相机拍的照片都在这里（游戏笔记的存稿留在游戏笔记里，不进相册；想放进 iPad 的「照片」，在存稿里点「存到照片」）。照片放在主机的「SD 卡」文件夹里——iPad 没有 SD 卡，Zero EMU 用一个文件夹模拟 3DS 的 SD 卡（「文件」› Zero EMU › Azahar › sdmc），游戏自己的存档也在那里，相机里的「SD 卡 · 剩余」说的就是它：按 iPad 实际还剩的空间和照片的大小算还能拍多少张。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主菜单的「相册」直接打开相机拍的照片（相机里的「相册」是同一个）：下屏翻看，上屏放大，X 或「删除」删掉一张，B 回主菜单。「导入」从 iPad 的「照片」里挑一张（只有挑的那张会交给 Zero EMU），上屏马上是它被机型冲出来的样子：下屏点机型换一台，L、R 或 − ＋ 调浓淡，「保存」存成相册里的一张新照片（原来那张不动；竖着的照片还是竖着，日期印在侧边），「不保存」就什么都不留。相机拍的照片都在这里（游戏笔记的存稿留在游戏笔记里，不进相册；想放进 iPad 的「照片」，在存稿里点「存到照片」）。照片放在主机的「SD 卡」文件夹里——iPad 没有 SD 卡，Zero EMU 用一个文件夹模拟 3DS 的 SD 卡（「文件」› Zero EMU › Azahar › sdmc），游戏自己的存档也在那里，相机里的「SD 卡 · 剩余」说的就是它：按 iPad 实际还剩的空间和照片的大小算还能拍多少张。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Album on the HOME Menu opens the photos the camera took (the Album inside the camera is the same one): browse on the lower screen, see them large on the upper one, X or Delete removes one, B returns to the menu. Import picks one photo from the iPad’s Photos (only the one you pick is handed to Zero EMU) and the upper screen at once shows it developed by a model: tap a model on the lower screen to change it, L and R or − and + set the strength, Save keeps it as a new photo in the album (the original is untouched; an upright photo stays upright, with its date along the side), Don’t save keeps nothing. Every camera photo is here (Game Notes drafts stay in Game Notes, not the album; to put one in the iPad’s Photos, tap Save to Photos in the drafts). Photos live in the handheld’s “SD card” folder — the iPad has no SD card, so Zero EMU simulates the 3DS’s with a folder (Files › Zero EMU › Azahar › sdmc), where the games’ own saves live too; “SD card · left” in the camera refers to it: how many more shots fit, from the iPad’s real free space and the size of the photos."
+          }
+        }
+      }
+    },
+    "iPad 接上耳机（有线、USB-C 或蓝牙）时，掌机正面左边的耳机孔会插上一副白色线控耳机；拔掉就空着。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPad 接上耳机（有线、USB-C 或蓝牙）时，掌机正面左边的耳机孔会插上一副白色线控耳机；拔掉就空着。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When headphones (wired, USB-C or Bluetooth) are connected to the iPad, a white pair with an inline remote plugs into the jack on the handheld’s front left; unplug them and it is empty."
+          }
+        }
+      }
+    },
+    "iPad 在充电时，掌机背面的充电口插着充电线，正面的充电灯亮橙色，充满了就灭（线还插着）。在游戏库里插上或拔掉充电器，掌机会转过来让你看到插头插进去或拔出来，再转回去。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPad 在充电时，掌机背面的充电口插着充电线，正面的充电灯亮橙色，充满了就灭（线还插着）。在游戏库里插上或拔掉充电器，掌机会转过来让你看到插头插进去或拔出来，再转回去。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "While the iPad charges, a cable sits in the port on the handheld’s back and the charge light on the front glows orange, going out when full (the cable stays). Plug the charger in or out in the library and the handheld turns to show the plug going in or coming out, then turns back."
+          }
+        }
+      }
+    },
+    "iPad 上的掌机不画 VOL 滑块：音量就是 iPad 自己的音量，按 iPad 的音量键调，也可以在控制中心里调。窗口窄到换成手机那台掌机时，上屏左边会有 VOL 滑块，它和音量键调的是同一个数（iOS 不让软件自己改系统音量，所以 Zero EMU 把系统的音量滑块放在滑钮下面）。模拟器里没有系统的音量滑块，那里的 VOL 是 Zero EMU 自己的音量（游戏和掌机的声音）。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPad 上的掌机不画 VOL 滑块：音量就是 iPad 自己的音量，按 iPad 的音量键调，也可以在控制中心里调。窗口窄到换成手机那台掌机时，上屏左边会有 VOL 滑块，它和音量键调的是同一个数（iOS 不让软件自己改系统音量，所以 Zero EMU 把系统的音量滑块放在滑钮下面）。模拟器里没有系统的音量滑块，那里的 VOL 是 Zero EMU 自己的音量（游戏和掌机的声音）。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The handheld on an iPad has no VOL slider: the volume is the iPad’s own, set with the iPad’s volume buttons or in Control Centre. In a window narrow enough for the phone’s handheld, a VOL slider sits left of the upper screen and it sets the same number as the buttons (iOS does not let apps change the system volume themselves, so Zero EMU puts the system’s slider under the knob). The Simulator has no system slider; its VOL is Zero EMU’s own volume (game and handheld sounds)."
+          }
+        }
+      }
+    },
+    "系统设置里的「典藏卡带」：月付带铜卡带，年付带银卡带，一次买断带金卡带。有了任何一张，都多出全部机身配色（免费的是前 %lld 种）、相机的全部机型（免费的是前 %lld 种）、每个游戏不限个数的存档位（免费的是前 %lld 个）、存档同步、TV模式（游戏画面放到电视上，iPad 当手柄），和游戏里的倍速；带小锁的就是典藏卡带的，点它会带你到那一页。三张卡带各放各的动画：放进掌机、按「开启」，先是开场（卡带的名字、编号、入手的日子），再一段一段放，放完停在最后一段的画面；下屏的胶片条点哪格放哪格，划一下起一阵风；「卡带证」上有编号和日子，2027 年 1 月 1 日（含）以前买的金卡带还有「首发版」的印。月付、年付的卡带跟着订阅，订阅停了就收回去，再订就回来；金卡带一直在。游戏、存档、备份和别的功能不用典藏卡带。换了设备或重装以后，在那一页点「恢复购买」；订阅在「管理订阅」里取消。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统设置里的「典藏卡带」：月付带铜卡带，年付带银卡带，一次买断带金卡带。有了任何一张，都多出全部机身配色（免费的是前 %lld 种）、相机的全部机型（免费的是前 %lld 种）、每个游戏不限个数的存档位（免费的是前 %lld 个）、存档同步、TV模式（游戏画面放到电视上，iPad 当手柄），和游戏里的倍速；带小锁的就是典藏卡带的，点它会带你到那一页。三张卡带各放各的动画：放进掌机、按「开启」，先是开场（卡带的名字、编号、入手的日子），再一段一段放，放完停在最后一段的画面；下屏的胶片条点哪格放哪格，划一下起一阵风；「卡带证」上有编号和日子，2027 年 1 月 1 日（含）以前买的金卡带还有「首发版」的印。月付、年付的卡带跟着订阅，订阅停了就收回去，再订就回来；金卡带一直在。游戏、存档、备份和别的功能不用典藏卡带。换了设备或重装以后，在那一页点「恢复购买」；订阅在「管理订阅」里取消。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collector’s Cartridges in System Settings: Monthly brings the Bronze Cartridge, Yearly the Silver Cartridge, and the one-time purchase the Gold Cartridge. With any one of them you get every shell colour (the first %lld are free), every camera model (the first %lld are free), any number of save slots per game (the first %lld are free), Save Sync, TV Mode (the game on the TV, the iPad as the controller), and Speed in games; anything with a small lock needs a Collector’s Cartridge, and tapping it takes you to that page. Each cartridge plays films of its own: put it into the handheld and press Start. First comes the opening (the cartridge’s name, its number and the day it became yours), then the films one by one, the last one’s picture staying when they have played; tap a picture on the strip on the lower screen to play that film, and swipe a finger for a gust of wind. The Cartridge Pass shows the number and the day, and a Gold Cartridge bought on or before January 1, 2027 carries the Launch Edition stamp. The Monthly and Yearly cartridges go with the subscription: taken back when it ends, back again when you subscribe again; the Gold Cartridge stays. Games, saves, Backup and everything else work without a cartridge. After changing devices or reinstalling, tap Restore Purchases on that page; cancel a subscription under Manage Subscription."
+          }
+        }
+      }
+    },
+    "主菜单第二页的「画框」：上屏是一幅一直在动的风景，下屏是时间、几幅风景的小图和几个开关。选好就在放，不用另外开始。把 iPad 立在桌上，它就是一个会动的画框。点小图换风景：「篝火旁的存档点」「黄昏小镇的屋顶」「下雨的电车站」和「云上的飞艇」。风景的光跟着 iPad 的时间走：夜里是星星和灯火，清晨和傍晚天是粉的，白天亮起来；屋顶那一幅里塔上的钟走的是 iPad 的时间，白天整点会敲钟；电车站那一幅每隔几分钟有一趟电车进站，停一会儿再开走，偶尔还会打雷；飞艇在云海上慢慢漂，偶尔有一群鸟飞过。每幅风景看上一会儿，铅笔盒里就多一张它的明信片。「声音」开着时每幅有自己的声音（柴火、风和风铃、雨声和蛙鸣、高空的风和远远的引擎、虫鸣、鸟叫），音量就是 iPad 的音量；「早晚的光跟着这台设备的时间」关掉就一直是夜里；「多久以后熄屏」选了时间，到点两块屏全黑，碰一下屏幕或按任何键亮回来。开着画框时 iPad 不会自动锁屏（熄屏以后照常）；一会儿没碰，下屏会自己变暗。B 或「返回」回主菜单。不用典藏卡带。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主菜单第二页的「画框」：上屏是一幅一直在动的风景，下屏是时间、几幅风景的小图和几个开关。选好就在放，不用另外开始。把 iPad 立在桌上，它就是一个会动的画框。点小图换风景：「篝火旁的存档点」「黄昏小镇的屋顶」「下雨的电车站」和「云上的飞艇」。风景的光跟着 iPad 的时间走：夜里是星星和灯火，清晨和傍晚天是粉的，白天亮起来；屋顶那一幅里塔上的钟走的是 iPad 的时间，白天整点会敲钟；电车站那一幅每隔几分钟有一趟电车进站，停一会儿再开走，偶尔还会打雷；飞艇在云海上慢慢漂，偶尔有一群鸟飞过。每幅风景看上一会儿，铅笔盒里就多一张它的明信片。「声音」开着时每幅有自己的声音（柴火、风和风铃、雨声和蛙鸣、高空的风和远远的引擎、虫鸣、鸟叫），音量就是 iPad 的音量；「早晚的光跟着这台设备的时间」关掉就一直是夜里；「多久以后熄屏」选了时间，到点两块屏全黑，碰一下屏幕或按任何键亮回来。开着画框时 iPad 不会自动锁屏（熄屏以后照常）；一会儿没碰，下屏会自己变暗。B 或「返回」回主菜单。不用典藏卡带。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Picture Frame, on page two of the HOME Menu: a scenery that keeps moving on the upper screen; the time, the sceneries to choose from and a few switches on the lower. It plays as soon as you choose — there is nothing to start. Stand the iPad on a desk and it is a living picture frame. Tap a scenery to change it: “Save Point by the Campfire”, “Rooftops at Dusk”, “Tram Stop in the Rain” and “Airship above the Clouds”. The scenery’s light follows the iPad’s clock: stars and lamps at night, a rosy sky at dawn and dusk, daylight by day; in the rooftops the tower’s clock keeps the iPad’s time, and by day its bell strikes the hours; at the tram stop a tram comes in every few minutes, waits a little and goes on, and now and then there is thunder; the airship drifts slowly over the sea of clouds, and now and then a few birds fly by. Look at a scenery for a little while and its postcard comes into the Pencil Box. With Sound on each scenery has its own sounds (the fire, the wind and a wind chime, the rain and the frogs, the wind up high and a far-off engine, crickets, birds), at the iPad’s own volume; with “Light follows this device’s clock” off it stays night; with “Go dark after” set, both screens go black after that long — touch the screen or press any key to light them again. While the frame is up the iPad does not lock itself (once it has gone dark, it does as usual); left alone for a moment, the lower screen dims. B or Back returns to the menu. No Collector’s Cartridge needed."
+          }
+        }
+      }
+    },
+    "游戏库右下角的小铅笔盒（主菜单里也有它的图标）：一只老铁皮文具盒。打开以后，上屏是盒盖里面，印着乘法口诀表，旁边是攒到的东西，还没攒到的用铅笔画个框，写着还差几张；下屏是盒子里的托盘，没贴出去的东西放在大格子里；托盘有三层，点红布条掀到下一层，下面两层是暖水瓶、搪瓷杯、算盘、小皮球这些老物件，点一下各有各的动静——弹珠在罐子里跳，电话响两声，青蛙蹦两下，风车转两圈——动完响完再贴到盒盖上；贴在盒盖上的，点它可以一直玩。盒盖里的课程表点一下拿出来放大，点哪一格就直接写在哪一格里，下面那排科目点一下也能填进去。亮面塑料那款的盒盖里有面小镜子，点一下打开——真的照得见（用的是朝着你的摄像头，第一次要允许用相机），再点一下关上。帆布那款盒盖里的网兜装着一张纸条和一块橡皮，隔着网点一下，它们会弹一下。自己的照片和便条多了，在松紧带那里左右划着翻页，点带子下面的小圆点也能翻。点一样东西，可以贴到盒盖上，或放回铅笔盒。底下的「照片」从掌机相册或 iPad 照片里挑一张贴上（iPad 照片只拿你选的那几张）；「游戏笔记」挑一页写过的便签贴上；「写便条」用手指或 Apple Pencil 写，也能打字，字是手写体（第一次用时 iPad 会下载一次这种字体）。照片按住选「换一张」，在原来的位置换成别的照片。托盘里有一把尺子和两支铅笔，都能贴到盒盖上；按住一支铅笔拖到卷笔刀的口上，它就转着削起来，削下的木屑落进卷笔刀的小窗，削短了松手就换一支新的；点一下小窗里的木屑，贴一片到盒盖上；每款盒子的卷笔刀各装各的木屑，新换的一款里先有三片。点红按钮，笔架立起来，另外七支彩色铅笔插在上面（一共九种颜色）：点一支就拿到托盘里（托盘满了，先拿出来的那支插回笔架），把托盘里的铅笔拖到笔架上就插回去。日历旁边有一块 ZERO 布标，想贴就贴到盒盖上。松紧带可以拨一下，会弹一两下；它下面压着自己的照片和便条，竖着拿一页两样、横着拿一页三样。明信片在盒盖里有自己的一个槽，摞成一摞，只露最上面一张：往上划换下一张，划过最后一张又是第一张，往下划是上一张；点一下贴到盒盖上，槽里就换成下一张；按住能写背面、换照片。画框里的哪幅风景看过一会儿，就寄来一张那幅的明信片，放进槽里；贴到盒盖上点一下，它翻过来是背面，邮票上是那幅风景的小画，再点一下翻回来。背面朝上时，点邮编的格子或右边的横线，键盘就弹出来，字直接写在那里；点别的地方还是翻面。画框寄来的明信片不会扔掉。点槽上面的纸签「明信片」，出来一只小铁盒，明信片一张张竖在里面，各露出上面一截：点哪一张，它就抽出来变成一张大明信片——点一下翻面；背面点横线或邮编的格子，字就直接写在明信片上，点邮票换一张；正面底下能换照片、贴到盒盖上或拿回铅笔盒；点「完成」，槽里就翻到它。最前面空白的那张是新做一张：大明信片正面中间有「添加照片」，这张照片也当它的邮票，背面空着等你写，什么都没放就不留；自己做的可以扔掉。自己的照片放到明信片正面以后，在大明信片上直接拖动照片，就能挑露出来的部分，两指可以放大。把盒盖边上的搭扣往下拉（横着拿时往右拉），盒盖就跟着手指翻过来合上，点一下搭扣也行；合上后看到的是盒盖外面，样式和颜色跟里面的一样：一根手指拖动；两根手指转动、缩放刚碰过的那一样；点一下，八音盒放小曲，老物件各动各的、各响各的，明信片翻个面，照片和便条放大看——照片左右划着换一张，便条再点一下就能打字接着写；按住出菜单（放回铅笔盒、摆正、大一点、小一点，还有朝上那一面能做的事：照片「换一张」，便条「写字」，明信片正面「换照片」、背面「写字」——背面的三条横线和邮编的六个格子都能填，邮票能换成别的风景或自己的照片）。按住盒盖上空着的地方，盒盖缩到一边，旁边出来一排小盒盖，四款盒子各一段：点一个就换上，贴着的东西都不动；点一下盒盖或「选好了」回去。这时盒盖底下有个「存为壁纸」，把这只盒盖（连同贴着的东西）存到「照片」里。点盒盖边上的搭扣或「打开盒盖」，盒盖再翻开。卡带架上自己导入的游戏多起来（演示卡不算），盒子里就多一样小东西——1 张：小红花印章，便签里也能盖；3 张：棒棒糖，相册编辑的贴画里也有；5 张：八音盒；8 张：作业本格子纸，便签和便条多一种纸；12 张：自行车、书包、落叶；18 张：作业本、墨水、毽子、纸风车、铁皮青蛙。得到的东西一直留着，删了游戏也不会收回。不用典藏卡带。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "游戏库右下角的小铅笔盒（主菜单里也有它的图标）：一只老铁皮文具盒。打开以后，上屏是盒盖里面，印着乘法口诀表，旁边是攒到的东西，还没攒到的用铅笔画个框，写着还差几张；下屏是盒子里的托盘，没贴出去的东西放在大格子里；托盘有三层，点红布条掀到下一层，下面两层是暖水瓶、搪瓷杯、算盘、小皮球这些老物件，点一下各有各的动静——弹珠在罐子里跳，电话响两声，青蛙蹦两下，风车转两圈——动完响完再贴到盒盖上；贴在盒盖上的，点它可以一直玩。盒盖里的课程表点一下拿出来放大，点哪一格就直接写在哪一格里，下面那排科目点一下也能填进去。亮面塑料那款的盒盖里有面小镜子，点一下打开——真的照得见（用的是朝着你的摄像头，第一次要允许用相机），再点一下关上。帆布那款盒盖里的网兜装着一张纸条和一块橡皮，隔着网点一下，它们会弹一下。自己的照片和便条多了，在松紧带那里左右划着翻页，点带子下面的小圆点也能翻。点一样东西，可以贴到盒盖上，或放回铅笔盒。底下的「照片」从掌机相册或 iPad 照片里挑一张贴上（iPad 照片只拿你选的那几张）；「游戏笔记」挑一页写过的便签贴上；「写便条」用手指或 Apple Pencil 写，也能打字，字是手写体（第一次用时 iPad 会下载一次这种字体）。照片按住选「换一张」，在原来的位置换成别的照片。托盘里有一把尺子和两支铅笔，都能贴到盒盖上；按住一支铅笔拖到卷笔刀的口上，它就转着削起来，削下的木屑落进卷笔刀的小窗，削短了松手就换一支新的；点一下小窗里的木屑，贴一片到盒盖上；每款盒子的卷笔刀各装各的木屑，新换的一款里先有三片。点红按钮，笔架立起来，另外七支彩色铅笔插在上面（一共九种颜色）：点一支就拿到托盘里（托盘满了，先拿出来的那支插回笔架），把托盘里的铅笔拖到笔架上就插回去。日历旁边有一块 ZERO 布标，想贴就贴到盒盖上。松紧带可以拨一下，会弹一两下；它下面压着自己的照片和便条，竖着拿一页两样、横着拿一页三样。明信片在盒盖里有自己的一个槽，摞成一摞，只露最上面一张：往上划换下一张，划过最后一张又是第一张，往下划是上一张；点一下贴到盒盖上，槽里就换成下一张；按住能写背面、换照片。画框里的哪幅风景看过一会儿，就寄来一张那幅的明信片，放进槽里；贴到盒盖上点一下，它翻过来是背面，邮票上是那幅风景的小画，再点一下翻回来。背面朝上时，点邮编的格子或右边的横线，键盘就弹出来，字直接写在那里；点别的地方还是翻面。画框寄来的明信片不会扔掉。点槽上面的纸签「明信片」，出来一只小铁盒，明信片一张张竖在里面，各露出上面一截：点哪一张，它就抽出来变成一张大明信片——点一下翻面；背面点横线或邮编的格子，字就直接写在明信片上，点邮票换一张；正面底下能换照片、贴到盒盖上或拿回铅笔盒；点「完成」，槽里就翻到它。最前面空白的那张是新做一张：大明信片正面中间有「添加照片」，这张照片也当它的邮票，背面空着等你写，什么都没放就不留；自己做的可以扔掉。自己的照片放到明信片正面以后，在大明信片上直接拖动照片，就能挑露出来的部分，两指可以放大。把盒盖边上的搭扣往下拉（横着拿时往右拉），盒盖就跟着手指翻过来合上，点一下搭扣也行；合上后看到的是盒盖外面，样式和颜色跟里面的一样：一根手指拖动；两根手指转动、缩放刚碰过的那一样；点一下，八音盒放小曲，老物件各动各的、各响各的，明信片翻个面，照片和便条放大看——照片左右划着换一张，便条再点一下就能打字接着写；按住出菜单（放回铅笔盒、摆正、大一点、小一点，还有朝上那一面能做的事：照片「换一张」，便条「写字」，明信片正面「换照片」、背面「写字」——背面的三条横线和邮编的六个格子都能填，邮票能换成别的风景或自己的照片）。按住盒盖上空着的地方，盒盖缩到一边，旁边出来一排小盒盖，四款盒子各一段：点一个就换上，贴着的东西都不动；点一下盒盖或「选好了」回去。这时盒盖底下有个「存为壁纸」，把这只盒盖（连同贴着的东西）存到「照片」里。点盒盖边上的搭扣或「打开盒盖」，盒盖再翻开。卡带架上自己导入的游戏多起来（演示卡不算），盒子里就多一样小东西——1 张：小红花印章，便签里也能盖；3 张：棒棒糖，相册编辑的贴画里也有；5 张：八音盒；8 张：作业本格子纸，便签和便条多一种纸；12 张：自行车、书包、落叶；18 张：作业本、墨水、毽子、纸风车、铁皮青蛙。得到的东西一直留着，删了游戏也不会收回。不用典藏卡带。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The little pencil box in the library’s lower right corner (also among the HOME Menu’s icons): an old tin pencil box. Open it and the upper screen is the inside of its lid, the multiplication table printed on it and what you have gathered beside it — what is still to come is drawn round in pencil with how many more games it wants; the lower screen is the tray inside, where what is not on the lid waits in the big well; the tray has three layers — tap the red ribbon to lift one out to the next — and the two lower ones hold old everyday things: a thermos, an enamel mug, an abacus, a rubber ball and more. Tap one and it does what it does, with a sound of its own — the marbles jump in their jar, the telephone rings twice, the frog hops, the pinwheel spins — and then goes onto the lid; on the lid, tap it to set it going as often as you like. Tap the timetable in the lid and it comes out big: tap a box and write straight into it, or tap one of the subjects under it to put it in. The glossy plastic box has a little mirror in its lid: tap it and it opens — a real one (the camera facing you; it asks to use the camera the first time) — and tap it again to shut it. In the canvas box’s lid a net pocket holds a note and an eraser: tap one through the net and it bounces. When there are more photos and notes of your own than a page holds, swipe along the strap to turn the page, or tap the dots under it. Tap a thing to stick it on the lid, or put it back in the box. Along the foot, Photo puts up a picture from the console’s album or from iPad Photos (only the photos you choose reach the app); Game Notes puts up a written page of the pad; Write a note lets you write with a finger or Apple Pencil, or type — in a handwriting typeface, which the iPad downloads once the first time. Hold a photo and choose Change photo to put another in its place. In the tray lie a ruler and two pencils, and all of them can go on the lid; hold a pencil and drag it to the sharpener’s mouth and it turns and sharpens, the shavings falling into the sharpener’s little window — when it gets too short, let go and a new one takes its place; tap the shavings in the window to stick one on the lid; each style of box keeps its own shavings, and a style new to you starts with three in its window. Press the red button and the rack stands up with the other seven coloured pencils in it (nine colours in all): tap one to take it into the tray (with the tray full, the pencil taken out first goes back in the rack), and drag a pencil from the tray onto the rack to put it back. Beside the calendar is a woven ZERO tag; stick it on the lid if you like. Pluck the strap and it bounces once or twice; under it are your own photos and notes, two to a page held upright, three held across. Postcards have a slot of their own inside the lid, in a pile with only the top one showing: swipe up for the next — past the last comes the first again — and down for the one before; tap it to stick it on the lid — the next one shows in the slot — and hold it to write on its back or change its picture. Look at one of Picture Frame’s sceneries for a while and its postcard comes into the slot; on the lid a tap turns it over — on its back the stamp is the scenery in small — and another tap turns it back. With its back up, tap the postcode’s boxes or the lines on the right and the keyboard comes up, the words going straight there; a tap anywhere else still turns it over. A postcard Picture Frame sent is never thrown away. Tap the Postcard tag over the slot and a little tin comes up with the postcards standing in it, each showing its top: tap one and it comes out as a big postcard — tap it to turn it over; on its back, tap the lines or the postcode’s boxes and what you type is written straight onto the card, and tap the stamp to change it; under its front you can change its picture, stick it on the lid or bring it back into the box; tap Done and the slot turns to it. The blank one in front makes a new one: Add a photo is in the middle of its front — the photo is its stamp as well — and its back is blank for you to write on; left with nothing on it, it is not kept; one you made can be thrown away. Once a photo of your own is on a postcard's front, drag it on the big postcard to choose the part that shows; pinch to zoom. Pull the latch on the lid’s edge down (to the right when held across) and the lid turns over with your finger and shuts — or just tap the latch; shut, you see the lid’s outside, in the same style and colour: one finger moves a thing; two fingers turn and size the one touched last; a tap makes the music box play, sets an old everyday thing going, turns a postcard over and brings a photo or a note up close — swipe a photo for another, tap a note again to type on it; hold for Back in the box, Straighten, Bigger, Smaller, and for what the side facing up takes: Change photo on a photo, Write on a note, Change picture on a postcard’s front, Write on its back — its three lines and the six boxes of its postcode can be filled in, and its stamp changed for another scenery or a photo of your own. Hold a bare place on the lid and it draws back to one side, with a strip of small lids beside it, a section for each of the four styles: tap one to put it on — what is stuck on the lid stays where it is; tap the lid or Done to go back. Under the lid then, Save as Wallpaper puts the lid, with what is stuck on it, into Photos. A tap on its latch or Open the lid turns it open again. As games of your own fill the shelf (the demo card does not count), small things come into the box — 1 game: a red flower stamp, which stamps in Sticky Notes too; 3: a lollipop, also a sticker for the Album’s editing; 5: a music box; 8: squared exercise paper, a new paper for Sticky Notes and notes; 12: a bicycle, a school bag and a fallen leaf; 18: an exercise book, a bottle of ink, a shuttlecock, a paper pinwheel and a tin frog. What comes stays, even if games leave the shelf. No Collector’s Cartridge needed."
+          }
+        }
+      }
+    },
+    "主菜单的「游玩模式」选怎么玩：掌机模式（iPad 就是掌机：两块屏放到最大，按键在两边；窗口窄的时候换成手机那台掌机，两块屏横着铺满，按键在下面；再小的窗口两块屏在中间、按键在两边）、桌面模式（整台掌机摆在屏幕上，铰链能开合）、手柄模式（画面在上，按键放大排在下面）、TV模式（电视上放游戏画面，iPad 拿在手里当手柄，按键和下屏都在 iPad 上）、沉浸模式（接上外置手柄以后，整块屏幕只放游戏的两块屏，没有机身和按键：竖着拿上下各一半，横着拿左右各一半；手柄的 HOME 打开主菜单，点一下屏幕上黑的地方也会出来 HOME 和 POWER；没接手柄选不了，玩着手柄断了先换成手柄模式，连上又回来）。在游戏里换马上生效，在游戏库里换就是下次开始游戏用的模式。TV模式要先接电视：控制中心 ›「屏幕镜像」选 Apple TV 或支持 AirPlay 的电视，或用转接线接 HDMI。「选电视」选电视上画哪台电视：七台旧电视，游戏的上屏装在它的屏幕里，「画面」可以选当年的画面（显像管的扫描线、早期液晶的发虚）或最好的画面；或者现代电视，不画外壳，两块屏怎么摆（上下两屏、左右并排、只显示上屏）也在这里选。没接电视也能先选好；TV模式里 iPad 上也有「选电视」的按钮。别的模式下接电视，电视上和 iPad 一模一样（屏幕镜像）。系统设置 › TV输出 看接没接上、怎么接。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主菜单的「游玩模式」选怎么玩：掌机模式（iPad 就是掌机：两块屏放到最大，按键在两边；窗口窄的时候换成手机那台掌机，两块屏横着铺满，按键在下面；再小的窗口两块屏在中间、按键在两边）、桌面模式（整台掌机摆在屏幕上，铰链能开合）、手柄模式（画面在上，按键放大排在下面）、TV模式（电视上放游戏画面，iPad 拿在手里当手柄，按键和下屏都在 iPad 上）、沉浸模式（接上外置手柄以后，整块屏幕只放游戏的两块屏，没有机身和按键：竖着拿上下各一半，横着拿左右各一半；手柄的 HOME 打开主菜单，点一下屏幕上黑的地方也会出来 HOME 和 POWER；没接手柄选不了，玩着手柄断了先换成手柄模式，连上又回来）。在游戏里换马上生效，在游戏库里换就是下次开始游戏用的模式。TV模式要先接电视：控制中心 ›「屏幕镜像」选 Apple TV 或支持 AirPlay 的电视，或用转接线接 HDMI。「选电视」选电视上画哪台电视：七台旧电视，游戏的上屏装在它的屏幕里，「画面」可以选当年的画面（显像管的扫描线、早期液晶的发虚）或最好的画面；或者现代电视，不画外壳，两块屏怎么摆（上下两屏、左右并排、只显示上屏）也在这里选。没接电视也能先选好；TV模式里 iPad 上也有「选电视」的按钮。别的模式下接电视，电视上和 iPad 一模一样（屏幕镜像）。系统设置 › TV输出 看接没接上、怎么接。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Play Modes on the HOME Menu chooses how to play: Handheld mode (the iPad is the handheld: both screens as large as they go, the keys either side; in a narrow window the phone’s handheld, both screens across, the keys below; in a smaller one the screens in the middle, the keys either side), Tabletop mode (the whole handheld on the screen, hinge opening and closing), Controller mode (picture on top, enlarged buttons below), TV Mode (the game on the TV, the iPad in your hands as the controller with the buttons and lower screen), Immersive mode (with an external controller connected, the whole screen is just the game’s two screens, no body or buttons: upright they take the top and bottom halves, sideways the left and right; the controller’s HOME opens the menu, and a tap on a black area shows HOME and POWER; it can’t be chosen without a controller, and if the controller drops mid-game it switches to Controller mode until the controller is back). Changed in a game it takes effect at once; changed in the library it is the mode the next game starts in. TV Mode needs a TV first: Control Centre › Screen Mirroring, choose an Apple TV or an AirPlay TV, or use an HDMI adapter. Choose TV picks the set drawn on the TV: seven old sets with the game’s upper screen inside their screens, where Picture can be the period picture (CRT scanlines, early LCD softness) or the best picture; or a modern TV with no casing, where the layout of the two screens (stacked, side by side, upper only) is chosen too. It can all be chosen before a TV is connected; in TV Mode the iPad has a Choose TV button as well. In the other modes a connected TV shows exactly what the iPad shows (screen mirroring). System Settings › TV Output shows whether a TV is connected and how to connect one."
+          }
+        }
+      }
+    },
+    "主菜单最上面一排的小图标「游戏笔记」：下屏是一叠便签，用起来就像真的一叠，想记多少张都行。用手指或 Apple Pencil 在翻开的这一张上写字画画（笔不分轻重；系统设置里开了「只用 Apple Pencil 绘图」时，笔写字、手指不画线，手掌放在纸上不留痕）。左下角是黑笔、红笔、第三支笔和橡皮：点第三支笔打开「更多颜色」，十二种颜色里挑一种；十字键左右换笔，上打开更多颜色，下拿橡皮，Y 撤销。两个手指在纸上往上推（触控板上两指往上滑也行），这一张就翻过去折在上面，下一张露出来；写过的最后一张翻过去，下面就是新的一页（没写字的空白页不留），「新的一张」（A）直接翻到新的一页。两个手指往下拉，折过去的那张翻回来（L / R 也能翻；窗口窄、换成手机那台掌机时，纸下面有「上一张」「下一张」）。「撕掉」（X）把这一张撕掉扔了，存稿里它的那几份还在。写的东西离开这一张就存好，下次打开还停在你翻到的那一张；「存一份」（START）把这一张的样子另存成一份存稿，留在游戏笔记里（不进相册），便签本上的这一张还在。有存稿时便签右上角夹着一个别针，点它打开存稿：一页八张，上屏放大看，「放回便签」（A）把它放回便签本，「存到照片」（Y）把这份存稿的图片存进 iPad 的「照片」（第一次会问能不能添加，存稿里的还在），「撕掉」（X）撕掉这份存稿。游戏暂停时按 HOME 打开它，「截屏」（或 SELECT）把游戏的上屏、下屏画面放到纸下面，照着画面做记号。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主菜单最上面一排的小图标「游戏笔记」：下屏是一叠便签，用起来就像真的一叠，想记多少张都行。用手指或 Apple Pencil 在翻开的这一张上写字画画（笔不分轻重；系统设置里开了「只用 Apple Pencil 绘图」时，笔写字、手指不画线，手掌放在纸上不留痕）。左下角是黑笔、红笔、第三支笔和橡皮：点第三支笔打开「更多颜色」，十二种颜色里挑一种；十字键左右换笔，上打开更多颜色，下拿橡皮，Y 撤销。两个手指在纸上往上推（触控板上两指往上滑也行），这一张就翻过去折在上面，下一张露出来；写过的最后一张翻过去，下面就是新的一页（没写字的空白页不留），「新的一张」（A）直接翻到新的一页。两个手指往下拉，折过去的那张翻回来（L / R 也能翻；窗口窄、换成手机那台掌机时，纸下面有「上一张」「下一张」）。「撕掉」（X）把这一张撕掉扔了，存稿里它的那几份还在。写的东西离开这一张就存好，下次打开还停在你翻到的那一张；「存一份」（START）把这一张的样子另存成一份存稿，留在游戏笔记里（不进相册），便签本上的这一张还在。有存稿时便签右上角夹着一个别针，点它打开存稿：一页八张，上屏放大看，「放回便签」（A）把它放回便签本，「存到照片」（Y）把这份存稿的图片存进 iPad 的「照片」（第一次会问能不能添加，存稿里的还在），「撕掉」（X）撕掉这份存稿。游戏暂停时按 HOME 打开它，「截屏」（或 SELECT）把游戏的上屏、下屏画面放到纸下面，照着画面做记号。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Game Notes, the small icon in the HOME Menu’s top row: the lower screen is a pad of notes that works like a real one, with as many sheets as you like. Write and draw on the open sheet with a finger or Apple Pencil (pressure is ignored; with Only Draw with Apple Pencil on in Settings, the pencil writes and a finger does not draw, so a hand resting on the paper leaves no mark). At the bottom left are a black pen, a red pen, a third pen and the eraser: tap the third pen to open More colours and pick one of twelve; the D-pad changes pen left and right, opens more colours up, takes the eraser down; Y undoes. Push up on the paper with two fingers (or two fingers up on a trackpad) and this sheet folds over to show the next; turn over the last written sheet and a fresh page is underneath (blank pages are not kept); New Sheet (A) goes straight to a fresh page. Pull down with two fingers to turn a folded sheet back (L / R turn pages too; in a narrow window, where the phone’s handheld is drawn, there are Previous and Next under the paper). Tear off (X) throws this sheet away; its copies in the drafts stay. Writing is saved as you leave a sheet, and the pad opens on the sheet you were at; Save a Copy (START) keeps this sheet’s look as a draft inside Game Notes (not the album); the sheet on the pad stays. With drafts, a pin at the pad’s top right opens them: eight per page, large on the upper screen; Back to the pad (A) returns one to the pad, Save to Photos (Y) puts its picture in the iPad’s Photos (asking for permission the first time; the draft stays), Tear up (X) removes the draft. With a game paused, open it from HOME: Capture (or SELECT) puts the game’s upper or lower screen under the paper to mark up."
+          }
+        }
+      }
+    },
+    "典藏卡带多出来的（铜、银、金都一样）：全部 %lld 种机身配色（在复古风格里用，免费 %lld 种）、相机的全部 %lld 种机型（免费 %lld 种）、每个游戏不限个数的存档位（免费 %lld 个）、存档同步、TV模式（游戏画面上电视，iPad 当手柄）、倍速。游戏、存档、备份和别的功能不用典藏卡带。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "典藏卡带多出来的（铜、银、金都一样）：全部 %lld 种机身配色（在复古风格里用，免费 %lld 种）、相机的全部 %lld 种机型（免费 %lld 种）、每个游戏不限个数的存档位（免费 %lld 个）、存档同步、TV模式（游戏画面上电视，iPad 当手柄）、倍速。游戏、存档、备份和别的功能不用典藏卡带。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What a Collector’s Cartridge adds (bronze, silver and gold alike): all %lld shell colours (used in the Retro style; %lld are free), all %lld camera models (%lld are free), any number of save slots per game (%lld are free), Save Sync, TV Mode (the game on the TV, the iPad as the controller) and Speed. Games, saves, Backup and everything else work without one."
+          }
+        }
+      }
+    },
+    "游戏": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "游戏"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Game"
+          }
+        }
+      }
+    },
+    "HOME（暂停菜单）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HOME（暂停菜单）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HOME (Pause Menu)"
+          }
+        }
+      }
+    },
+    "关闭软件…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭软件…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close Software…"
+          }
+        }
+      }
+    },
+    "摇杆 ↑": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "摇杆 ↑"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stick ↑"
+          }
+        }
+      }
+    },
+    "摇杆 ↓": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "摇杆 ↓"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stick ↓"
+          }
+        }
+      }
+    },
+    "摇杆 ←": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "摇杆 ←"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stick ←"
+          }
+        }
+      }
+    },
+    "摇杆 →": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "摇杆 →"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stick →"
+          }
+        }
+      }
+    },
+    "十字键 ↑": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "十字键 ↑"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "D-pad ↑"
+          }
+        }
+      }
+    },
+    "十字键 ↓": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "十字键 ↓"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "D-pad ↓"
+          }
+        }
+      }
+    },
+    "十字键 ←": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "十字键 ←"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "D-pad ←"
+          }
+        }
+      }
+    },
+    "十字键 →": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "十字键 →"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "D-pad →"
+          }
+        }
+      }
+    },
+    "小摇杆 ↑": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "小摇杆 ↑"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Small Stick ↑"
+          }
+        }
+      }
+    },
+    "小摇杆 ↓": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "小摇杆 ↓"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Small Stick ↓"
+          }
+        }
+      }
+    },
+    "小摇杆 ←": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "小摇杆 ←"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Small Stick ←"
+          }
+        }
+      }
+    },
+    "小摇杆 →": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "小摇杆 →"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Small Stick →"
+          }
+        }
+      }
+    },
+    "回车": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回车"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Return"
+          }
+        }
+      }
+    },
+    "空格": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空格"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Space"
+          }
+        }
+      }
+    },
+    "大写锁定": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大写锁定"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caps Lock"
+          }
+        }
+      }
+    },
+    "方向键 →": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "方向键 →"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Right Arrow"
+          }
+        }
+      }
+    },
+    "方向键 ←": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "方向键 ←"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Left Arrow"
+          }
+        }
+      }
+    },
+    "方向键 ↓": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "方向键 ↓"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Down Arrow"
+          }
+        }
+      }
+    },
+    "方向键 ↑": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "方向键 ↑"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Up Arrow"
+          }
+        }
+      }
+    },
+    "小键盘回车": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "小键盘回车"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keypad Enter"
+          }
+        }
+      }
+    },
+    "小键盘 %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "小键盘 %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keypad %@"
+          }
+        }
+      }
+    },
+    "左 %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "左 %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Left %@"
+          }
+        }
+      }
+    },
+    "右 %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "右 %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Right %@"
+          }
+        }
+      }
+    },
+    "键 %lld": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "键 %lld"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Key %lld"
+          }
+        }
+      }
+    },
+    "已连接键盘": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已连接键盘"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keyboard connected"
+          }
+        }
+      }
+    },
+    "键盘已断开": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "键盘已断开"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keyboard disconnected"
+          }
+        }
+      }
+    },
+    "外接键盘": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外接键盘"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "External keyboard"
+          }
+        }
+      }
+    },
+    "接上键盘（妙控键盘、蓝牙或有线键盘）就能当手柄玩，屏幕上的按键照样能按。默认 W A S D 是摇杆，方向键是十字键；I J K L 是 X Y B A（和掌机上一样：上 X、左 Y、下 B、右 A）；Q / E 是 L / R，Z / C 是 ZL / ZR；回车是 START，右 Shift 是 SELECT；小摇杆没有键，可以自己给。Esc 打开 HOME，再按继续。每个键都能在 系统设置 › 其他设置 › 手柄 › 键盘 里改。按着 ⌘ 的组合键不传给游戏（⌘S 保存进度、⌘L 读取进度、⌘W 关闭软件）；在输入框里打字时键盘也不传给游戏。玩着的时候键盘断了，游戏会暂停。连发（系统设置 › 其他设置 › 手柄 › 连发）对键盘也管用。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接上键盘（妙控键盘、蓝牙或有线键盘）就能当手柄玩，屏幕上的按键照样能按。默认 W A S D 是摇杆，方向键是十字键；I J K L 是 X Y B A（和掌机上一样：上 X、左 Y、下 B、右 A）；Q / E 是 L / R，Z / C 是 ZL / ZR；回车是 START，右 Shift 是 SELECT；小摇杆没有键，可以自己给。Esc 打开 HOME，再按继续。每个键都能在 系统设置 › 其他设置 › 手柄 › 键盘 里改。按着 ⌘ 的组合键不传给游戏（⌘S 保存进度、⌘L 读取进度、⌘W 关闭软件）；在输入框里打字时键盘也不传给游戏。玩着的时候键盘断了，游戏会暂停。连发（系统设置 › 其他设置 › 手柄 › 连发）对键盘也管用。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A keyboard (a Magic Keyboard, a Bluetooth or a wired one) plays like a controller, and the keys on the screen still work. By default W A S D are the Stick and the arrow keys the D-pad; I J K L are X Y B A (as on the handheld: X at the top, Y on the left, B at the bottom, A on the right); Q / E are L / R and Z / C are ZL / ZR; Return is START and the right Shift is SELECT; the Small Stick has no keys until you give it some. Esc opens HOME; press it again to continue. Every key can be changed in System Settings › Other Settings › Controller › Keyboard. Key combinations with ⌘ don’t reach the game (⌘S Save state, ⌘L Load state, ⌘W Close Software), and neither does typing in a text field. If the keyboard disconnects while you play, the game pauses. Turbo (System Settings › Other Settings › Controller › Turbo) works for the keyboard too."
+          }
+        }
+      }
+    },
+    "键盘": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "键盘"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keyboard"
+          }
+        }
+      }
+    },
+    "接上手柄时自动换到手柄模式；手柄和键盘上的键对应 3DS 的哪个键，可以改；连发也在这里。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接上手柄时自动换到手柄模式；手柄和键盘上的键对应 3DS 的哪个键，可以改；连发也在这里。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch to Controller mode when a controller connects; which controller or keyboard key is which 3DS button can be changed; turbo is here too."
+          }
+        }
+      }
+    },
+    "接上键盘也能当手柄玩：哪个键管 3DS 的哪个键，可以改。Esc 是 HOME。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接上键盘也能当手柄玩：哪个键管 3DS 的哪个键，可以改。Esc 是 HOME。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A keyboard plays like a controller too; which key is which 3DS button can be changed. Esc is HOME."
+          }
+        }
+      }
+    },
+    "HOME 固定是 Esc，改不了。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HOME 固定是 Esc，改不了。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HOME is always Esc; that can’t be changed."
+          }
+        }
+      }
+    },
+    "键盘回到默认：W A S D 是摇杆，方向键是十字键，I J K L 是 X Y B A。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "键盘回到默认：W A S D 是摇杆，方向键是十字键，I J K L 是 X Y B A。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The keyboard back to its defaults: W A S D the Stick, the arrow keys the D-pad, I J K L X Y B A."
+          }
+        }
+      }
+    },
+    "没有接键盘": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有接键盘"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No keyboard connected"
+          }
+        }
+      }
+    },
+    "按一下键盘上的键…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按一下键盘上的键…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press a key on the keyboard…"
+          }
+        }
+      }
+    },
+    "等键盘": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等键盘"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for the keyboard"
+          }
+        }
+      }
+    },
+    "改一个键：选中它按 A（或点它），再按一下键盘上想用的键；那个键原来管的 3DS 键会换成这个键原来的。Esc、⌘ 和大写锁定不能用。按着 ⌘ 的组合键（⌘S 保存进度、⌘L 读取进度、⌘W 关闭软件）不传给游戏；在输入框里打字时，键盘也不传给游戏。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "改一个键：选中它按 A（或点它），再按一下键盘上想用的键；那个键原来管的 3DS 键会换成这个键原来的。Esc、⌘ 和大写锁定不能用。按着 ⌘ 的组合键（⌘S 保存进度、⌘L 读取进度、⌘W 关闭软件）不传给游戏；在输入框里打字时，键盘也不传给游戏。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To change a key: select it and press A (or tap it), then press the keyboard key you want; the 3DS button that key used to control takes this key’s old one. Esc, ⌘ and Caps Lock can’t be used. Key combinations with ⌘ (⌘S Save state, ⌘L Load state, ⌘W Close Software) don’t reach the game, and neither does typing in a text field."
+          }
+        }
+      }
+    },
+    "妙控键盘、有线键盘接上就能用；蓝牙键盘在 iPad 的 设置 › 蓝牙 里配对": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "妙控键盘、有线键盘接上就能用；蓝牙键盘在 iPad 的 设置 › 蓝牙 里配对"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Magic Keyboard or a wired keyboard works once it’s connected; pair a Bluetooth keyboard in the iPad’s Settings › Bluetooth"
+          }
+        }
+      }
+    },
+    "有线键盘接上就能用；蓝牙键盘在 iPhone 的 设置 › 蓝牙 里配对": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有线键盘接上就能用；蓝牙键盘在 iPhone 的 设置 › 蓝牙 里配对"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A wired keyboard works once it’s connected; pair a Bluetooth keyboard in the iPhone’s Settings › Bluetooth"
+          }
+        }
+      }
+    },
+    "按一下键盘上的键试试": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按一下键盘上的键试试"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press a key on the keyboard to try"
+          }
+        }
+      }
+    },
+    "先接上键盘": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先接上键盘"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect a keyboard first"
+          }
+        }
+      }
+    },
+    "%@ 不能用，换一个键": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 不能用，换一个键"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ can’t be used; try another key"
+          }
+        }
+      }
+    },
+    "HOME 固定是 Esc": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HOME 固定是 Esc"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HOME is always Esc"
+          }
+        }
+      }
+    },
+    "键盘：恢复默认": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "键盘：恢复默认"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keyboard: defaults restored"
+          }
+        }
+      }
+    },
+    "慢（每秒 5 下）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "慢（每秒 5 下）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slow (5 a second)"
+          }
+        }
+      }
+    },
+    "中（每秒 10 下）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中（每秒 10 下）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Medium (10 a second)"
+          }
+        }
+      }
+    },
+    "快（每秒 15 下）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快（每秒 15 下）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fast (15 a second)"
+          }
+        }
+      }
+    },
+    "把两块屏此刻的画面存成一张图（上屏在上、下屏在下）放进「照片」；第一次会问能不能添加": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "把两块屏此刻的画面存成一张图（上屏在上、下屏在下）放进「照片」；第一次会问能不能添加"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save both screens as they are now as one picture (the upper screen above the lower) to Photos; you are asked the first time"
+          }
+        }
+      }
+    },
+    "截图没做成：现在没有画面": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截图没做成：现在没有画面"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No screenshot: there is no picture right now"
+          }
+        }
+      }
+    },
+    "截图没做成：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截图没做成：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No screenshot: %@"
+          }
+        }
+      }
+    },
+    "正在把截图存到「照片」…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在把截图存到「照片」…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saving the screenshot to Photos…"
+          }
+        }
+      }
+    },
+    "截图已存到「照片」": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截图已存到「照片」"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Screenshot saved to Photos"
+          }
+        }
+      }
+    },
+    "截图：测试运行，没有存到「照片」": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截图：测试运行，没有存到「照片」"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Screenshot: test run, not saved to Photos"
+          }
+        }
+      }
+    },
+    "连发": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连发"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turbo"
+          }
+        }
+      }
+    },
+    "按住一个键不放，它就自己一下一下地连着按。A B X Y L R ZL ZR 各自开关，快慢一起选；屏幕上的键、手柄、键盘按住都一样。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按住一个键不放，它就自己一下一下地连着按。A B X Y L R ZL ZR 各自开关，快慢一起选；屏幕上的键、手柄、键盘按住都一样。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold a button and it presses itself again and again. A, B, X, Y, L, R, ZL and ZR each have their own switch, with one rate for all; it works the same for the screen's buttons, a controller and a keyboard."
+          }
+        }
+      }
+    },
+    "快慢": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快慢"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rate"
+          }
+        }
+      }
+    },
+    "连发每秒按几下：慢 5 下、中 10 下、快 15 下。有的游戏要按住一小会儿才算按了一下，太快反而不灵，就换慢一点。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连发每秒按几下：慢 5 下、中 10 下、快 15 下。有的游戏要按住一小会儿才算按了一下，太快反而不灵，就换慢一点。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "How many presses a second: Slow 5, Medium 10, Fast 15. Some games only count a press that is held for a moment; if turbo is too fast for one, choose a slower rate."
+          }
+        }
+      }
+    },
+    "全部关掉": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部关掉"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn all off"
+          }
+        }
+      }
+    },
+    "八个键的连发一起关掉；快慢留着。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "八个键的连发一起关掉；快慢留着。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turns turbo off for all eight buttons; the rate stays as it is."
+          }
+        }
+      }
+    },
+    "开着连发的键，按住不放时游戏收到的是一下一下的按键（按下、松开、再按下……），一松手就停。屏幕上的键、手柄、键盘都算；只在玩的时候连发，主菜单和设置里不连发。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开着连发的键，按住不放时游戏收到的是一下一下的按键（按下、松开、再按下……），一松手就停。屏幕上的键、手柄、键盘都算；只在玩的时候连发，主菜单和设置里不连发。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "While you hold a button that has turbo on, the game gets one press after another (down, up, down again…) until you let go. The screen's buttons, a controller and a keyboard all count; turbo works only while you play, not in the HOME Menu or in Settings."
+          }
+        }
+      }
+    },
+    "%@：连发开": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@：连发开"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: turbo on"
+          }
+        }
+      }
+    },
+    "%@：连发关": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@：连发关"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: turbo off"
+          }
+        }
+      }
+    },
+    "已经是最慢的了": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已经是最慢的了"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Already the slowest"
+          }
+        }
+      }
+    },
+    "已经是最快的了": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已经是最快的了"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Already the fastest"
+          }
+        }
+      }
+    },
+    "连发本来就都关着": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连发本来就都关着"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turbo is already off for every button"
+          }
+        }
+      }
+    },
+    "连发全部关掉了": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连发全部关掉了"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turbo is off for every button now"
+          }
+        }
+      }
+    },
+    "home.shortcut.screenshot": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截图"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Screenshot"
+          }
+        }
+      }
+    },
+    "换盒子": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "换盒子"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change box"
+          }
+        }
+      }
+    },
+    "关上抽屉": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关上抽屉"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close drawer"
+          }
+        }
+      }
+    },
+    "在桌上": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在桌上"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On the desk"
+          }
+        }
+      }
+    },
+    "点一下，打开盒盖": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点一下，打开盒盖"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap to open the lid"
+          }
+        }
+      }
+    },
+    "盒盖里面": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "盒盖里面"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inside the lid"
+          }
+        }
+      }
+    },
+    "盒子": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "盒子"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Box"
+          }
+        }
+      }
+    },
+    "看盒盖里面": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "看盒盖里面"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show the inside of the lid"
+          }
+        }
+      }
+    },
+    "看盒子": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "看盒子"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show the box"
+          }
+        }
+      }
+    },
+    "深蓝印花的铁盒，金色内壁。白色托盘里一排小圆格插铅笔，盖子里面贴着课程表。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "深蓝印花的铁盒，金色内壁。白色托盘里一排小圆格插铅笔，盖子里面贴着课程表。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A navy printed tin with gold walls. The pencils stand in a row of little cups in the white tray; the timetable is taped inside the lid."
+          }
+        }
+      }
+    },
+    "红金": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "红金"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Red & Gold"
+          }
+        }
+      }
+    },
+    "蓝白": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "蓝白"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blue & White"
+          }
+        }
+      }
+    },
+    "绿格": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "绿格"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Green Check"
+          }
+        }
+      }
+    },
+    "盖子里面": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "盖子里面"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inside the lid"
+          }
+        }
+      }
+    },
+    "看盖子里面": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "看盖子里面"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show the inside of the lid"
+          }
+        }
+      }
+    },
+    "看铁盒": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "看铁盒"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show the tin"
+          }
+        }
+      }
+    },
+    "盖上盖子": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "盖上盖子"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Put the lid on"
+          }
+        }
+      }
+    },
+    "往右拉，盖上盖子": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "往右拉，盖上盖子"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pull right to put the lid on"
+          }
+        }
+      }
+    },
+    "打开盖子": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开盖子"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Take the lid off"
+          }
+        }
+      }
+    },
+    "点一下，打开盖子": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点一下，打开盖子"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap to take the lid off"
+          }
+        }
+      }
+    },
+    "小圆格里": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "小圆格里"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In its cup"
+          }
+        }
+      }
+    },
+    "插回小圆格": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "插回小圆格"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Put back in its cup"
+          }
+        }
+      }
+    },
+    "拿出了%@，%@插回小圆格了": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拿出了%@，%@插回小圆格了"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ out; %2$@ back in its cup"
+          }
+        }
+      }
+    },
+    "%@插回小圆格了": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@插回小圆格了"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ back in its cup"
+          }
+        }
+      }
+    },
+    "饼干盒": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "饼干盒"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cookie Tin"
           }
         }
       }

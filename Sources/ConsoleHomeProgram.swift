@@ -510,6 +510,10 @@ struct ConsoleHomeProgramTop: View {
 /// "开启").
 struct ConsoleHomeProgramBottom: View {
     @ObservedObject var model: ConsoleHomeProgram
+    /// An iPad's pointer (a trackpad, a mouse) over the picture, in its points: a light plate under
+    /// the tile, small icon or button it rests on (they are drawn in the picture, where the system's
+    /// hover effect cannot reach). Nil with no pointer, and on a phone.
+    @State private var pointer: CGPoint?
     var body: some View {
         GeometryReader { proxy in
             let s = min(proxy.size.width / 400, proxy.size.height / 300)
@@ -523,9 +527,24 @@ struct ConsoleHomeProgramBottom: View {
                     .frame(width: 400 * s, height: 300 * s, alignment: .topLeading)
                     .offset(x: origin.x, y: origin.y)
                     .accessibilityHidden(true)
+                if let rect = hovered(state: state) {
+                    RoundedRectangle(cornerRadius: 12 * s, style: .continuous)
+                        .fill(SystemMenuStyle.ink.opacity(0.07))
+                        .frame(width: rect.width * s, height: rect.height * s)
+                        .position(x: origin.x + rect.midX * s, y: origin.y + rect.midY * s)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
                 Color.clear.contentShape(Rectangle())
                     .onTapGesture { location in
                         model.tap(CGPoint(x: (location.x - origin.x) / s, y: (location.y - origin.y) / s))
+                    }
+                    .onContinuousHover { phase in
+                        guard PadLayoutGate.isPad else { return }
+                        switch phase {
+                        case .active(let location): pointer = CGPoint(x: (location.x - origin.x) / s, y: (location.y - origin.y) / s)
+                        case .ended: pointer = nil
+                        }
                     }
                     // Round 32: a swipe sideways turns the page of tiles.
                     .gesture(DragGesture(minimumDistance: 12).onEnded { value in
@@ -549,6 +568,18 @@ struct ConsoleHomeProgramBottom: View {
         .clipped()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("home-bottom")
+    }
+    /// What the pointer rests on, in the picture's points (ConsoleHomeLayout.hit): a tile, one of
+    /// the small icons, one of the bar's buttons.
+    private func hovered(state: ConsoleHomeState) -> CGRect? {
+        guard let pointer, let hit = ConsoleHomeLayout.hit(pointer, state: state) else { return nil }
+        let row = state.shortcuts
+        switch hit {
+        case .tile(let item): return ConsoleHomeLayout.tile(item, onHandheld: state.onHandheld, shortcuts: !row.isEmpty)
+        case .shortcut(let shortcut): return row.firstIndex(of: shortcut).map { ConsoleHomeLayout.shortcut($0, of: row.count) }
+        case .bar(let action): return state.bar.left == action ? ConsoleHomeLayout.leftButton : ConsoleHomeLayout.rightButton
+        default: return nil
+        }
     }
     @ViewBuilder private func markers(state: ConsoleHomeState, s: Double, origin: CGPoint) -> some View {
         if state.setupPending {

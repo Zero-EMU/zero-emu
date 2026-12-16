@@ -1129,6 +1129,74 @@ struct LibrarySettingsKey: View {
     }
 }
 
+// MARK: - The library's 相机 key
+
+/// 相机 in the library's lower right, beside 铅笔盒: a small drawing of the camera it has now (the body chosen in its
+/// 机型, the kind of camera that body is in the body's own two colours, the drawing its 机型 cards have), lying where
+/// the box lies and drawn the look's way as the box is. Touched, the camera opens as the console's 相机 tile opens it.
+struct LibraryCameraKey: View {
+    var s: Double
+    var style: AppStyle = .retro
+    var open: () -> Void
+    @AppStorage(CameraBody.defaultsKey) private var bodyID = CameraBody.native.rawValue
+    /// The body the camera opens with: the one kept, while it is open to use (one only Pro has, without Pro, is
+    /// put aside by the store; 原生 till then).
+    private var chosen: CameraBody {
+        let kept = CameraBody(rawValue: bodyID) ?? .native
+        return kept.isOpen ? kept : .native
+    }
+    /// How wide it stands in each look, its touch with it (the box beside it is placed by it), never under 44.
+    static func width(_ style: AppStyle, s: Double) -> Double {
+        switch style {
+        case .retro, .glass: return max(44, 56 * s)
+        case .pencil, .white: return max(44, 58 * s)
+        }
+    }
+    var body: some View {
+        let camera = chosen
+        Button(action: open) {
+            face(CameraShellIcon(shell: camera.shell, light: camera.swatch.0, dark: camera.swatch.1))
+        }
+        .buttonStyle(MenuPressStyle())
+        .accessibilityLabel(Text("相机"))
+        .accessibilityValue(Text(verbatim: camera.title))
+        .accessibilityIdentifier("library-camera")
+    }
+    @ViewBuilder private func face(_ picture: CameraShellIcon) -> some View {
+        let wide = Self.width(style, s: s), high = max(44, 48 * s)
+        switch style {
+        case .retro:
+            picture
+                .frame(width: 50 * s, height: 33 * s)
+                .shadow(color: .black.opacity(0.28), radius: 1.5 * s, x: 0, y: 1.5 * s)
+                .frame(width: wide, height: high)
+                .contentShape(Rectangle())
+        case .pencil:
+            ZStack {
+                PencilShadow().opacity(0.6)
+                    .frame(width: 54 * s, height: 14 * s)
+                    .offset(y: 13 * s)
+                picture.frame(width: 48 * s, height: 31 * s)
+            }
+            .frame(width: wide, height: high)
+            .contentShape(Rectangle())
+        case .glass:
+            ZStack {
+                GlassFace(shape: Circle(), lift: 0.7)
+                picture.frame(width: 34 * s, height: 22 * s)
+            }
+            .frame(width: wide, height: wide)
+            .contentShape(Rectangle())
+        case .white:
+            picture
+                .frame(width: 48 * s, height: 31 * s)
+                .shadow(color: .black.opacity(0.2), radius: 1.5 * s, x: 0, y: 2 * s)
+                .frame(width: wide, height: high)
+                .contentShape(Rectangle())
+        }
+    }
+}
+
 // MARK: - The library in the looks (round 33, the fourth part)
 
 /// The library's colours: 主题's palette in the first drawing, the look's

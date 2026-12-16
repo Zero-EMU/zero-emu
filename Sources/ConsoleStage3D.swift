@@ -143,15 +143,15 @@ enum ConsoleHomeItem: String, CaseIterable, Identifiable {
     var blurb: String {
         switch self {
         case .card: return String(localized: "插在卡槽里的软件")
-        case .camera: return String(localized: "用 iPhone 的前后摄像头拍照：L、R 或 A 拍，九种镜头，照片存进主机的 SD 卡")
+        case .camera: return PadLayoutGate.says(String(localized: "用 iPad 的前后摄像头拍照：L、R 或 A 拍，九种镜头，照片存进主机的 SD 卡"), else: String(localized: "用 iPhone 的前后摄像头拍照：L、R 或 A 拍，九种镜头，照片存进主机的 SD 卡"))
         case .album: return String(localized: "SD 卡上的照片：翻看、删除")
         case .settings: return String(localized: "主机的系统设置：用户信息、声音、触摸屏、家长控制、画面渲染、数据管理…")
         case .importFiles: return String(localized: "从「文件」导入 3DS 软件或 Homebrew，做成卡带放到架子上")
         case .activity: return String(localized: "每个软件玩了多久、玩过几次、最近一次是什么时候")
         case .theme: return String(localized: "游戏库和主菜单的配色、掌机的机身配色")
         case .manual: return String(localized: "游戏库和掌机按键的用法")
-        case .modes: return String(localized: "掌机、桌面、手柄、TV、沉浸五种玩法：iPhone 怎么拿，画面放在哪里")
-        case .pictureFrame: return String(localized: "一幅一直在动的风景，早晚的光跟着时间走；把 iPhone 立在桌上，就是一个会动的画框")
+        case .modes: return PadLayoutGate.says(String(localized: "掌机、桌面、手柄、TV、沉浸五种玩法：iPad 怎么拿，画面放在哪里"), else: String(localized: "掌机、桌面、手柄、TV、沉浸五种玩法：iPhone 怎么拿，画面放在哪里"))
+        case .pictureFrame: return PadLayoutGate.says(String(localized: "一幅一直在动的风景，早晚的光跟着时间走；把 iPad 立在桌上，就是一个会动的画框"), else: String(localized: "一幅一直在动的风景，早晚的光跟着时间走；把 iPhone 立在桌上，就是一个会动的画框"))
         case .tinBox: return PencilBoxWords.blurb
         }
     }
@@ -250,6 +250,9 @@ enum ConsoleHomeShortcut: String, CaseIterable, Identifiable {
     /// 存档位: which of a game's numbered places 保存进度 and 读取进度 use
     /// (系统设置's page of it, in place).
     case slots
+    /// Round 34: 截图 — the two screens as they are under the menu, as one
+    /// picture into Photos (PlayView's takeScreenshot, ScreenShot).
+    case screenshot
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -262,6 +265,8 @@ enum ConsoleHomeShortcut: String, CaseIterable, Identifiable {
         case .keyTaps: return String(localized: "按键点屏")
         case .speed: return String(localized: "倍速")
         case .slots: return String(localized: "存档位")
+        // (Its own key: the camera's 截图 is a shutter's word, Capture.)
+        case .screenshot: return String(localized: "home.shortcut.screenshot")
         }
     }
     var symbol: String {
@@ -275,6 +280,7 @@ enum ConsoleHomeShortcut: String, CaseIterable, Identifiable {
         case .keyTaps: return "hand.tap"
         case .speed: return "forward"
         case .slots: return "square.stack.3d.up"
+        case .screenshot: return "camera.viewfinder"
         }
     }
     /// The icon as the state has it (按键点屏 on, 倍速 above 1×: filled).
@@ -311,20 +317,22 @@ enum ConsoleHomeShortcut: String, CaseIterable, Identifiable {
         case .filter: return String(localized: "给游戏画面加一层效果：原样、柔和、扫描线、LCD 网格、老电视")
         case .keyTaps: return String(localized: "A、B、X、Y 按下去等于点一下触摸屏，点在你最后点过的地方（没点过就点正中间）。只对这个游戏，给只靠点屏幕玩的游戏用")
         case .speed: return String(localized: "让游戏跑快一些：点一下在 1×、2×、4× 之间换。快的时候没有声音；本来就跑不满速的游戏快不了多少")
+        case .screenshot: return String(localized: "把两块屏此刻的画面存成一张图（上屏在上、下屏在下）放进「照片」；第一次会问能不能添加")
         }
     }
     /// The row with software suspended under the menu (a game's: 按键点屏
     /// at the end), and without, as many as there can be; what shows is
     /// what 系统设置 › 其他设置 › 主菜单顶上的按键 leaves on (11-15:
     /// 铅笔盒 off unless turned on there).
-    static let suspendedAll: [ConsoleHomeShortcut] = [.save, .load, .notes, .pencilBox, .brightness, .filter]
-    static let suspendedGameAll: [ConsoleHomeShortcut] = [.save, .load, .slots, .notes, .pencilBox, .brightness, .filter, .keyTaps, .speed]
+    /// (Round 34: 截图 after them, with software suspended.)
+    static let suspendedAll: [ConsoleHomeShortcut] = [.save, .load, .screenshot, .notes, .pencilBox, .brightness, .filter]
+    static let suspendedGameAll: [ConsoleHomeShortcut] = [.save, .load, .slots, .screenshot, .notes, .pencilBox, .brightness, .filter, .keyTaps, .speed]
     static let idleAll: [ConsoleHomeShortcut] = [.notes, .pencilBox, .brightness, .filter]
     static var suspended: [ConsoleHomeShortcut] { shown(suspendedAll) }
     static var suspendedGame: [ConsoleHomeShortcut] { shown(suspendedGameAll) }
     static var idle: [ConsoleHomeShortcut] { shown(idleAll) }
     /// In the order 系统设置 lists them.
-    static let listed: [ConsoleHomeShortcut] = [.save, .load, .slots, .notes, .pencilBox, .brightness, .filter, .keyTaps, .speed]
+    static let listed: [ConsoleHomeShortcut] = [.save, .load, .slots, .screenshot, .notes, .pencilBox, .brightness, .filter, .keyTaps, .speed]
     /// Which are left out of the row: their names, a comma between (a
     /// string, so @AppStorage can watch it); a new console leaves out 铅笔盒
     /// (it has its tile).
@@ -345,7 +353,7 @@ enum ConsoleHomeShortcut: String, CaseIterable, Identifiable {
     }
     /// Only over a game (保存进度 and 读取进度 also over a built-in program).
     var onlyOverGame: Bool { [.slots, .keyTaps, .speed].contains(self) }
-    var onlyOverSoftware: Bool { [.save, .load].contains(self) }
+    var onlyOverSoftware: Bool { [.save, .load, .screenshot].contains(self) }
 }
 
 /// Everything the menu draws.
@@ -477,9 +485,10 @@ enum ConsoleHomeLayout {
     static func shortcut(_ index: Int, of count: Int) -> CGRect {
         // (Six fit across the 400-wide screen with the gaps halved, seven
         // a little narrower, eight narrower still, nine with the gaps
-        // smaller again.)
-        let gap = count > 8 ? 3.0 : count > 5 ? 4.0 : 8.0
-        let each = count > 8 ? 41.0 : count > 7 ? 45.5 : count > 6 ? 52.0 : shortcutSize.width
+        // smaller again; ten, every one turned on over a game since 截图,
+        // narrower and closer again.)
+        let gap = count > 9 ? 2.5 : count > 8 ? 3.0 : count > 5 ? 4.0 : 8.0
+        let each = count > 9 ? 37.0 : count > 8 ? 41.0 : count > 7 ? 45.5 : count > 6 ? 52.0 : shortcutSize.width
         let width = Double(count) * each + Double(max(0, count - 1)) * gap
         return CGRect(x: 200 - width / 2 + Double(index) * (each + gap), y: 3, width: each, height: shortcutSize.height)
     }

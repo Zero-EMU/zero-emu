@@ -35,6 +35,11 @@ struct PencilBoxLid: View {
     /// Round 33 (I-24): told when the box's styles come beside the lid and go (a phone's shut box puts its
     /// 打开盒盖 and its latch away meanwhile: they lay over 存为壁纸 and the styles).
     var choosingChanged: ((Bool) -> Void)? = nil
+    /// Round 34, an iPad: the desk under the shut box (PencilDesk). No lid drawn: what is stuck on the lid lies on the
+    /// desk, where it was put in the lid's upright frame (the arrangement turned a quarter on a desk wider than tall,
+    /// each thing upright); held on a bare place of the desk, `deskHeld` (its drawer pulled out) in place of the styles.
+    var desk = false
+    var deskHeld: (() -> Void)? = nil
     @ObservedObject private var store = PencilBoxStore.shared
     @ObservedObject private var drafts = PencilDrafts.shared
     @State private var draftBox = UUID()
@@ -77,7 +82,8 @@ struct PencilBoxLid: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let placement = PencilLidPlacement.calculate(size: proxy.size, flipped: flipped, interfaceRotation: interfaceRotation, tall: tall)
+            let placement = desk ? PencilLidPlacement(canvas: proxy.size, rotation: 0)
+                                 : PencilLidPlacement.calculate(size: proxy.size, flipped: flipped, interfaceRotation: interfaceRotation, tall: tall)
             lid(placement.canvas)
                 .frame(width: placement.canvas.width, height: placement.canvas.height)
                 .rotationEffect(.degrees(placement.rotation))
@@ -134,18 +140,23 @@ struct PencilBoxLid: View {
     private static let dark = Color(red: 0.07, green: 0.07, blue: 0.08)
 
     private func lid(_ canvas: CGSize) -> some View {
-        let u = canvas.width / PencilArt.lid.width
+        let u = desk ? PencilDesk.unit(canvas) : canvas.width / PencilArt.lid.width
         let small = Self.chooserScale
         return ZStack(alignment: .topLeading) {
             if choosing { Self.dark }
             ZStack(alignment: .topLeading) {
-                PencilImages.image(Self.lidFile(tall: tall), look: PencilBoxLook(id: lookID)).resizable()
+                // (round 34, an iPad's desk: no lid, the desk under it is the program's own)
+                Group {
+                    if desk { Color.clear } else { PencilImages.image(Self.lidFile(tall: tall), look: PencilBoxLook(id: lookID)).resizable() }
+                }
                     .frame(width: canvas.width, height: canvas.height)
                     .scaleEffect(fillsCover && !choosing ? 1.02 : 1)
                     .contentShape(Rectangle())
                     .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { menu = nil; shown = nil; selected = nil } }
-                    // held on a bare place: the box's styles, beside the lid
-                    .simultaneousGesture(LongPressGesture(minimumDuration: 0.55, maximumDistance: 12).onEnded { _ in startChoosing() })
+                    // held on a bare place: the box's styles, beside the lid (on the desk: its drawer)
+                    .simultaneousGesture(LongPressGesture(minimumDuration: 0.55, maximumDistance: 12).onEnded { _ in
+                        if desk { if dragging == nil { menu = nil; shown = nil; selected = nil; deskHeld?() } } else { startChoosing() }
+                    })
                     .accessibilityHidden(true)
                 ForEach(store.lid.sorted { $0.z < $1.z }) { piece in
                     pieceView(piece, u: u, canvas: canvas)
@@ -290,7 +301,15 @@ struct PencilBoxLid: View {
 
     private struct Live { var x: Double; var y: Double; var angle: Double; var scale: Double }
     private func live(_ piece: PencilPiece, canvas: CGSize) -> Live {
-        var at = Live(x: piece.x * canvas.width, y: PencilLidPlacement.drawnY(piece.y, tall: tall) * canvas.height, angle: piece.angle, scale: piece.scale)
+        var at: Live
+        if desk {
+            // (on the desk: where it is kept in the lid's upright frame, turned with the desk; itself upright; beside
+            // the shut box if the box would cover its middle)
+            let p = deskPoint(piece, canvas: canvas)
+            at = Live(x: Double(p.x), y: Double(p.y), angle: piece.angle, scale: piece.scale)
+        } else {
+            at = Live(x: piece.x * canvas.width, y: PencilLidPlacement.drawnY(piece.y, tall: tall) * canvas.height, angle: piece.angle, scale: piece.scale)
+        }
         if dragging == piece.id { at.x += shift.width; at.y += shift.height }
         if let twist, selected == piece.id { at.angle += twist.angle; at.scale = PencilLayout.clampScale(at.scale * twist.scale) }
         return at
@@ -325,10 +344,10 @@ struct PencilBoxLid: View {
                 .accessibilityAddTraits(.isButton)
                 .accessibilityIdentifier("pencil-piece-\(piece.thing?.rawValue ?? piece.tool.map { "tool-\($0.rawValue)" } ?? piece.scene.map { "postcard-\($0.rawValue)" } ?? piece.kind.rawValue)")
                 .accessibilityAction(named: Text("放回铅笔盒")) { store.takeOff(piece.id) }
-                .accessibilityAction(named: Text("往上挪")) { nudge(piece, 0, -0.04) }
-                .accessibilityAction(named: Text("往下挪")) { nudge(piece, 0, 0.04) }
-                .accessibilityAction(named: Text("往左挪")) { nudge(piece, -0.05, 0) }
-                .accessibilityAction(named: Text("往右挪")) { nudge(piece, 0.05, 0) }
+                .accessibilityAction(named: Text("往上挪")) { nudge(piece, 0, -0.04, canvas: canvas) }
+                .accessibilityAction(named: Text("往下挪")) { nudge(piece, 0, 0.04, canvas: canvas) }
+                .accessibilityAction(named: Text("往左挪")) { nudge(piece, -0.05, 0, canvas: canvas) }
+                .accessibilityAction(named: Text("往右挪")) { nudge(piece, 0.05, 0, canvas: canvas) }
                 .accessibilityAction(named: Text("大一点")) { store.set(piece.id, angle: piece.angle, scale: piece.scale * 1.15) }
                 .accessibilityAction(named: Text("小一点")) { store.set(piece.id, angle: piece.angle, scale: piece.scale / 1.15) }
                 .accessibilityAction(named: Text("转一下")) { store.set(piece.id, angle: piece.angle + 0.26, scale: piece.scale) }
@@ -347,8 +366,19 @@ struct PencilBoxLid: View {
         return store.note(piece.id)?.text ?? ""
     }
 
-    private func nudge(_ piece: PencilPiece, _ dx: Double, _ dy: Double) {
+    private func nudge(_ piece: PencilPiece, _ dx: Double, _ dy: Double, canvas: CGSize) {
+        if desk {
+            // (on the desk: a move from where it shows, kept in the lid's frame; held across, a turned one)
+            let p = deskPoint(piece, canvas: canvas)
+            let to = PencilDesk.kept(Double(p.x / max(1, canvas.width)) + dx, Double(p.y / max(1, canvas.height)) + dy, turned: PencilDesk.turned(canvas))
+            store.move(piece.id, x: to.0, y: to.1)
+            return
+        }
         store.move(piece.id, x: piece.x + dx, y: piece.y + dy)
+    }
+    /// Where a thing shows on the desk (points): as it is kept, or beside the shut box lying over it.
+    private func deskPoint(_ piece: PencilPiece, canvas: CGSize) -> CGPoint {
+        PencilDesk.point(of: piece, on: canvas, style: PencilBoxLook(id: lookID).style)
     }
 
     private func drag(_ piece: PencilPiece, canvas: CGSize) -> some Gesture {
@@ -365,11 +395,19 @@ struct PencilBoxLid: View {
                 shift = value.translation
             }
             .onEnded { value in
-                let x = (piece.x * canvas.width + value.translation.width) / max(1, canvas.width)
-                // (put down on the taller lid: kept as on the lid as drawn, PencilLidPlacement.keptY)
-                let drawn = (PencilLidPlacement.drawnY(piece.y, tall: tall) * canvas.height + value.translation.height) / max(1, canvas.height)
-                let y = PencilLidPlacement.keptY(drawn, tall: tall)
-                store.move(piece.id, x: x, y: y)
+                if desk {
+                    // (put down on the desk: from where it showed, kept in the lid's upright frame, PencilDesk.kept)
+                    let from = deskPoint(piece, canvas: canvas)
+                    let to = PencilDesk.kept(Double((from.x + value.translation.width) / max(1, canvas.width)),
+                                             Double((from.y + value.translation.height) / max(1, canvas.height)), turned: PencilDesk.turned(canvas))
+                    store.move(piece.id, x: to.0, y: to.1)
+                } else {
+                    let x = (piece.x * canvas.width + value.translation.width) / max(1, canvas.width)
+                    // (put down on the taller lid: kept as on the lid as drawn, PencilLidPlacement.keptY)
+                    let drawn = (PencilLidPlacement.drawnY(piece.y, tall: tall) * canvas.height + value.translation.height) / max(1, canvas.height)
+                    let y = PencilLidPlacement.keptY(drawn, tall: tall)
+                    store.move(piece.id, x: x, y: y)
+                }
                 dragging = nil
                 shift = .zero
                 ConsoleHaptics.shared.play(.smallButton, .release)
@@ -598,7 +636,7 @@ struct PencilLidLooks: View {
                 ScrollViewReader { scroll in
                     ScrollView(.vertical, showsIndicators: false) {
                         LazyVStack(spacing: 8 * u, pinnedViews: [.sectionHeaders]) {
-                            ForEach(PencilBoxStyle.allCases) { style in
+                            ForEach(PencilBoxStyle.offered) { style in
                                 Section {
                                     // (each known by its look's own id, so the strip can be brought to the one worn)
                                     ForEach(style.colours.map { PencilBoxLook(style: style, colour: $0) }, id: \.id) { look in
@@ -681,11 +719,15 @@ struct PencilLidPicture: View {
     var pieces: [PencilPiece]
     /// The taller lid (a phone's, over the tall open drawing).
     var tall = false
+    /// Round 34, an iPad: what lies on the desk (PencilDesk), no lid under it.
+    var desk = false
     var body: some View {
-        let u = canvas.width / PencilArt.lid.width
+        let u = desk ? PencilDesk.unit(canvas) : canvas.width / PencilArt.lid.width
         ZStack(alignment: .topLeading) {
-            PencilImages.image(PencilBoxLid.lidFile(tall: tall), look: look).resizable()
-                .frame(width: canvas.width, height: canvas.height)
+            if !desk {
+                PencilImages.image(PencilBoxLid.lidFile(tall: tall), look: look).resizable()
+                    .frame(width: canvas.width, height: canvas.height)
+            }
             ForEach(pieces) { piece in
                 let art = piece.art
                 ZStack {
@@ -695,11 +737,15 @@ struct PencilLidPicture: View {
                     PencilPieceView(piece: piece, u: u, scale: piece.scale, layer: .face)
                         .rotationEffect(.radians(piece.angle))
                 }
-                .position(x: piece.x * canvas.width, y: PencilLidPlacement.drawnY(piece.y, tall: tall) * canvas.height)
+                .position(desk ? deskAt(piece) : CGPoint(x: piece.x * canvas.width, y: PencilLidPlacement.drawnY(piece.y, tall: tall) * canvas.height))
             }
         }
         .frame(width: canvas.width, height: canvas.height, alignment: .topLeading)
         .clipped()
         .environment(\.colorScheme, .light)
+    }
+    private func deskAt(_ piece: PencilPiece) -> CGPoint {
+        // (as the desk shows it: beside the shut box if the box would cover its middle)
+        PencilDesk.point(of: piece, on: canvas, style: look.style)
     }
 }

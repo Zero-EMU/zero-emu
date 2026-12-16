@@ -1422,6 +1422,11 @@ enum BigScreens: String, CaseIterable {
     /// An iPhone with no hinge, upright (掌机模式).
     case phone
     var key: String { "FoldArc.big." + rawValue }
+    /// On or off: as its key last left it, else — never pressed — on for the
+    /// Duo held as a handheld in the drawn looks (12-07: its console as drawn
+    /// has the upper screen at four tenths of its half and A B X Y at 37
+    /// points; 复古 keeps the console as it is drawn), off elsewhere.
+    func isOn(kept: Bool?, drawn: Bool) -> Bool { kept ?? (self == .duoHand && drawn) }
     /// Where the key stands: in the upper screen as both layouts have it
     /// (where the two overlap), a little above its foot — the same place
     /// before and after it is pressed, under the finger that pressed it.
@@ -1451,10 +1456,13 @@ enum BigScreens: String, CaseIterable {
 /// inner display 669 × 951): the upper screen edge to edge over the crease,
 /// with no frame, at a whole number of the display's pixels to each of the
 /// console's (5 there); the touch screen under it, framed, at a whole number
-/// too (4); L ZL down its left side, R ZR down its right; the Circle Pad
-/// over the cross under L ZL, the C Stick over A B X Y under R ZR; SELECT,
-/// HOME and START along the foot, the microphone and POWER in its corners.
-/// No sliders (the upper screen takes the whole width): they are in HOME.
+/// too — 3, no more (12-07: at 4 the columns either side had 97 points, and
+/// A B X Y 37 against the display's edge; the eyes are on the upper screen,
+/// the touch screen wants room for the thumbs); L ZL down its left side, R
+/// ZR down its right; the Circle Pad over the cross under L ZL, the C Stick
+/// over A B X Y under R ZR; SELECT, HOME and START along the foot, the
+/// microphone and POWER in its corners. No sliders (the upper screen takes
+/// the whole width): they are in HOME.
 struct DuoBigLayout: Equatable {
     var size: CGSize
     var fold: CGRect
@@ -1487,9 +1495,15 @@ struct DuoBigLayout: Equatable {
          ("SELECT", select), ("START", start), ("HOME", home), ("MIC", mic), ("POWER", power)]
     }
     static let margin = 10.0
-    /// The 放大 key: over the crease, about where the console as it is
-    /// drawn has the foot of its upper screen.
-    static func keyPlace(size: CGSize, fold: CGRect) -> CGPoint { CGPoint(x: Double(size.width) / 2, y: Double(fold.minY) - 57) }
+    /// The touch screen's whole number at most (the display's pixels to each of the console's).
+    static let lowerMost = 3.0
+    /// The shoulder keys' width at most (a column wider than that has them in its middle).
+    static let shoulderMost = 120.0
+    /// The 放大 key: in the upper screen's picture in both layouts, 26 points
+    /// over the foot of the picture the console as it is drawn has (90 over
+    /// the crease on the 669 × 951 display; 放大's own reaches lower). 12-07:
+    /// 57 over the crease stood it on the shell under that picture, alone.
+    static func keyPlace(size: CGSize, fold: CGRect) -> CGPoint { CGPoint(x: Double(size.width) / 2, y: Double(fold.minY) - 116) }
 
     static func calculate(size: CGSize, fold: CGRect, top: Double = 0, bottom: Double = 0,
                           leading: Double = 0, trailing: Double = 0, displayScale: Double = 3) -> Self {
@@ -1507,29 +1521,35 @@ struct DuoBigLayout: Equatable {
         let lowerTop = Double(fold.maxY) + 18
         let footRow = 58.0
         let lowerRoom = CGSize(width: max(0, right - left - 2 * (m + 92 + 8) - 12), height: max(0, foot - footRow - 8 - lowerTop - 12))
-        let d = BigScreens.whole(CGSize(width: 320, height: 240), in: lowerRoom, displayScale: displayScale)
+        let fitted = BigScreens.whole(CGSize(width: 320, height: 240), in: lowerRoom, displayScale: displayScale)
             ?? min(Double(lowerRoom.width) / 320, Double(lowerRoom.height) / 240)
+        let d = min(fitted, lowerMost / max(1, displayScale))
         let lower = CGRect(x: (left + right - (320 * d + 12)) / 2, y: lowerTop, width: 320 * d + 12, height: 240 * d + 12)
         let leftColumn = CGRect(x: left + m, y: lower.minY, width: max(0, Double(lower.minX) - 8 - left - m), height: lower.height)
         let rightColumn = CGRect(x: lower.maxX + 8, y: lower.minY, width: max(0, right - m - Double(lower.maxX) - 8), height: lower.height)
         let shoulder = 36.0
-        let l = CGRect(x: leftColumn.minX, y: lower.minY + 6, width: leftColumn.width, height: shoulder)
-        let zl = CGRect(x: leftColumn.minX, y: l.maxY + 6, width: leftColumn.width, height: shoulder)
-        let r = CGRect(x: rightColumn.minX, y: lower.minY + 6, width: rightColumn.width, height: shoulder)
-        let zr = CGRect(x: rightColumn.minX, y: r.maxY + 6, width: rightColumn.width, height: shoulder)
+        let leftShoulder = min(shoulderMost, Double(leftColumn.width)), rightShoulder = min(shoulderMost, Double(rightColumn.width))
+        let l = CGRect(x: Double(leftColumn.midX) - leftShoulder / 2, y: lower.minY + 6, width: leftShoulder, height: shoulder)
+        let zl = CGRect(x: l.minX, y: l.maxY + 6, width: leftShoulder, height: shoulder)
+        let r = CGRect(x: Double(rightColumn.midX) - rightShoulder / 2, y: lower.minY + 6, width: rightShoulder, height: shoulder)
+        let zr = CGRect(x: r.minX, y: r.maxY + 6, width: rightShoulder, height: shoulder)
         let padSize = min(92, Double(leftColumn.width)), crossSize = min(96, Double(leftColumn.width))
         let pad = CGRect(x: Double(leftColumn.midX) - padSize / 2, y: zl.maxY + 24, width: padSize, height: padSize)
         let cross = CGRect(x: Double(leftColumn.midX) - crossSize / 2, y: pad.maxY + 20, width: crossSize, height: crossSize)
-        // A B X Y from the touch screen's frame to the display's edge, the
-        // C Stick over its upper left (where a thumb coming off Y finds it).
+        // A B X Y as large as the touch screen's frame and the display's edge
+        // leave (44 at most): in the middle of its column where it has room,
+        // else against the edge. The C Stick over its upper left (where a
+        // thumb coming off Y finds it).
         let key = min(44, max(0, right - 2 - (Double(lower.maxX) + 2)) / 3.05)
         let cluster = key * 3.05
+        let clusterX = cluster <= Double(rightColumn.width) ? Double(rightColumn.midX) - cluster / 2 : right - 2 - cluster
         let stickTop = Double(zr.maxY) + 14
-        let abxy = CGRect(x: right - 2 - cluster, y: max(stickTop + 50, Double(pad.midY + cross.midY) / 2 - cluster / 2), width: cluster, height: cluster)
+        let abxy = CGRect(x: clusterX, y: max(stickTop + 50, Double(pad.midY + cross.midY) / 2 - cluster / 2), width: cluster, height: cluster)
         let cStick = CGRect(x: abxy.minX, y: stickTop, width: 40, height: 40)
-        // The foot: SELECT under the touch screen's left, START under its
-        // right, HOME between; the microphone and POWER in the corners.
-        let footMid = (Double(lower.maxY) + foot) / 2
+        // The foot, along the display's foot (the columns reach lower than
+        // the touch screen): SELECT under the touch screen's left, START under
+        // its right, HOME between; the microphone and POWER in the corners.
+        let footMid = foot - footRow / 2
         let select = CGRect(x: Double(lower.minX) + Double(lower.width) * 0.15 - 40, y: footMid - 18, width: 80, height: 36)
         let start = CGRect(x: Double(lower.maxX) - Double(lower.width) * 0.15 - 40, y: footMid - 18, width: 80, height: 36)
         let home = CGRect(x: (left + right) / 2 - 45, y: footMid - 28, width: 90, height: 56)

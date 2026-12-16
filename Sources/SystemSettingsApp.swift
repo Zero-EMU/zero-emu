@@ -76,8 +76,8 @@ struct PlayModeContext {
         /// first pages), and one of the manual's sections.
         case activity, theme, manual, manualSection(Int)
         /// Round 31: 游玩模式 (a program of the menu), 主题's 机身配色;
-        /// 其他设置's fifth page: 画面滤镜, 手柄.
-        case modes, finish, filter, gamepad
+        /// 其他设置's fifth page: 画面滤镜, 手柄. Round 34: 手柄 › 键盘, 手柄 › 连发.
+        case modes, finish, filter, gamepad, keyboard, turbo
         /// 11-07: 主题 › 手柄样式 (the controller's button for it is gone).
         case skins
         /// 11-11: 主题 › 删除方式 (what a card taken over the shelf's edge
@@ -177,6 +177,8 @@ struct PlayModeContext {
             case .pencilBox: return String(localized: "铅笔盒")
             case .filter: return String(localized: "画面滤镜")
             case .gamepad: return String(localized: "手柄")
+            case .keyboard: return String(localized: "键盘")
+            case .turbo: return String(localized: "连发")
             case .dataSync: return String(localized: "存档同步")
             case .dataBackup: return String(localized: "备份")
             case .developer: return String(localized: "开发者")
@@ -541,6 +543,8 @@ enum AppItemInfo {
         case .format: return "other.format"
         case .filter: return "other.filter"
         case .gamepad: return "other.gamepad"
+        case .keyboard: return "pad.keyboard"
+        case .turbo: return "pad.turbo"
         case .developer: return "other.developer"
         case .dataSync: return "data.sync"
         case .dataBackup: return "data.backup"
@@ -551,7 +555,7 @@ enum AppItemInfo {
         }
     }
     static let catalog: [String: (title: String, symbol: String, text: String)] = [
-        "root.internet": (String(localized: "互联网设置"), "wifi", String(localized: "看看这台 iPhone 现在有没有网络。Zero EMU 没有账号，也没有自己的服务器：游戏、存档和设置都在本机；存档同步是可选的，走你自己的 iCloud。")),
+        "root.internet": (String(localized: "互联网设置"), "wifi", PadLayoutGate.says(String(localized: "看看这台 iPad 现在有没有网络。Zero EMU 没有账号，也没有自己的服务器：游戏、存档和设置都在本机；存档同步是可选的，走你自己的 iCloud。"), else: String(localized: "看看这台 iPhone 现在有没有网络。Zero EMU 没有账号，也没有自己的服务器：游戏、存档和设置都在本机；存档同步是可选的，走你自己的 iCloud。"))),
         "root.parental": (String(localized: "家长控制"), "lock.fill", String(localized: "设一个 4 位密码，就能限制 3D 影像、导入软件、删除软件和数据。")),
         "root.data": (String(localized: "数据管理"), "externaldrive.fill", String(localized: "查看和删除游戏库里的软件、即时存档、继续进度，看主机存储用了多少。")),
         "root.tv": (String(localized: "TV输出"), "tv", String(localized: "接电视：AirPlay 屏幕镜像，或转接线。在电视上玩，到主菜单的「游玩模式」选 TV模式，电视也在那里选。")),
@@ -572,35 +576,41 @@ enum AppItemInfo {
         "modes.guides": (String(localized: "屏幕边缘参考线"), "rectangle.dashed", String(localized: "掌机模式下在两块屏的边缘画参考线，看掌机和 iPhone 的折痕、圆角对得准不准。")),
         "modes.fold": (String(localized: "折叠位置"), "arrow.up.and.down", String(localized: "没有折痕的 iPhone 上，假装的折痕在屏幕高度的哪里。")),
         "modes.gap": (String(localized: "折叠预留"), "arrow.up.and.down.square", String(localized: "假装的折痕上下各空出多少。")),
-        "modes.tvLayout": (String(localized: "电视上的布局"), "rectangle.split.1x2", String(localized: "现代电视上两块屏怎么摆：上下两屏、左右并排，或只显示上屏。（旧电视里只放上屏，下屏在 iPhone 上。）")),
+        "modes.tvLayout": (String(localized: "电视上的布局"), "rectangle.split.1x2", PadLayoutGate.says(String(localized: "现代电视上两块屏怎么摆：上下两屏、左右并排，或只显示上屏。（旧电视里只放上屏，下屏在 iPad 上。）"), else: String(localized: "现代电视上两块屏怎么摆：上下两屏、左右并排，或只显示上屏。（旧电视里只放上屏，下屏在 iPhone 上。）"))),
         "modes.tvSet": (String(localized: "选电视"), "tv", String(localized: "TV模式在电视上画哪台电视：七台旧电视（游戏的上屏装在它的屏幕里），或者现代电视（不画外壳，画面铺满）。没接电视也能先选好。")),
         "modes.tvLook": (String(localized: "画面"), "sparkles", String(localized: "当年的画面：显像管的扫描线、早期液晶的发虚，像那时候看到的；最好的画面：像素清楚、颜色准，还是装在那台电视里。")),
-        "modes.lid": (String(localized: "看看机盖"), "rectangle.compress.vertical", String(localized: "画面换成合上的掌机，看看它的机盖；游戏先停着，从下沿往上推就掀开，接着玩。（没有铰链的 iPhone）")),
+        "modes.lid": (String(localized: "看看机盖"), "rectangle.compress.vertical", PadLayoutGate.says(String(localized: "画面换成合上的掌机，看看它的机盖；游戏先停着，从下沿往上推就掀开，接着玩。"), else: String(localized: "画面换成合上的掌机，看看它的机盖；游戏先停着，从下沿往上推就掀开，接着玩。（没有铰链的 iPhone）"))),
         "other.profile": (String(localized: "用户信息"), "person.crop.circle", String(localized: "用户名、生日、国家/地区，和主机区域。")),
-        "other.dateTime": (String(localized: "日期和时间"), "clock", String(localized: "主机的时间跟着这台 iPhone。")),
+        "other.dateTime": (String(localized: "日期和时间"), "clock", PadLayoutGate.says(String(localized: "主机的时间跟着这台 iPad。"), else: String(localized: "主机的时间跟着这台 iPhone。"))),
         "other.touch": (shownName("触摸屏"), "hand.point.up.left", String(localized: "点三个目标校正触摸位置，再在空白处试一试。")),
         "other.circlePad": (String(localized: "摇杆"), "circle.circle", String(localized: "看摇杆推到了哪里，调中间的死区。")),
         "other.sound": (String(localized: "声音"), "speaker.wave.2", String(localized: "立体声、单声道或环绕声；静音模式时出不出声，别的 App 放音乐时怎么办；也看耳机有没有接上。")),
-        "sound.silent": (String(localized: "静音模式时也出声"), "speaker.slash", String(localized: "开着（默认）：iPhone 拨到静音，游戏照样出声，像掌机一样只听 VOL 滑块。关掉：跟着 iPhone 的静音走。")),
+        "sound.silent": (String(localized: "静音模式时也出声"), "speaker.slash", PadLayoutGate.says(String(localized: "开着（默认）：iPad 开了静音（控制中心里的铃铛），游戏照样出声，像掌机一样只听音量。关掉：跟着 iPad 的静音走。"), else: String(localized: "开着（默认）：iPhone 拨到静音，游戏照样出声，像掌机一样只听 VOL 滑块。关掉：跟着 iPhone 的静音走。"))),
         "sound.others": (String(localized: "别的 App 在放音乐时"), "music.note", String(localized: "一起放：游戏和音乐混在一起。把音乐停掉：开始玩游戏时音乐停下，关掉游戏后它可以接着放。游戏不出声：音乐在放时游戏不出声。")),
-        "other.mic": (String(localized: "麦克风测试"), "mic", String(localized: "对着 iPhone 吹气（或者按住掌机上的 MIC），看主机收到的声音。")),
+        "other.mic": (String(localized: "麦克风测试"), "mic", PadLayoutGate.says(String(localized: "对着 iPad 吹气（或者按住掌机上的 MIC），看主机收到的声音。"), else: String(localized: "对着 iPhone 吹气（或者按住掌机上的 MIC），看主机收到的声音。"))),
         "other.language": (String(localized: "语言"), "character.bubble", String(localized: "菜单和软件用哪种语言显示。")),
         "other.screen3D": (String(localized: "3D 画面"), "cube.transparent", String(localized: "推 3D 滑块，看上屏的立体测试图。")),
         "other.power": (String(localized: "省电模式"), "leaf", String(localized: "画面亮度最高 75%，游戏用复古 1× 分辨率。")),
         "other.brightness": (String(localized: "屏幕亮度"), "sun.max", String(localized: "两块屏的亮度，五档。")),
         "other.rendering": (String(localized: "画面渲染"), "cpu", String(localized: "渲染器、内部分辨率、像素原尺寸显示。下次开启软件时生效。")),
-        "other.haptics": (String(localized: "按键震动"), "iphone.radiowaves.left.and.right", String(localized: "按键时 iPhone 震不震、震多重。")),
+        "other.haptics": (String(localized: "按键震动"), "iphone.radiowaves.left.and.right", PadLayoutGate.says(String(localized: "iPad 没有震动马达，这一项在 iPad 上不起作用。"), else: String(localized: "按键时 iPhone 震不震、震多重。"))),
         "other.about": (String(localized: "关于本机"), "info.circle", String(localized: "版本、模拟核心、用户名、上次运行，开源许可。")),
         "other.eula": (String(localized: "用户协议"), "doc.text", String(localized: "Zero EMU 的许可和声明。")),
         "other.update": (String(localized: "系统更新"), "arrow.down.circle", String(localized: "Zero EMU 的版本和更新方式。")),
         "other.homeRow": (String(localized: "主菜单顶上的按键"), "rectangle.topthird.inset.filled", String(localized: "主菜单最上面那一排小按键放哪几个：保存进度、游戏笔记、屏幕亮度、画面滤镜……开着的才出现。")),
         "other.format": (String(localized: "格式化主机"), "trash", String(localized: "删除主机里的所有数据和设置，回到第一次开机的样子。")),
         "other.filter": (String(localized: "画面滤镜"), "camera.filters", String(localized: "给游戏画面加一层效果：原样、柔和、扫描线、LCD 网格、老电视。马上生效，电视上也一样。")),
-        "other.gamepad": (String(localized: "手柄"), "gamecontroller.fill", String(localized: "接上手柄时自动换到手柄模式；手柄上的键对应 3DS 的哪个键，可以改。")),
+        "other.gamepad": (String(localized: "手柄"), "gamecontroller.fill", String(localized: "接上手柄时自动换到手柄模式；手柄和键盘上的键对应 3DS 的哪个键，可以改；连发也在这里。")),
         "other.developer": (String(localized: "开发者"), "wrench.and.screwdriver", String(localized: "调试构建才有：方向诊断的开关。正式版没有这一项。")),
         "pad.auto": (String(localized: "接上手柄自动换模式"), "arrow.triangle.2.circlepath", String(localized: "接上手柄时换到手柄模式（两块屏放大，按键交给手柄），拔掉就换回原来的模式。TV模式下不换。")),
         "pad.preset": (String(localized: "按键布局"), "square.grid.2x2", String(localized: "按位置：和 3DS 一样，右边的键是 A。按字母：Xbox 手柄上印着 A 的键就是 A。改了某个键就是自定义。")),
         "pad.reset": (String(localized: "恢复默认"), "arrow.counterclockwise", String(localized: "按键布局回到按位置（和 3DS 一样）。")),
+        "pad.keyboard": (String(localized: "键盘"), "keyboard", String(localized: "接上键盘也能当手柄玩：哪个键管 3DS 的哪个键，可以改。Esc 是 HOME。")),
+        "key.home": ("HOME", "house", String(localized: "HOME 固定是 Esc，改不了。")),
+        "key.reset": (String(localized: "恢复默认"), "arrow.counterclockwise", String(localized: "键盘回到默认：W A S D 是摇杆，方向键是十字键，I J K L 是 X Y B A。")),
+        "pad.turbo": (String(localized: "连发"), "repeat", String(localized: "按住一个键不放，它就自己一下一下地连着按。A B X Y L R ZL ZR 各自开关，快慢一起选；屏幕上的键、手柄、键盘按住都一样。")),
+        "turbo.speed": (String(localized: "快慢"), "speedometer", String(localized: "连发每秒按几下：慢 5 下、中 10 下、快 15 下。有的游戏要按住一小会儿才算按了一下，太快反而不灵，就换慢一点。")),
+        "turbo.off": (String(localized: "全部关掉"), "xmark.circle", String(localized: "八个键的连发一起关掉；快慢留着。")),
         "data.software": (String(localized: "软件"), "square.stack.3d.up", String(localized: "游戏库里的每个软件：大小、存档，和移除。")),
         "data.states": (String(localized: "data.states.title"), "clock.arrow.circlepath", String(localized: "主菜单里「保存进度」存下的档，和离开时自动存的继续进度。")),
         "data.storage": (String(localized: "主机存储"), "internaldrive", String(localized: "游戏副本、即时存档、主机存储各占多少；主机存储在「文件」App 里。")),
@@ -681,6 +691,9 @@ struct ConsoleAppTopScreen: View {
             .clipped()
             .foregroundStyle(SystemMenuStyle.ink)
             .environment(\.colorScheme, .light)
+            #if DEBUG
+            .overlay(alignment: .topLeading) { DebugSizeMark(id: "debug-top-screen", size: proxy.size) }
+            #endif
         }
     }
     /// The program's short name, in the menu's language (in English the
@@ -1197,7 +1210,9 @@ struct AppRow<Trailing: View>: View {
         .id(id)
         Group {
             if let action {
+                // (An iPad's pointer over a row that opens or does something: the system's light highlight.)
                 Button { model.focus = id; action() } label: { row }.buttonStyle(MenuPressStyle())
+                    .modifier(PadHover())
                     .accessibilityElement(children: .combine)
             } else if interactive {
                 row.onTapGesture { model.focus = id }
@@ -1527,6 +1542,8 @@ struct AppPageView: View {
         case .pencilBox: PencilLookPage(model: model, s: s)
         case .filter: FilterPage(model: model, s: s)
         case .gamepad: GamepadPage(model: model, s: s)
+        case .keyboard: KeyboardPage(model: model, s: s)
+        case .turbo: TurboPage(model: model, s: s)
         case .developer: DeveloperPage(model: model, s: s)
         case .pro: ProPage(model: model, s: s)
         case .stateSlot: StateSlotPage(model: model, ctx: ctx, s: s)
@@ -1728,7 +1745,7 @@ private struct OtherPage: View {
         case .language: return settings.profile.language.title
         case .power: return settings.powerSaving ? String(localized: "开") : String(localized: "关")
         case .filter: return ScreenFilter.stored.title
-        case .gamepad: return GameControllerInput.shared.padName ?? String(localized: "没有接手柄")
+        case .gamepad: return GameControllerInput.shared.padName ?? (GameControllerInput.shared.keyboardJoined ? String(localized: "已连接键盘") : String(localized: "没有接手柄"))
         default: return nil
         }
     }
@@ -1765,14 +1782,14 @@ private struct InternetPage: View {
         return AppScroll(model: model, s: s) {
             VStack(alignment: .leading, spacing: 2 * s) {
                 #if os(iOS)
-                AppInfoLine(title: String(localized: "这台 iPhone 的网络"), value: network.summary, s: s)
+                AppInfoLine(title: PadLayoutGate.says(String(localized: "这台 iPad 的网络"), else: String(localized: "这台 iPhone 的网络")), value: network.summary, s: s)
                 #endif
                 AppInfoLine(title: String(localized: "Zero EMU 自己的服务器"), value: String(localized: "没有"), s: s)
                 AppInfoLine(title: String(localized: "账号与好友"), value: String(localized: "没有"), s: s)
             }
             .padding(.vertical, 4 * s)
             .background(SystemMenuStyle.tile, in: RoundedRectangle(cornerRadius: 9 * s, style: .continuous))
-            AppNote(text: String(localized: "游戏、存档和设置都存在这台 iPhone 上，Zero EMU 没有自己的服务器，也不收集数据。购买走 App Store；存档同步是可选的，走你自己的 iCloud。软件自己想上网的功能（在线对战、商店）在模拟的主机里连不上。"), s: s)
+            AppNote(text: PadLayoutGate.says(String(localized: "游戏、存档和设置都存在这台 iPad 上，Zero EMU 没有自己的服务器，也不收集数据。购买走 App Store；存档同步是可选的，走你自己的 iCloud。软件自己想上网的功能（在线对战、商店）在模拟的主机里连不上。"), else: String(localized: "游戏、存档和设置都存在这台 iPhone 上，Zero EMU 没有自己的服务器，也不收集数据。购买走 App Store；存档同步是可选的，走你自己的 iCloud。软件自己想上网的功能（在线对战、商店）在模拟的主机里连不上。")), s: s)
         }
         #if os(iOS)
         .onAppear { NetworkStatus.shared.start() }
@@ -2419,7 +2436,7 @@ private struct StoragePage: View {
             }
             .padding(.vertical, 4 * s)
             .background(SystemMenuStyle.tile, in: RoundedRectangle(cornerRadius: 9 * s, style: .continuous))
-            AppNote(text: String(localized: "主机存储在「文件」App 的「我的 iPhone › Zero EMU › Azahar」里，可以备份、拷到电脑，或者放 Homebrew。"), s: s)
+            AppNote(text: PadLayoutGate.says(String(localized: "主机存储在「文件」App 的「我的 iPad › Zero EMU › Azahar」里，可以备份、拷到电脑，或者放 Homebrew。"), else: String(localized: "主机存储在「文件」App 的「我的 iPhone › Zero EMU › Azahar」里，可以备份、拷到电脑，或者放 Homebrew。")), s: s)
         }
         .task {
             let roms = Storage.root.appendingPathComponent("ROMs")
@@ -2640,7 +2657,7 @@ private struct DateTimePage: View {
                 .padding(.vertical, 4 * s)
                 .background(SystemMenuStyle.tile, in: RoundedRectangle(cornerRadius: 9 * s, style: .continuous))
             }
-            AppNote(text: String(localized: "主机的时间跟着这台 iPhone，软件读到的也是它。要改，到 iPhone 的「设置 › 通用 › 日期与时间」里改。"), s: s)
+            AppNote(text: PadLayoutGate.says(String(localized: "主机的时间跟着这台 iPad，软件读到的也是它。要改，到 iPad 的「设置 › 通用 › 日期与时间」里改。"), else: String(localized: "主机的时间跟着这台 iPhone，软件读到的也是它。要改，到 iPhone 的「设置 › 通用 › 日期与时间」里改。")), s: s)
         }
     }
     private func register() {
@@ -2827,8 +2844,8 @@ private struct SoundPage: View {
                 AppStepper(text: settings.otherAudio.title, s: s, choices: true) { stepOthers($0) }
             }
             AppNote(text: (settings.soundInSilentMode
-                           ? String(localized: "iPhone 拨到静音时游戏照样出声，像掌机一样只听左边的 VOL 滑块；想跟着 iPhone 的静音走，就关掉这一项。")
-                           : String(localized: "iPhone 拨到静音时游戏不出声，和 iPhone 的铃声一样。"))
+                           ? PadLayoutGate.says(String(localized: "iPad 开了静音时游戏照样出声，像掌机一样只听音量；想跟着 iPad 的静音走，就关掉这一项。"), else: String(localized: "iPhone 拨到静音时游戏照样出声，像掌机一样只听左边的 VOL 滑块；想跟着 iPhone 的静音走，就关掉这一项。"))
+                           : PadLayoutGate.says(String(localized: "iPad 开了静音时游戏不出声，和 iPad 的提示音一样。"), else: String(localized: "iPhone 拨到静音时游戏不出声，和 iPhone 的铃声一样。")))
                     + UILanguage.gap + String(localized: "别的 App 在放音乐时「\(settings.otherAudio.title)」：\(settings.otherAudio.detail)"), s: s)
                 .accessibilityIdentifier("sound-policy-note")
             VStack(alignment: .leading, spacing: 1 * s) {
@@ -2839,7 +2856,7 @@ private struct SoundPage: View {
             }
             .padding(.vertical, 4 * s)
             .background(SystemMenuStyle.tile, in: RoundedRectangle(cornerRadius: 9 * s, style: .continuous))
-            AppNote(text: volume.followsSystem ? String(localized: "音量就是 iPhone 的音量：掌机左边的 VOL 滑块和 iPhone 的音量键调的是同一个。") : String(localized: "音量用掌机左边的 VOL 滑块，或者 iPhone 的音量键。"), s: s)
+            AppNote(text: volume.followsSystem ? PadLayoutGate.says(String(localized: "音量就是 iPad 的音量：用 iPad 的音量键调。iPad 上的掌机不画 VOL 滑块；窗口窄、换成手机那台掌机时，它的 VOL 滑块和音量键调的是同一个。"), else: String(localized: "音量就是 iPhone 的音量：掌机左边的 VOL 滑块和 iPhone 的音量键调的是同一个。")) : PadLayoutGate.says(String(localized: "音量用 iPad 的音量键；窗口窄、换成手机那台掌机时，也能拖它的 VOL 滑块。"), else: String(localized: "音量用掌机左边的 VOL 滑块，或者 iPhone 的音量键。")), s: s)
         }
     }
     private func choose(_ mode: SoundOutput) {
@@ -2900,7 +2917,7 @@ private struct MicPage: View {
     }
     private var prompt: String {
         switch mic.access {
-        case .granted, .unknown: return String(localized: "对着 iPhone 吹气")
+        case .granted, .unknown: return PadLayoutGate.says(String(localized: "对着 iPad 吹气"), else: String(localized: "对着 iPhone 吹气"))
         case .denied: return String(localized: "麦克风没打开：设置 › Zero EMU › 麦克风")
         case .unavailable: return whole ? String(localized: "按住下面的 MIC，当作吹气") : String(localized: "按住掌机上的 MIC 吹气")
         }
@@ -2911,8 +2928,8 @@ private struct MicPage: View {
             return whole ? String(localized: "这里没有麦克风：按住下面的 MIC，主机就收到一阵吹气的声音，要吹气的软件用它。")
                          : String(localized: "这里没有麦克风：按住掌机上的 MIC，主机就收到一阵吹气的声音，要吹气的软件用它。")
         default:
-            return whole ? String(localized: "对着 iPhone 吹气（iPhone 的麦克风在 USB-C 口旁边），或者按住下面的 MIC，主机都收到一阵吹气的声音。Zero EMU 只听有没有在吹，不录音。")
-                         : String(localized: "对着 iPhone 吹气（箭头指着掌机上的 MIC；iPhone 的麦克风在 USB-C 口旁边），或者按住 MIC 孔，主机都收到一阵吹气的声音。Zero EMU 只听有没有在吹，不录音。")
+            return whole ? PadLayoutGate.says(String(localized: "对着 iPad 吹气，或者按住下面的 MIC，主机都收到一阵吹气的声音。Zero EMU 只听有没有在吹，不录音。"), else: String(localized: "对着 iPhone 吹气（iPhone 的麦克风在 USB-C 口旁边），或者按住下面的 MIC，主机都收到一阵吹气的声音。Zero EMU 只听有没有在吹，不录音。"))
+                         : PadLayoutGate.says(String(localized: "对着 iPad 吹气（箭头指着掌机上的 MIC），或者按住 MIC 孔，主机都收到一阵吹气的声音。Zero EMU 只听有没有在吹，不录音。"), else: String(localized: "对着 iPhone 吹气（箭头指着掌机上的 MIC；iPhone 的麦克风在 USB-C 口旁边），或者按住 MIC 孔，主机都收到一阵吹气的声音。Zero EMU 只听有没有在吹，不录音。"))
         }
     }
     private func register() {
@@ -3289,7 +3306,7 @@ private struct HapticsPage: View {
                     AppStepper(text: "\(Int((strength * 100).rounded()))%", s: s) { step($0) }
                 }
             }
-            AppNote(text: String(localized: "掌机的每个键按下、松开时 iPhone 震一下，像按到真的键。模拟器里感觉不到。"), s: s)
+            AppNote(text: PadLayoutGate.says(String(localized: "iPad 没有震动马达，按键不会震；这一页的开关和强度在 iPad 上不起作用。"), else: String(localized: "掌机的每个键按下、松开时 iPhone 震一下，像按到真的键。模拟器里感觉不到。")), s: s)
         }
     }
     private func step(_ delta: Int) {
@@ -3329,7 +3346,7 @@ private struct HomeRowPage: View {
                 }
                 .accessibilityValue(hidden.contains(shortcut) ? Text("关") : Text("开"))
             }
-            AppNote(text: String(localized: "开着的才出现在主菜单最上面那一排。保存进度、读取进度只在有软件暂停着时出现；存档位、按键点屏、倍速只在游戏暂停着时出现。铅笔盒、画面滤镜这些也都在主菜单的图标里或系统设置里。"), s: s)
+            AppNote(text: String(localized: "开着的才出现在主菜单最上面那一排。保存进度、读取进度、截图只在有软件暂停着时出现；存档位、按键点屏、倍速只在游戏暂停着时出现。铅笔盒、画面滤镜这些也都在主菜单的图标里或系统设置里。"), s: s)
         }
     }
     static func id(_ shortcut: ConsoleHomeShortcut) -> String { "homeRow.\(shortcut.rawValue)" }
@@ -3722,6 +3739,7 @@ private struct GamepadPage: View {
     @ObservedObject var model: ConsoleAppModel
     var s: Double
     @ObservedObject private var pads = GameControllerInput.shared
+    @ObservedObject private var settings = ConsoleSettings.shared
     @AppStorage(GamepadLayout.autoModeKey) private var autoMode = true
     @State private var listening: PadButton?
     var body: some View {
@@ -3732,7 +3750,7 @@ private struct GamepadPage: View {
                     .foregroundStyle(pads.padName == nil ? SystemMenuStyle.inkSoft : SystemMenuStyle.go)
                 VStack(alignment: .leading, spacing: 1 * s) {
                     Text(pads.padName.map { "已连接：\($0)" } ?? "没有接手柄").font(.system(size: AppMetrics.text(11, s), weight: .bold, design: .rounded))
-                    Text(pads.padName == nil ? "蓝牙手柄在 iPhone 的 设置 › 蓝牙 里配对" : (pads.lastPress.map { "刚按的：\($0)" } ?? "按一下手柄上的键试试"))
+                    Text(pads.padName == nil ? (PadLayoutGate.isPad ? "蓝牙手柄在 iPad 的 设置 › 蓝牙 里配对" : "蓝牙手柄在 iPhone 的 设置 › 蓝牙 里配对") : (pads.lastPress.map { "刚按的：\($0)" } ?? "按一下手柄上的键试试"))
                         .font(.system(size: AppMetrics.text(8.5, s), weight: .medium)).foregroundStyle(SystemMenuStyle.inkSoft)
                 }
                 Spacer(minLength: 0)
@@ -3754,6 +3772,14 @@ private struct GamepadPage: View {
             }
             AppRow(id: "pad.reset", title: String(localized: "恢复默认"), s: s, model: model, action: { reset() }) { AppValue(text: String(localized: "按位置"), s: s, opens: false) }
             AppNote(text: String(localized: "改一个键：选中它按 A（或点它），再按一下手柄上想用的键；那个键原来管的 3DS 键会换成这个键原来的。十字键、两个摇杆和 Home 键不变。"), s: s)
+            // Round 34: a hardware keyboard's keys, a page of their own.
+            AppRow(id: "pad.keyboard", title: String(localized: "键盘"), s: s, model: model, action: { openKeyboard() }) {
+                AppValue(text: pads.keyboardJoined ? String(localized: "已连接") : String(localized: "没有接键盘"), s: s)
+            }
+            // Round 34: 连发, for the controller's keys, the keyboard's and the screen's alike.
+            AppRow(id: "pad.turbo", title: String(localized: "连发"), s: s, model: model, action: { openTurbo() }) {
+                AppValue(text: settings.turbo.summary, s: s)
+            }
         }
         .onAppear { pads.reportsPresses = true }
         .onDisappear { pads.reportsPresses = false; pads.cancelCapture() }
@@ -3793,14 +3819,203 @@ private struct GamepadPage: View {
         ConsoleSounds.shared.play(.click)
         model.say(String(localized: "按键布局：按位置"))
     }
+    private func openKeyboard() {
+        pads.cancelCapture()
+        listening = nil
+        ConsoleSounds.shared.play(.select)
+        model.push(.keyboard)
+    }
+    private func openTurbo() {
+        pads.cancelCapture()
+        listening = nil
+        ConsoleSounds.shared.play(.select)
+        model.push(.turbo)
+    }
     private func register() {
         guard model.page == .gamepad else { return }
-        model.layout = [["pad.auto"], ["pad.preset"]] + GamepadLayout.keys.map { ["pad.key.\($0.rawValue)"] } + [["pad.reset"], [ConsoleAppModel.barLeft]]
-        var handlers: [String: () -> Void] = [ConsoleAppModel.barLeft: { pads.cancelCapture(); model.pop() }, "pad.auto": { toggleAuto() }, "pad.reset": { reset() }]
+        model.layout = [["pad.auto"], ["pad.preset"]] + GamepadLayout.keys.map { ["pad.key.\($0.rawValue)"] } + [["pad.reset"], ["pad.keyboard"], ["pad.turbo"], [ConsoleAppModel.barLeft]]
+        var handlers: [String: () -> Void] = [ConsoleAppModel.barLeft: { pads.cancelCapture(); model.pop() }, "pad.auto": { toggleAuto() }, "pad.reset": { reset() },
+                                              "pad.keyboard": { openKeyboard() }, "pad.turbo": { openTurbo() }]
         for key in GamepadLayout.keys { handlers["pad.key.\(key.rawValue)"] = { listen(key) } }
         model.handlers = handlers
         model.adjusters = ["pad.auto": { delta in if autoMode != (delta > 0) { toggleAuto() } }, "pad.preset": { stepPreset($0) }]
         model.registered(initial: "pad.auto")
+    }
+}
+
+/// 其他设置 › 手柄 › 键盘 (round 34): a hardware keyboard plays the console as
+/// a controller does (GameControllerInput); which key holds which 3DS key
+/// (KeyboardLayout), each changed by pressing the key wanted. HOME is Esc,
+/// always.
+private struct KeyboardPage: View {
+    @ObservedObject var model: ConsoleAppModel
+    var s: Double
+    @ObservedObject private var pads = GameControllerInput.shared
+    @State private var listening: KeyboardTarget?
+    var body: some View {
+        register()
+        return AppScroll(model: model, s: s) {
+            HStack(spacing: 8 * s) {
+                Image(systemName: pads.keyboardJoined ? "keyboard.fill" : "keyboard").font(.system(size: 14 * s, weight: .semibold))
+                    .foregroundStyle(pads.keyboardJoined ? SystemMenuStyle.go : SystemMenuStyle.inkSoft)
+                VStack(alignment: .leading, spacing: 1 * s) {
+                    Text(pads.keyboardJoined ? String(localized: "已连接键盘") : String(localized: "没有接键盘"))
+                        .font(.system(size: AppMetrics.text(11, s), weight: .bold, design: .rounded))
+                    Text(status).font(.system(size: AppMetrics.text(8.5, s), weight: .medium)).foregroundStyle(SystemMenuStyle.inkSoft)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 6 * s).padding(.vertical, 2 * s)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("keyboard-status")
+            ForEach(KeyboardTarget.allCases, id: \.self) { target in
+                let key = pads.keyboardLayout.key(for: target).map(KeyboardLayout.name)
+                AppRow(id: "key.\(target.rawValue)", title: target.title, s: s, selected: listening == target, model: model,
+                       action: { listen(target) }) {
+                    AppValue(text: listening == target ? String(localized: "按一下键盘上的键…") : (key ?? "—"), s: s, opens: false)
+                }
+                .accessibilityValue(listening == target ? String(localized: "等键盘") : (key ?? ""))
+            }
+            AppRow(id: "key.home", title: "HOME", s: s, model: model, action: { homeFixed() }) { AppValue(text: "Esc", s: s, opens: false) }
+            AppRow(id: "key.reset", title: String(localized: "恢复默认"), s: s, model: model, action: { reset() }) {
+                AppValue(text: "W A S D", s: s, opens: false)
+            }
+            AppNote(text: String(localized: "改一个键：选中它按 A（或点它），再按一下键盘上想用的键；那个键原来管的 3DS 键会换成这个键原来的。Esc、⌘ 和大写锁定不能用。按着 ⌘ 的组合键（⌘S 保存进度、⌘L 读取进度、⌘W 关闭软件）不传给游戏；在输入框里打字时，键盘也不传给游戏。"), s: s)
+        }
+        .onAppear { pads.reportsKeys = true }
+        .onDisappear { pads.reportsKeys = false; pads.cancelKeyCapture() }
+    }
+    /// Under 已连接键盘 / 没有接键盘: the last key pressed and what it holds, or where a keyboard is joined.
+    private var status: String {
+        if !pads.keyboardJoined {
+            return PadLayoutGate.says(String(localized: "妙控键盘、有线键盘接上就能用；蓝牙键盘在 iPad 的 设置 › 蓝牙 里配对"),
+                                      else: String(localized: "有线键盘接上就能用；蓝牙键盘在 iPhone 的 设置 › 蓝牙 里配对"))
+        }
+        return pads.lastKey.map { String(localized: "刚按的：\($0)") } ?? String(localized: "按一下键盘上的键试试")
+    }
+    private func listen(_ target: KeyboardTarget) {
+        guard pads.keyboardJoined else {
+            ConsoleHaptics.shared.play(.sliderStop, .press)
+            model.say(String(localized: "先接上键盘"))
+            return
+        }
+        listening = target
+        ConsoleSounds.shared.play(.select)
+        awaitKey(for: target)
+    }
+    /// The next key pressed goes to `target`; a key that cannot be given (Caps Lock, a function key) is said so,
+    /// and the next one is waited for.
+    private func awaitKey(for target: KeyboardTarget) {
+        pads.captureNextKey { key in
+            guard KeyboardLayout.usable(key) else {
+                ConsoleHaptics.shared.play(.sliderStop, .press)
+                model.say(String(localized: "\(KeyboardLayout.name(key)) 不能用，换一个键"))
+                awaitKey(for: target)
+                return
+            }
+            var layout = pads.keyboardLayout
+            layout.assign(key, to: target)
+            pads.setKeyboardLayout(layout)
+            listening = nil
+            ConsoleSounds.shared.play(.click)
+            model.say(String(localized: "\(target.title)：\(KeyboardLayout.name(key))"))
+        }
+    }
+    private func homeFixed() {
+        ConsoleHaptics.shared.play(.sliderStop, .press)
+        model.say(String(localized: "HOME 固定是 Esc"))
+    }
+    private func reset() {
+        pads.cancelKeyCapture()
+        listening = nil
+        pads.setKeyboardLayout(.standard)
+        ConsoleSounds.shared.play(.click)
+        model.say(String(localized: "键盘：恢复默认"))
+    }
+    private func register() {
+        guard model.page == .keyboard else { return }
+        model.layout = KeyboardTarget.allCases.map { ["key.\($0.rawValue)"] } + [["key.home"], ["key.reset"], [ConsoleAppModel.barLeft]]
+        var handlers: [String: () -> Void] = [ConsoleAppModel.barLeft: { pads.cancelKeyCapture(); model.pop() }, "key.home": { homeFixed() }, "key.reset": { reset() }]
+        for target in KeyboardTarget.allCases { handlers["key.\(target.rawValue)"] = { listen(target) } }
+        model.handlers = handlers
+        model.adjusters = [:]
+        model.registered(initial: "key.\(KeyboardTarget.allCases[0].rawValue)")
+    }
+}
+
+/// 其他设置 › 手柄 › 连发 (round 34): A B X Y L R ZL ZR, each its own switch;
+/// held, a key that has it on is let go and pressed again by itself
+/// (DemoSession), whatever holds it — the screen's key, a controller's, a
+/// keyboard's. How fast, for all of them (TurboKeys); 全部关掉.
+private struct TurboPage: View {
+    @ObservedObject var model: ConsoleAppModel
+    var s: Double
+    @ObservedObject private var settings = ConsoleSettings.shared
+    var body: some View {
+        register()
+        let turbo = settings.turbo
+        return AppScroll(model: model, s: s) {
+            ForEach(TurboKeys.keys, id: \.self) { key in
+                AppRow(id: Self.id(key), title: Self.title(key), s: s, model: model, action: { toggle(key) }) {
+                    AppSwitch(isOn: turbo.isOn(key), s: s)
+                }
+                .accessibilityValue(turbo.isOn(key) ? Text("开") : Text("关"))
+            }
+            AppRow(id: "turbo.speed", title: String(localized: "快慢"), s: s, interactive: true, model: model, action: nil) {
+                AppStepper(text: turbo.speed.title, s: s, ends: Set([-1, 1].filter { turbo.speed.stepped($0) == nil })) { step($0) }
+            }
+            AppRow(id: "turbo.off", title: String(localized: "全部关掉"), s: s, model: model, action: { allOff() }) {
+                AppValue(text: turbo.summary, s: s, opens: false)
+            }
+            AppNote(text: String(localized: "开着连发的键，按住不放时游戏收到的是一下一下的按键（按下、松开、再按下……），一松手就停。屏幕上的键、手柄、键盘都算；只在玩的时候连发，主菜单和设置里不连发。"), s: s)
+        }
+    }
+    static func id(_ key: PadButton) -> String { "turbo.\(key.rawValue)" }
+    static func title(_ key: PadButton) -> String { String(localized: "3DS 的 \(key.rawValue.uppercased())") }
+    private func set(_ key: PadButton, _ on: Bool) {
+        guard settings.turbo.isOn(key) != on else { return }
+        settings.turbo.set(key, on)
+        ConsoleSounds.shared.play(.click)
+        model.say(on ? String(localized: "\(Self.title(key))：连发开") : String(localized: "\(Self.title(key))：连发关"))
+        NSLog("[turbo] %@ %@ (keys: %@)", key.rawValue, on ? "on" : "off", settings.turbo.keysText)
+    }
+    private func toggle(_ key: PadButton) { set(key, !settings.turbo.isOn(key)) }
+    private func step(_ delta: Int) {
+        guard let next = settings.turbo.speed.stepped(delta) else {
+            ConsoleHaptics.shared.play(.sliderStop, .press)
+            model.say(delta < 0 ? String(localized: "已经是最慢的了") : String(localized: "已经是最快的了"))
+            return
+        }
+        settings.turbo.speed = next
+        ConsoleSounds.shared.play(.move)
+        NSLog("[turbo] speed %@", next.rawValue)
+    }
+    private func allOff() {
+        guard !settings.turbo.keysText.isEmpty else {
+            ConsoleHaptics.shared.play(.sliderStop, .press)
+            model.say(String(localized: "连发本来就都关着"))
+            return
+        }
+        settings.turbo.turnAllOff()
+        ConsoleSounds.shared.play(.click)
+        model.say(String(localized: "连发全部关掉了"))
+        NSLog("[turbo] all off")
+    }
+    private func register() {
+        // Only the page on screen says what it holds (a page on its way
+        // out can still be drawn once more).
+        guard model.page == .turbo else { return }
+        let ids = TurboKeys.keys.map(Self.id)
+        model.layout = ids.map { [$0] } + [["turbo.speed"], ["turbo.off"], [ConsoleAppModel.barLeft]]
+        var handlers: [String: () -> Void] = [ConsoleAppModel.barLeft: { model.pop() }, "turbo.off": { allOff() }]
+        var adjusters: [String: (Int) -> Void] = ["turbo.speed": { step($0) }]
+        for key in TurboKeys.keys {
+            handlers[Self.id(key)] = { toggle(key) }
+            adjusters[Self.id(key)] = { delta in set(key, delta > 0) }
+        }
+        model.handlers = handlers
+        model.adjusters = adjusters
+        model.registered(initial: ids[0])
     }
 }
 
@@ -3886,7 +4101,7 @@ private struct SyncPage: View {
             .accessibilityIdentifier("sync-details")
             AppNote(text: String(localized: "同步的：游戏自己的存档（模拟 SD 卡里的存档和附加数据）和 HOME 里「保存进度」存的即时存档。不同步：游戏本体、装进模拟 SD 卡的软件、离开时自动存的继续进度、照片。两边都改过时留新的那份，另一份放进「文件」› Zero EMU › Conflicts。在这里删掉的即时存档，别的设备上同一份也会删掉（放进 Conflicts › Deleted by Sync）；别的存档删了不会跟着删。游戏开着时不同步。某个游戏不想同步：数据管理 › 软件 › 那个游戏。"), s: s)
             if !sync.iCloudAvailable {
-                AppNote(text: String(localized: "App 自己的 iCloud 空间现在用不了：这台 iPhone 要登录 iCloud，并在 设置 › Apple 账户 › iCloud 里允许 Zero EMU 使用 iCloud 云盘。也可以先选 iCloud 云盘里的一个文件夹，一样能同步。"), s: s)
+                AppNote(text: PadLayoutGate.says(String(localized: "App 自己的 iCloud 空间现在用不了：这台 iPad 要登录 iCloud，并在 设置 › Apple 账户 › iCloud 里允许 Zero EMU 使用 iCloud 云盘。也可以先选 iCloud 云盘里的一个文件夹，一样能同步。"), else: String(localized: "App 自己的 iCloud 空间现在用不了：这台 iPhone 要登录 iCloud，并在 设置 › Apple 账户 › iCloud 里允许 Zero EMU 使用 iCloud 云盘。也可以先选 iCloud 云盘里的一个文件夹，一样能同步。")), s: s)
             }
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.folder], allowsMultipleSelection: false) { result in
@@ -3930,7 +4145,7 @@ private struct SyncPage: View {
         guard !needsPro() else { return }
         guard sync.iCloudAvailable else {
             ConsoleSounds.shared.play(.back)
-            model.say(String(localized: "还不能用：这台 iPhone 要登录 iCloud，并在 设置 › Apple 账户 › iCloud 里允许 Zero EMU 使用 iCloud 云盘"))
+            model.say(PadLayoutGate.says(String(localized: "还不能用：这台 iPad 要登录 iCloud，并在 设置 › Apple 账户 › iCloud 里允许 Zero EMU 使用 iCloud 云盘"), else: String(localized: "还不能用：这台 iPhone 要登录 iCloud，并在 设置 › Apple 账户 › iCloud 里允许 Zero EMU 使用 iCloud 云盘")))
             return
         }
         ConsoleSounds.shared.play(.click)
@@ -4135,7 +4350,7 @@ private struct ProPage: View {
             }
             AppNote(text: String(localized: "月付带铜卡带，年付带银卡带，永久带金卡带，三张各放各的动画。月付、年付的卡带跟着订阅：订阅停了，卡带收回去；再订，卡带回来。金卡带一直在。"), s: s)
                 .accessibilityIdentifier("pro-cards-note")
-            AppNote(text: String(localized: "典藏卡带多出来的（铜、银、金都一样）：全部 \(ShellFinish.allCases.count) 种机身配色（在复古风格里用，免费 \(ProAccess.freeFinishes) 种）、相机的全部 \(CameraBody.allCases.count) 种机型（免费 \(ProAccess.freeBodies) 种）、每个游戏不限个数的存档位（免费 \(ProAccess.freeStateSlots) 个）、存档同步、TV模式（游戏画面上电视，iPhone 当手柄）、倍速。游戏、存档、备份和别的功能不用典藏卡带。"), s: s)
+            AppNote(text: PadLayoutGate.says(String(localized: "典藏卡带多出来的（铜、银、金都一样）：全部 \(ShellFinish.allCases.count) 种机身配色（在复古风格里用，免费 \(ProAccess.freeFinishes) 种）、相机的全部 \(CameraBody.allCases.count) 种机型（免费 \(ProAccess.freeBodies) 种）、每个游戏不限个数的存档位（免费 \(ProAccess.freeStateSlots) 个）、存档同步、TV模式（游戏画面上电视，iPad 当手柄）、倍速。游戏、存档、备份和别的功能不用典藏卡带。"), else: String(localized: "典藏卡带多出来的（铜、银、金都一样）：全部 \(ShellFinish.allCases.count) 种机身配色（在复古风格里用，免费 \(ProAccess.freeFinishes) 种）、相机的全部 \(CameraBody.allCases.count) 种机型（免费 \(ProAccess.freeBodies) 种）、每个游戏不限个数的存档位（免费 \(ProAccess.freeStateSlots) 个）、存档同步、TV模式（游戏画面上电视，iPhone 当手柄）、倍速。游戏、存档、备份和别的功能不用典藏卡带。")), s: s)
             // (with no price on the page it stays where it was)
             if !selling { renewalNote }
             #if DEBUG
@@ -4168,7 +4383,7 @@ private struct ProPage: View {
     /// That 月付 and 年付 renew by themselves, when they are charged and how
     /// to cancel; that 永久 is paid once.
     private var renewalNote: some View {
-        AppNote(text: String(localized: "月付和年付是自动续期的订阅：确认购买时从 Apple 账户扣款，每一期结束前 24 小时内自动续下一期并扣款，除非在那之前取消。取消或换方案：点「管理订阅」，或到 iPhone 的 设置 › Apple 账户 › 订阅。永久是一次买断，不续期。"), s: s)
+        AppNote(text: PadLayoutGate.says(String(localized: "月付和年付是自动续期的订阅：确认购买时从 Apple 账户扣款，每一期结束前 24 小时内自动续下一期并扣款，除非在那之前取消。取消或换方案：点「管理订阅」，或到 iPad 的 设置 › Apple 账户 › 订阅。永久是一次买断，不续期。"), else: String(localized: "月付和年付是自动续期的订阅：确认购买时从 Apple 账户扣款，每一期结束前 24 小时内自动续下一期并扣款，除非在那之前取消。取消或换方案：点「管理订阅」，或到 iPhone 的 设置 › Apple 账户 › 订阅。永久是一次买断，不续期。")), s: s)
             .accessibilityIdentifier("pro-renewal-note")
     }
     /// Whether it is open, and as what.
@@ -4718,7 +4933,7 @@ private struct BackupPage: View {
             if let result {
                 AppNote(text: result, s: s).accessibilityIdentifier("backup-result")
             }
-            AppNote(text: String(localized: "导出存档：游戏自己的存档和「保存进度」存的即时存档打成一个 zip，用分享面板存进「文件」、发到电脑或 AirDrop 给另一台设备。换手机、重装之前留一份。"), s: s)
+            AppNote(text: PadLayoutGate.says(String(localized: "导出存档：游戏自己的存档和「保存进度」存的即时存档打成一个 zip，用分享面板存进「文件」、发到电脑或 AirDrop 给另一台设备。换设备、重装之前留一份。"), else: String(localized: "导出存档：游戏自己的存档和「保存进度」存的即时存档打成一个 zip，用分享面板存进「文件」、发到电脑或 AirDrop 给另一台设备。换手机、重装之前留一份。")), s: s)
             AppNote(text: String(localized: "从备份恢复：先在「文件」里点一下 zip 解开，再在这里选解开的文件夹。这台设备上没有的存档放回来，一样的不动；不一样的用备份里的，这台设备原来那份先放进「文件」› Zero EMU › Conflicts。什么都不删。"), s: s)
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.folder], allowsMultipleSelection: false) { picked in
@@ -4808,12 +5023,12 @@ private struct TVPage: View {
             AppInfoLine(title: "AirPlay", value: String(localized: "控制中心 ›「屏幕镜像」，选 Apple TV 或支持 AirPlay 的电视"), s: s)
             AppInfoLine(title: String(localized: "转接线"), value: String(localized: "Lightning 或 USB-C 转 HDMI，接电视的 HDMI 口"), s: s)
             AppInfoLine(title: String(localized: "在电视上玩"), value: String(localized: "主菜单 ›「游玩模式」› TV模式（在那里选电视；TV模式是典藏卡带的）"), s: s)
-            AppNote(text: String(localized: "TV模式：电视上画一台你选的电视，游戏的上屏装在它的屏幕里（选「现代电视」就不画外壳，画面铺满电视）；iPhone 拿在手里当手柄，按键和下屏都在 iPhone 上。别的模式下接电视，电视上和 iPhone 一模一样（屏幕镜像）。"), s: s)
+            AppNote(text: PadLayoutGate.says(String(localized: "TV模式：电视上画一台你选的电视，游戏的上屏装在它的屏幕里（选「现代电视」就不画外壳，画面铺满电视）；iPad 拿在手里当手柄，按键和下屏都在 iPad 上。别的模式下接电视，电视上和 iPad 一模一样（屏幕镜像）。"), else: String(localized: "TV模式：电视上画一台你选的电视，游戏的上屏装在它的屏幕里（选「现代电视」就不画外壳，画面铺满电视）；iPhone 拿在手里当手柄，按键和下屏都在 iPhone 上。别的模式下接电视，电视上和 iPhone 一模一样（屏幕镜像）。")), s: s)
         }
     }
     private var statusLine: String {
         guard tv.connected else { return String(localized: "接上以后，这里会写电视的名字和分辨率") }
-        return tv.statusText + (tv.tvMode ? String(localized: " · TV模式：电视上是游戏画面（\(tv.set.title)）") : String(localized: " · 屏幕镜像：电视上和 iPhone 一样"))
+        return tv.statusText + (tv.tvMode ? String(localized: " · TV模式：电视上是游戏画面（\(tv.set.title)）") : PadLayoutGate.says(String(localized: " · 屏幕镜像：电视上和 iPad 一样"), else: String(localized: " · 屏幕镜像：电视上和 iPhone 一样")))
     }
     private func register() {
         // Only the page on screen says what it holds (a page on its way
@@ -5207,7 +5422,7 @@ private struct TVSetPage: View {
                     }
                 }
             }
-            AppNote(text: String(localized: "电视上画的就是这台电视，正在玩的上屏在它的屏幕里；下屏和按键在 iPhone 上。换了马上生效，没接电视也能先选好。"), s: s)
+            AppNote(text: PadLayoutGate.says(String(localized: "电视上画的就是这台电视，正在玩的上屏在它的屏幕里；下屏和按键在 iPad 上。换了马上生效，没接电视也能先选好。"), else: String(localized: "电视上画的就是这台电视，正在玩的上屏在它的屏幕里；下屏和按键在 iPhone 上。换了马上生效，没接电视也能先选好。")), s: s)
         }
     }
     private func tile(_ set: TVSet) -> some View {
@@ -5876,14 +6091,15 @@ enum ConsoleFormatter {
         for key in ["FoldArc.insertedCard", "FoldArc.insertedCardOut", "FoldArc.libraryTheme",
                     "foldarc.brightness", "foldarc.haptics", ConsoleHaptics.strengthKey, ConsoleHomeShortcut.hiddenKey,
                     "FoldArc.renderer", "FoldArc.resolutionFactor", "FoldArc.retroPixels",
-                    ScreenFilter.defaultsKey, GamepadLayout.autoModeKey,
+                    ScreenFilter.defaultsKey, GamepadLayout.autoModeKey, KeyboardLayout.defaultsKey,
                     // (the film's frames not developed yet: their pictures went with the
                     // card, and new ones that reuse a name would stay hidden)
                     CameraRoll.rollKey] {
             UserDefaults.standard.removeObject(forKey: key)
         }
-        // (the controller's layout through its owner, which holds it)
+        // (the controller's and the keyboard's layouts through their owner, which holds them)
         GameControllerInput.shared.setLayout(.byPosition)
+        GameControllerInput.shared.setKeyboardLayout(.standard)
         ConsoleSettings.shared.forgetEverything()
         // 11-23: a new console again: its hints come once more (OnceHint)
         OnceHint.forgetAll()
@@ -5961,6 +6177,9 @@ private struct AppTopContent: View {
     var body: some View {
         GeometryReader { proxy in
             content.frame(width: proxy.size.width, height: proxy.size.height)
+                #if DEBUG
+                .overlay(alignment: .topLeading) { DebugSizeMark(id: "debug-top-content", size: proxy.size) }
+                #endif
         }
         .clipped()
     }
@@ -6354,20 +6573,20 @@ enum ManualText {
             Section(title: String(localized: "插卡带"), symbol: "arrow.up.square", text: String(localized: "把中间那张往上拖起来（或按住它一会儿），掌机会转到背面、打开卡槽；放到掌机上就插进去，咔嗒一声，掌机转回原来的样子。插着的卡带不在架子上。点一下中间那张，它会自己插进掌机；再按掌机的 A，或点主菜单底栏的「开启」（玩到一半离开过的是「继续上次」），就开始玩。")),
             Section(title: String(localized: "manual.start.title"), symbol: "play.fill", text: String(localized: "插好后，掌机下屏主菜单的第一个图标就是这张卡带：点一下选中（上屏显示它），再点一下、点「开启」或按掌机上的 A 键开始。有上次的进度时是「继续上次」和「重新开始」。")),
             Section(title: String(localized: "拔卡带"), symbol: "arrow.down.square", text: String(localized: "长按掌机翻到背面，按住露出来的卡带往外拉：拉到哪就停在哪，没插到底时掌机读不到它；推回去到底会咔嗒一声接上。拉出来以后放到架子上；轻点卡带它会自己出来回到架子上。")),
-            Section(title: String(localized: "主菜单"), symbol: "square.grid.2x2", text: String(localized: "掌机下屏的主菜单一页两排各四个图标：卡带、相机、相册、设置；导入、游戏记录、主题、说明书——「游玩模式」和「画框」在第二页：在下屏左右滑动翻页（或点底栏中间的小圆点，十字键走过一排的头尾也会翻过去）。最上面一排是小图标：游戏笔记、屏幕亮度、画面滤镜（游戏暂停时前面还有保存进度、读取进度；铅笔盒可以在 系统设置 › 其他设置 › 主菜单顶上的按键 里加上），点一下就开。十字键或摇杆移动选择，A 打开，B 返回。在游戏库里、按电源键或两指放大进掌机、游戏里按 HOME，看到的都是同一个主菜单；只有「导入」只在游戏库里有（导入的卡带落在游戏库的架子上）。没插卡带时其他的也能用。")),
-            Section(title: String(localized: "相机"), symbol: "camera.fill", text: String(localized: "主菜单的「相机」（或点一下掌机的 L、R 肩键）直接在掌机上打开：卡带收起来，掌机放大铺平，上屏是取景，下屏是相机的按钮（手机屏幕小，相机铺满屏幕）。按 L、R 或 A 拍照；下屏可以换内侧（iPhone 前置）/ 外侧（iPhone 后置）相机，选镜头：普通、闪闪（按住 MIC 吹气）、合体（先外侧拍对方、再内侧拍自己）、白日梦、暗处、针孔、不可思议；还有 3 秒 / 10 秒定时、手动调整（胶片、亮度、对比度、锐度）。十字键开关水平仪，B 返回，HOME 回到主菜单。iPhone 的「相机控制」键也能用：相机开着时按下就拍照（音量键、设成相机的操作按钮一样），轻按滑出的小菜单里能换镜头和变焦；相机关了就还给系统。相机开着时合上 iPhone Duo，外屏就是相机的操作台：左边是取景，右手拇指下面是拍照键，取景下面一排镜头；在取景上左右划换镜头，两指捏合放大（也可以点取景上的 1、2、4，用外侧还有 .5；当前那颗是蓝的、写着倍数，横着拿时这排竖着靠在取景挨着拍照键的那一边），「相册」翻看刚拍的；取景下面右边的「切换机型」打开和里面一样的机型菜单（取景下面那排镜头不变），点哪台取景里马上就是它的样子，★ 固定到镜头栏，「收起」关上；最下面一排是老相机的设置——闪光（关、自动、开、防红眼）、白平衡（自动、日光、阴天、白炽灯、荧光灯；设错了光，照片就偏那个颜色）、ISO（自动、100 到 1600：越高越亮、噪点越多）、曝光补偿（±2，半档一级）、日期（印在照片右下角），所有镜头都用，里面的「调整」也有这一排；相机控制键、音量键照样能拍。半开着立起来像帐篷、外屏朝外时，外屏整个是画面，给被拍的人看：点一下画面倒数 3 秒（定时设得更长就按定时）再拍，倒数时再点一下取消。底栏的「机型」（或按 Y）是模拟的老相机：原生、老 CCD、暖金胶卷、即显相纸、一次性胶卷、磁带 DV、银盐黑白、千禧像素、00后梦核、冷蓝 CCD、闪光直拍、正片、褪色老照片、交叉冲印、玩具相机、电影卷、放学路上、微机课、生日那晚、VCD 截图（色调、颗粒、暗角、漏光、日期印、相纸都是 Zero EMU 自己做的，不是哪个牌子的），十字键在卡片间走、A 用、X 固定到镜头栏（最多四台，接在九个镜头后面，再点一下回到原生）、B 返回；L、R（或卡片下面的 − ＋）调这台机型的浓淡：25% 到 150%，100% 是原样，每台各记各的，外屏的机型菜单里也有；机型和镜头叠着用。镜头里的「两联」按两次（两张竖着的半格并排成一张），「四连拍」按四次（四张拼在一张相纸上），拍够了才存进相册；中途按 B 这一张重新拼。照片是 640 × 480 的 JPEG，存在「文件」App 的 我的 iPhone › Zero EMU › Azahar › sdmc › DCIM › 100FOLDA，下屏「相册」里可以看和删除。快门声不受音量滑块影响。")),
-            Section(title: String(localized: "相册"), symbol: "photo.on.rectangle.angled", text: String(localized: "主菜单的「相册」直接打开相机拍的照片（相机里的「相册」是同一个）：下屏翻看，上屏放大，X 或「删除」删掉一张，B 回主菜单。「导入」从 iPhone 的「照片」里挑一张（只有挑的那张会交给 Zero EMU），上屏马上是它被机型冲出来的样子：下屏点机型换一台，L、R 或 − ＋ 调浓淡，「保存」存成相册里的一张新照片（原来那张不动；竖着的照片还是竖着，日期印在侧边），「不保存」就什么都不留。相机拍的照片都在这里（游戏笔记的存稿留在游戏笔记里，不进相册；想放进 iPhone 的「照片」，在存稿里点「存到照片」）。照片放在主机的「SD 卡」文件夹里——iPhone 没有 SD 卡，Zero EMU 用一个文件夹模拟 3DS 的 SD 卡（「文件」› Zero EMU › Azahar › sdmc），游戏自己的存档也在那里，相机里的「SD 卡 · 剩余」说的就是它：按 iPhone 实际还剩的空间和照片的大小算还能拍多少张。")),
-            Section(title: String(localized: "游戏笔记"), symbol: "pencil.and.outline", text: String(localized: "主菜单最上面一排的小图标「游戏笔记」：下屏是一叠便签，用起来就像真的一叠，想记多少张都行。用手指或 Apple Pencil 在翻开的这一张上写字画画（iPhone Duo 支持 USB-C 的 Apple Pencil；笔不分轻重）。左下角是黑笔、红笔、第三支笔和橡皮：点第三支笔打开「更多颜色」，十二种颜色里挑一种；十字键左右换笔，上打开更多颜色，下拿橡皮，Y 撤销。两个手指在纸上往上推（触控板上两指往上滑也行），这一张就翻过去折在上面，下一张露出来；写过的最后一张翻过去，下面就是新的一页（没写字的空白页不留），「新的一张」（A）直接翻到新的一页。两个手指往下拉，折过去的那张翻回来（L / R 也能翻；手机上纸下面有「上一张」「下一张」）。「撕掉」（X）把这一张撕掉扔了，存稿里它的那几份还在。写的东西离开这一张就存好，下次打开还停在你翻到的那一张；「存一份」（START）把这一张的样子另存成一份存稿，留在游戏笔记里（不进相册），便签本上的这一张还在。有存稿时便签右上角夹着一个别针，点它打开存稿：一页八张，上屏放大看，「放回便签」（A）把它放回便签本，「存到照片」（Y）把这份存稿的图片存进 iPhone 的「照片」（第一次会问能不能添加，存稿里的还在），「撕掉」（X）撕掉这份存稿。游戏暂停时按 HOME 打开它，「截屏」（或 SELECT）把游戏的上屏、下屏画面放到纸下面，照着画面做记号。")),
+            Section(title: String(localized: "主菜单"), symbol: "square.grid.2x2", text: String(localized: "掌机下屏的主菜单一页两排各四个图标：卡带、相机、相册、设置；导入、游戏记录、主题、说明书——「游玩模式」和「画框」在第二页：在下屏左右滑动翻页（或点底栏中间的小圆点，十字键走过一排的头尾也会翻过去）。最上面一排是小图标：游戏笔记、屏幕亮度、画面滤镜（游戏暂停时前面还有保存进度、读取进度和截图——截图把两块屏此刻的画面拼成一张存进「照片」；铅笔盒可以在 系统设置 › 其他设置 › 主菜单顶上的按键 里加上），点一下就开。十字键或摇杆移动选择，A 打开，B 返回。在游戏库里、按电源键或两指放大进掌机、游戏里按 HOME，看到的都是同一个主菜单；只有「导入」只在游戏库里有（导入的卡带落在游戏库的架子上）。没插卡带时其他的也能用。")),
+            Section(title: String(localized: "相机"), symbol: "camera.fill", text: PadLayoutGate.says(String(localized: "主菜单的「相机」（或点一下掌机的 L、R 肩键）直接在掌机上打开：卡带收起来，掌机放大铺平，上屏是取景，下屏是相机的按钮（窗口小、换成手机那台掌机时，相机铺满窗口）。按 L、R 或 A 拍照；下屏可以换内侧（前置摄像头）/ 外侧（后置摄像头）相机，选镜头：普通、闪闪（按住 MIC 吹气）、合体（先外侧拍对方、再内侧拍自己）、白日梦、暗处、针孔、不可思议；还有 3 秒 / 10 秒定时、手动调整（胶片、亮度、对比度、锐度）。十字键开关水平仪，B 返回，HOME 回到主菜单。相机开着时按 iPad 的音量键也能拍照；相机关了就还给系统。「调整」里有老相机的设置——闪光（关、自动、开、防红眼）、白平衡（自动、日光、阴天、白炽灯、荧光灯；设错了光，照片就偏那个颜色）、ISO（自动、100 到 1600：越高越亮、噪点越多）、曝光补偿（±2，半档一级）、日期（印在照片右下角），所有镜头都用。底栏的「机型」（或按 Y）是模拟的老相机：原生、老 CCD、暖金胶卷、即显相纸、一次性胶卷、磁带 DV、银盐黑白、千禧像素、00后梦核、冷蓝 CCD、闪光直拍、正片、褪色老照片、交叉冲印、玩具相机、电影卷、放学路上、微机课、生日那晚、VCD 截图（色调、颗粒、暗角、漏光、日期印、相纸都是 Zero EMU 自己做的，不是哪个牌子的），十字键在卡片间走、A 用、X 固定到镜头栏（最多四台，接在九个镜头后面，再点一下回到原生）、B 返回；L、R（或卡片下面的 − ＋）调这台机型的浓淡：25% 到 150%，100% 是原样，每台各记各的；机型和镜头叠着用。镜头里的「两联」按两次（两张竖着的半格并排成一张），「四连拍」按四次（四张拼在一张相纸上），拍够了才存进相册；中途按 B 这一张重新拼。照片是 640 × 480 的 JPEG，存在「文件」App 的 我的 iPad › Zero EMU › Azahar › sdmc › DCIM › 100FOLDA，下屏「相册」里可以看和删除。快门声不受音量影响。"), else: String(localized: "主菜单的「相机」（或点一下掌机的 L、R 肩键）直接在掌机上打开：卡带收起来，掌机放大铺平，上屏是取景，下屏是相机的按钮（手机屏幕小，相机铺满屏幕）。按 L、R 或 A 拍照；下屏可以换内侧（iPhone 前置）/ 外侧（iPhone 后置）相机，选镜头：普通、闪闪（按住 MIC 吹气）、合体（先外侧拍对方、再内侧拍自己）、白日梦、暗处、针孔、不可思议；还有 3 秒 / 10 秒定时、手动调整（胶片、亮度、对比度、锐度）。十字键开关水平仪，B 返回，HOME 回到主菜单。iPhone 的「相机控制」键也能用：相机开着时按下就拍照（音量键、设成相机的操作按钮一样），轻按滑出的小菜单里能换镜头和变焦；相机关了就还给系统。相机开着时合上 iPhone Duo，外屏就是相机的操作台：左边是取景，右手拇指下面是拍照键，取景下面一排镜头；在取景上左右划换镜头，两指捏合放大（也可以点取景上的 1、2、4，用外侧还有 .5；当前那颗是蓝的、写着倍数，横着拿时这排竖着靠在取景挨着拍照键的那一边），「相册」翻看刚拍的；取景下面右边的「切换机型」打开和里面一样的机型菜单（取景下面那排镜头不变），点哪台取景里马上就是它的样子，★ 固定到镜头栏，「收起」关上；最下面一排是老相机的设置——闪光（关、自动、开、防红眼）、白平衡（自动、日光、阴天、白炽灯、荧光灯；设错了光，照片就偏那个颜色）、ISO（自动、100 到 1600：越高越亮、噪点越多）、曝光补偿（±2，半档一级）、日期（印在照片右下角），所有镜头都用，里面的「调整」也有这一排；相机控制键、音量键照样能拍。半开着立起来像帐篷、外屏朝外时，外屏整个是画面，给被拍的人看：点一下画面倒数 3 秒（定时设得更长就按定时）再拍，倒数时再点一下取消。底栏的「机型」（或按 Y）是模拟的老相机：原生、老 CCD、暖金胶卷、即显相纸、一次性胶卷、磁带 DV、银盐黑白、千禧像素、00后梦核、冷蓝 CCD、闪光直拍、正片、褪色老照片、交叉冲印、玩具相机、电影卷、放学路上、微机课、生日那晚、VCD 截图（色调、颗粒、暗角、漏光、日期印、相纸都是 Zero EMU 自己做的，不是哪个牌子的），十字键在卡片间走、A 用、X 固定到镜头栏（最多四台，接在九个镜头后面，再点一下回到原生）、B 返回；L、R（或卡片下面的 − ＋）调这台机型的浓淡：25% 到 150%，100% 是原样，每台各记各的，外屏的机型菜单里也有；机型和镜头叠着用。镜头里的「两联」按两次（两张竖着的半格并排成一张），「四连拍」按四次（四张拼在一张相纸上），拍够了才存进相册；中途按 B 这一张重新拼。照片是 640 × 480 的 JPEG，存在「文件」App 的 我的 iPhone › Zero EMU › Azahar › sdmc › DCIM › 100FOLDA，下屏「相册」里可以看和删除。快门声不受音量滑块影响。"))),
+            Section(title: String(localized: "相册"), symbol: "photo.on.rectangle.angled", text: PadLayoutGate.says(String(localized: "主菜单的「相册」直接打开相机拍的照片（相机里的「相册」是同一个）：下屏翻看，上屏放大，X 或「删除」删掉一张，B 回主菜单。「导入」从 iPad 的「照片」里挑一张（只有挑的那张会交给 Zero EMU），上屏马上是它被机型冲出来的样子：下屏点机型换一台，L、R 或 − ＋ 调浓淡，「保存」存成相册里的一张新照片（原来那张不动；竖着的照片还是竖着，日期印在侧边），「不保存」就什么都不留。相机拍的照片都在这里（游戏笔记的存稿留在游戏笔记里，不进相册；想放进 iPad 的「照片」，在存稿里点「存到照片」）。照片放在主机的「SD 卡」文件夹里——iPad 没有 SD 卡，Zero EMU 用一个文件夹模拟 3DS 的 SD 卡（「文件」› Zero EMU › Azahar › sdmc），游戏自己的存档也在那里，相机里的「SD 卡 · 剩余」说的就是它：按 iPad 实际还剩的空间和照片的大小算还能拍多少张。"), else: String(localized: "主菜单的「相册」直接打开相机拍的照片（相机里的「相册」是同一个）：下屏翻看，上屏放大，X 或「删除」删掉一张，B 回主菜单。「导入」从 iPhone 的「照片」里挑一张（只有挑的那张会交给 Zero EMU），上屏马上是它被机型冲出来的样子：下屏点机型换一台，L、R 或 − ＋ 调浓淡，「保存」存成相册里的一张新照片（原来那张不动；竖着的照片还是竖着，日期印在侧边），「不保存」就什么都不留。相机拍的照片都在这里（游戏笔记的存稿留在游戏笔记里，不进相册；想放进 iPhone 的「照片」，在存稿里点「存到照片」）。照片放在主机的「SD 卡」文件夹里——iPhone 没有 SD 卡，Zero EMU 用一个文件夹模拟 3DS 的 SD 卡（「文件」› Zero EMU › Azahar › sdmc），游戏自己的存档也在那里，相机里的「SD 卡 · 剩余」说的就是它：按 iPhone 实际还剩的空间和照片的大小算还能拍多少张。"))),
+            Section(title: String(localized: "游戏笔记"), symbol: "pencil.and.outline", text: PadLayoutGate.says(String(localized: "主菜单最上面一排的小图标「游戏笔记」：下屏是一叠便签，用起来就像真的一叠，想记多少张都行。用手指或 Apple Pencil 在翻开的这一张上写字画画（笔不分轻重；系统设置里开了「只用 Apple Pencil 绘图」时，笔写字、手指不画线，手掌放在纸上不留痕）。左下角是黑笔、红笔、第三支笔和橡皮：点第三支笔打开「更多颜色」，十二种颜色里挑一种；十字键左右换笔，上打开更多颜色，下拿橡皮，Y 撤销。两个手指在纸上往上推（触控板上两指往上滑也行），这一张就翻过去折在上面，下一张露出来；写过的最后一张翻过去，下面就是新的一页（没写字的空白页不留），「新的一张」（A）直接翻到新的一页。两个手指往下拉，折过去的那张翻回来（L / R 也能翻；窗口窄、换成手机那台掌机时，纸下面有「上一张」「下一张」）。「撕掉」（X）把这一张撕掉扔了，存稿里它的那几份还在。写的东西离开这一张就存好，下次打开还停在你翻到的那一张；「存一份」（START）把这一张的样子另存成一份存稿，留在游戏笔记里（不进相册），便签本上的这一张还在。有存稿时便签右上角夹着一个别针，点它打开存稿：一页八张，上屏放大看，「放回便签」（A）把它放回便签本，「存到照片」（Y）把这份存稿的图片存进 iPad 的「照片」（第一次会问能不能添加，存稿里的还在），「撕掉」（X）撕掉这份存稿。游戏暂停时按 HOME 打开它，「截屏」（或 SELECT）把游戏的上屏、下屏画面放到纸下面，照着画面做记号。"), else: String(localized: "主菜单最上面一排的小图标「游戏笔记」：下屏是一叠便签，用起来就像真的一叠，想记多少张都行。用手指或 Apple Pencil 在翻开的这一张上写字画画（iPhone Duo 支持 USB-C 的 Apple Pencil；笔不分轻重）。左下角是黑笔、红笔、第三支笔和橡皮：点第三支笔打开「更多颜色」，十二种颜色里挑一种；十字键左右换笔，上打开更多颜色，下拿橡皮，Y 撤销。两个手指在纸上往上推（触控板上两指往上滑也行），这一张就翻过去折在上面，下一张露出来；写过的最后一张翻过去，下面就是新的一页（没写字的空白页不留），「新的一张」（A）直接翻到新的一页。两个手指往下拉，折过去的那张翻回来（L / R 也能翻；手机上纸下面有「上一张」「下一张」）。「撕掉」（X）把这一张撕掉扔了，存稿里它的那几份还在。写的东西离开这一张就存好，下次打开还停在你翻到的那一张；「存一份」（START）把这一张的样子另存成一份存稿，留在游戏笔记里（不进相册），便签本上的这一张还在。有存稿时便签右上角夹着一个别针，点它打开存稿：一页八张，上屏放大看，「放回便签」（A）把它放回便签本，「存到照片」（Y）把这份存稿的图片存进 iPhone 的「照片」（第一次会问能不能添加，存稿里的还在），「撕掉」（X）撕掉这份存稿。游戏暂停时按 HOME 打开它，「截屏」（或 SELECT）把游戏的上屏、下屏画面放到纸下面，照着画面做记号。"))),
             Section(title: String(localized: "系统设置"), symbol: "gearshape.fill", text: String(localized: "主菜单的「设置」直接在掌机的两块屏上打开：互联网设置、家长控制、数据管理、TV输出、其他设置（用户信息、日期和时间、手柄、语言、声音、麦克风、触摸屏、摇杆、画面滤镜、3D、省电、亮度、画面渲染、震动、关于本机、格式化），和典藏卡带。十字键或摇杆选，A 确定，B 返回，HOME 回到主菜单。")),
             Section(title: String(localized: "游戏记录、主题、说明书"), symbol: "book.closed.fill", text: String(localized: "也在掌机的两块屏上打开：下屏是列表，上屏是选中那一项的详情。游戏记录记每个软件玩了多久（在前台、开着盖的时间才算）；主题换配色：游戏库的纸面，和掌机屏幕上的主菜单、设置这些程序（游戏库里的掌机和游戏里的掌机一样；相机、相册、游戏笔记保持原样）；也换掌机的机身配色（游戏库里的掌机马上换，游戏里的掌机也一样；两种颜色的配色，面板是第二种颜色，铰链、边框和背面是第一种）；说明书就是你正在看的这个。")),
             Section(title: String(localized: "触控笔"), symbol: "pencil", text: String(localized: "掌机背面右边插着触控笔：翻到背面点一下就拔出来拿在手里，再点一下收回去。拿着它的时候，点掌机下屏会看到笔尖点在那里。")),
-            Section(title: String(localized: "耳机"), symbol: "headphones", text: String(localized: "iPhone 接上耳机（有线、USB-C 或蓝牙）时，掌机正面左边的耳机孔会插上一副白色线控耳机；拔掉就空着。")),
+            Section(title: String(localized: "耳机"), symbol: "headphones", text: PadLayoutGate.says(String(localized: "iPad 接上耳机（有线、USB-C 或蓝牙）时，掌机正面左边的耳机孔会插上一副白色线控耳机；拔掉就空着。"), else: String(localized: "iPhone 接上耳机（有线、USB-C 或蓝牙）时，掌机正面左边的耳机孔会插上一副白色线控耳机；拔掉就空着。"))),
             Section(title: String(localized: "看掌机"), symbol: "rotate.3d", text: String(localized: "拖动旋转，两指缩放（游戏库里任何地方两指都行）。掌机上的按键点了就是按下去：十字键和摇杆移动主菜单的光标，A 打开，B 和 HOME 返回；3D 滑块和音量滑块可以拖。在掌机旁边的空白处连点两下，掌机回到正面。两指放大时下面的卡带跟着变小直到消失，放到最大就进入掌机：掌机铺满屏幕，屏幕上是同一个主菜单；HOME 回到游戏库。放大到哪里，主菜单都照样能点、能打开；打开的程序关掉以后，掌机回到打开前那么大、那个角度。")),
-            Section(title: String(localized: "充电"), symbol: "bolt.fill", text: String(localized: "iPhone 在充电时，掌机背面的充电口插着充电线，正面的充电灯亮橙色，充满了就灭（线还插着）。在游戏库里插上或拔掉充电器，掌机会转过来让你看到插头插进去或拔出来，再转回去。")),
-            Section(title: String(localized: "音量"), symbol: "speaker.wave.2.fill", text: String(localized: "上屏左边的 VOL 滑块就是 iPhone 自己的音量：往上大、往下小，按 iPhone 的音量键它跟着动，在 iPhone 上直接拖滑钮就是调系统音量，两边永远是同一个数。iOS 不让软件自己改系统音量，只能用系统的音量滑块，所以 Zero EMU 把系统滑块放在滑钮下面。模拟器里没有系统的音量滑块，那里的 VOL 是 Zero EMU 自己的音量（游戏和掌机的声音），手指照样能拖，按侧面的音量键它也跟着动。按起来上下反了的话，到 iPhone 的 设置 › 声音与触感 关掉“固定位置音量控制”（Fixed Position Volume Controls），按键就跟着方向走。")),
-            Section(title: String(localized: "游玩模式、TV模式"), symbol: "rectangle.on.rectangle", text: String(localized: "主菜单的「游玩模式」选怎么玩：掌机模式（iPhone 就是掌机：iPhone Duo 上折痕当铰链，上下两半各一块屏；没有折痕的 iPhone 上两块屏横着铺满，按键在下面，那里还有「掌机模式 · 整台翻盖」：一整台折叠掌机画在屏幕上，屏和按键小一些）、桌面模式（整台掌机摆在屏幕上，铰链能开合）、手柄模式（画面在上，按键放大排在下面）、TV模式（电视上放游戏画面，iPhone 拿在手里当手柄，按键和下屏都在 iPhone 上）、沉浸模式（接上外置手柄以后，整块屏幕只放游戏的两块屏，没有机身和按键：竖着拿上下各一半，横着拿左右各一半，iPhone Duo 上都不压在折痕上；手柄的 HOME 打开主菜单，点一下屏幕上黑的地方也会出来 HOME 和 POWER；没接手柄选不了，玩着手柄断了先换成手柄模式，连上又回来）。在游戏里换马上生效，在游戏库里换就是下次开始游戏用的模式。TV模式要先接电视：控制中心 ›「屏幕镜像」选 Apple TV 或支持 AirPlay 的电视，或用转接线接 HDMI。「选电视」选电视上画哪台电视：七台旧电视，游戏的上屏装在它的屏幕里，「画面」可以选当年的画面（显像管的扫描线、早期液晶的发虚）或最好的画面；或者现代电视，不画外壳，两块屏怎么摆（上下两屏、左右并排、只显示上屏）也在这里选。没接电视也能先选好；TV模式里 iPhone 上也有「选电视」的按钮。别的模式下接电视，电视上和 iPhone 一模一样（屏幕镜像）。系统设置 › TV输出 看接没接上、怎么接。")),
-            Section(title: String(localized: "画框"), symbol: "photo.artframe", text: String(localized: "主菜单第二页的「画框」：上屏是一幅一直在动的风景，下屏是时间、几幅风景的小图和几个开关。选好就在放，不用另外开始。把 iPhone 立在桌上（iPhone Duo 半折着放），它就是一个会动的画框；iPhone Duo 开着画框合上，外屏就是这幅画（左右划换一幅），再打开回到画框。点小图换风景：「篝火旁的存档点」「黄昏小镇的屋顶」「下雨的电车站」和「云上的飞艇」。风景的光跟着手机的时间走：夜里是星星和灯火，清晨和傍晚天是粉的，白天亮起来；屋顶那一幅里塔上的钟走的是手机的时间，白天整点会敲钟；电车站那一幅每隔几分钟有一趟电车进站，停一会儿再开走，偶尔还会打雷；飞艇在云海上慢慢漂，偶尔有一群鸟飞过。每幅风景看上一会儿，铅笔盒里就多一张它的明信片。「声音」开着时每幅有自己的声音（柴火、风和风铃、雨声和蛙鸣、高空的风和远远的引擎、虫鸣、鸟叫），音量就是 iPhone 的音量；「早晚的光跟着手机的时间」关掉就一直是夜里；「多久以后熄屏」选了时间，到点两块屏全黑，碰一下屏幕或按任何键亮回来。开着画框时 iPhone 不会自动锁屏（熄屏以后照常）；一会儿没碰，下屏会自己变暗。B 或「返回」回主菜单。不用典藏卡带。")),
-            Section(title: String(localized: "铅笔盒"), symbol: "pencil.and.ruler", text: String(localized: "游戏库右下角的小铅笔盒（主菜单里也有它的图标）：一只老铁皮文具盒。打开以后，上屏是盒盖里面，印着乘法口诀表，旁边是攒到的东西，还没攒到的用铅笔画个框，写着还差几张；下屏是盒子里的托盘，没贴出去的东西放在大格子里；托盘有三层，点红布条掀到下一层，下面两层是暖水瓶、搪瓷杯、算盘、小皮球这些老物件，点一下各有各的动静——弹珠在罐子里跳，电话响两声，青蛙蹦两下，风车转两圈——动完响完再贴到盒盖上；贴在盒盖上的，点它可以一直玩。盒盖里的课程表点一下拿出来放大，点哪一格就直接写在哪一格里，下面那排科目点一下也能填进去。亮面塑料那款的盒盖里有面小镜子，点一下打开——真的照得见（用的是朝着你的摄像头，第一次要允许用相机），再点一下关上。帆布那款盒盖里的网兜装着一张纸条和一块橡皮，隔着网点一下，它们会弹一下。自己的照片和便条多了，在松紧带那里左右划着翻页，点带子下面的小圆点也能翻。点一样东西，可以贴到盒盖上，或放回铅笔盒。底下的「照片」从掌机相册或 iPhone 照片里挑一张贴上（iPhone 照片只拿你选的那几张）；「游戏笔记」挑一页写过的便签贴上；「写便条」用手指或 Apple Pencil 写，也能打字，字是手写体（第一次用时 iPhone 会下载一次这种字体）。照片按住选「换一张」，在原来的位置换成别的照片。托盘里有一把尺子和两支铅笔，都能贴到盒盖上；按住一支铅笔拖到卷笔刀的口上，它就转着削起来，削下的木屑落进卷笔刀的小窗，削短了松手就换一支新的；点一下小窗里的木屑，贴一片到盒盖上；每款盒子的卷笔刀各装各的木屑，新换的一款里先有三片。点红按钮，笔架立起来，另外七支彩色铅笔插在上面（一共九种颜色）：点一支就拿到托盘里（托盘满了，先拿出来的那支插回笔架），把托盘里的铅笔拖到笔架上就插回去。日历旁边有一块 ZERO 布标，想贴就贴到盒盖上。松紧带可以拨一下，会弹一两下；它下面压着自己的照片和便条，竖着拿一页两样、横着拿一页三样。明信片在盒盖里有自己的一个槽，摞成一摞，只露最上面一张：往上划换下一张，划过最后一张又是第一张，往下划是上一张；点一下贴到盒盖上，槽里就换成下一张；按住能写背面、换照片。画框里的哪幅风景看过一会儿，就寄来一张那幅的明信片，放进槽里；贴到盒盖上点一下，它翻过来是背面，邮票上是那幅风景的小画，再点一下翻回来。背面朝上时，点邮编的格子或右边的横线，键盘就弹出来，字直接写在那里；点别的地方还是翻面。画框寄来的明信片不会扔掉。点槽上面的纸签「明信片」，出来一只小铁盒，明信片一张张竖在里面，各露出上面一截：点哪一张，它就抽出来变成一张大明信片——点一下翻面；背面点横线或邮编的格子，字就直接写在明信片上，点邮票换一张；正面底下能换照片、贴到盒盖上或拿回铅笔盒；点「完成」，槽里就翻到它。最前面空白的那张是新做一张：大明信片正面中间有「添加照片」，这张照片也当它的邮票，背面空着等你写，什么都没放就不留；自己做的可以扔掉。自己的照片放到明信片正面以后，在大明信片上直接拖动照片，就能挑露出来的部分，两指可以放大。开着铅笔盒合上手机，外屏就是这只铅笔盒的盒盖，样式和颜色跟里面的一样（开着掌机合上，外屏是同一配色的掌机外壳）：一根手指拖动；两根手指转动、缩放刚碰过的那一样；点一下，八音盒放小曲，老物件各动各的、各响各的，明信片翻个面，照片和便条放大看——照片左右划着换一张，便条再点一下就能打字接着写；按住出菜单（放回铅笔盒、摆正、大一点、小一点，还有朝上那一面能做的事：照片「换一张」，便条「写字」，明信片正面「换照片」、背面「写字」——背面的三条横线和邮编的六个格子都能填，邮票能换成别的风景或自己的照片）。按住盒盖上空着的地方，盒盖缩到一边，旁边出来一排小盒盖，四款盒子各一段：点一个就换上，贴着的东西都不动；点一下盒盖或「选好了」回去。这时盒盖底下有个「存为壁纸」，把外屏上这只盒盖（连同贴着的东西）存到「照片」里。再打开手机，铅笔盒还开着。没有外屏的 iPhone，把盒盖边上的搭扣往下拉（横着拿时往右拉），盒盖就跟着手指翻过来合上，点一下搭扣也行；合上后看到的是盒盖外面，摆法一样，点盒盖边上的搭扣或「打开盒盖」，盒盖再翻开。卡带架上自己导入的游戏多起来（演示卡不算），盒子里就多一样小东西——1 张：小红花印章，便签里也能盖；3 张：棒棒糖，相册编辑的贴画里也有；5 张：八音盒；8 张：作业本格子纸，便签和便条多一种纸；12 张：自行车、书包、落叶；18 张：作业本、墨水、毽子、纸风车、铁皮青蛙。得到的东西一直留着，删了游戏也不会收回。不用典藏卡带。")),
+            Section(title: String(localized: "充电"), symbol: "bolt.fill", text: PadLayoutGate.says(String(localized: "iPad 在充电时，掌机背面的充电口插着充电线，正面的充电灯亮橙色，充满了就灭（线还插着）。在游戏库里插上或拔掉充电器，掌机会转过来让你看到插头插进去或拔出来，再转回去。"), else: String(localized: "iPhone 在充电时，掌机背面的充电口插着充电线，正面的充电灯亮橙色，充满了就灭（线还插着）。在游戏库里插上或拔掉充电器，掌机会转过来让你看到插头插进去或拔出来，再转回去。"))),
+            Section(title: String(localized: "音量"), symbol: "speaker.wave.2.fill", text: PadLayoutGate.says(String(localized: "iPad 上的掌机不画 VOL 滑块：音量就是 iPad 自己的音量，按 iPad 的音量键调，也可以在控制中心里调。窗口窄到换成手机那台掌机时，上屏左边会有 VOL 滑块，它和音量键调的是同一个数（iOS 不让软件自己改系统音量，所以 Zero EMU 把系统的音量滑块放在滑钮下面）。模拟器里没有系统的音量滑块，那里的 VOL 是 Zero EMU 自己的音量（游戏和掌机的声音）。"), else: String(localized: "上屏左边的 VOL 滑块就是 iPhone 自己的音量：往上大、往下小，按 iPhone 的音量键它跟着动，在 iPhone 上直接拖滑钮就是调系统音量，两边永远是同一个数。iOS 不让软件自己改系统音量，只能用系统的音量滑块，所以 Zero EMU 把系统滑块放在滑钮下面。模拟器里没有系统的音量滑块，那里的 VOL 是 Zero EMU 自己的音量（游戏和掌机的声音），手指照样能拖，按侧面的音量键它也跟着动。按起来上下反了的话，到 iPhone 的 设置 › 声音与触感 关掉“固定位置音量控制”（Fixed Position Volume Controls），按键就跟着方向走。"))),
+            Section(title: String(localized: "游玩模式、TV模式"), symbol: "rectangle.on.rectangle", text: PadLayoutGate.says(String(localized: "主菜单的「游玩模式」选怎么玩：掌机模式（iPad 就是掌机：两块屏放到最大，按键在两边；窗口窄的时候换成手机那台掌机，两块屏横着铺满，按键在下面；再小的窗口两块屏在中间、按键在两边）、桌面模式（整台掌机摆在屏幕上，铰链能开合）、手柄模式（画面在上，按键放大排在下面）、TV模式（电视上放游戏画面，iPad 拿在手里当手柄，按键和下屏都在 iPad 上）、沉浸模式（接上外置手柄以后，整块屏幕只放游戏的两块屏，没有机身和按键：竖着拿上下各一半，横着拿左右各一半；手柄的 HOME 打开主菜单，点一下屏幕上黑的地方也会出来 HOME 和 POWER；没接手柄选不了，玩着手柄断了先换成手柄模式，连上又回来）。在游戏里换马上生效，在游戏库里换就是下次开始游戏用的模式。TV模式要先接电视：控制中心 ›「屏幕镜像」选 Apple TV 或支持 AirPlay 的电视，或用转接线接 HDMI。「选电视」选电视上画哪台电视：七台旧电视，游戏的上屏装在它的屏幕里，「画面」可以选当年的画面（显像管的扫描线、早期液晶的发虚）或最好的画面；或者现代电视，不画外壳，两块屏怎么摆（上下两屏、左右并排、只显示上屏）也在这里选。没接电视也能先选好；TV模式里 iPad 上也有「选电视」的按钮。别的模式下接电视，电视上和 iPad 一模一样（屏幕镜像）。系统设置 › TV输出 看接没接上、怎么接。"), else: String(localized: "主菜单的「游玩模式」选怎么玩：掌机模式（iPhone 就是掌机：iPhone Duo 上折痕当铰链，上下两半各一块屏；没有折痕的 iPhone 上两块屏横着铺满，按键在下面，那里还有「掌机模式 · 整台翻盖」：一整台折叠掌机画在屏幕上，屏和按键小一些）、桌面模式（整台掌机摆在屏幕上，铰链能开合）、手柄模式（画面在上，按键放大排在下面）、TV模式（电视上放游戏画面，iPhone 拿在手里当手柄，按键和下屏都在 iPhone 上）、沉浸模式（接上外置手柄以后，整块屏幕只放游戏的两块屏，没有机身和按键：竖着拿上下各一半，横着拿左右各一半，iPhone Duo 上都不压在折痕上；手柄的 HOME 打开主菜单，点一下屏幕上黑的地方也会出来 HOME 和 POWER；没接手柄选不了，玩着手柄断了先换成手柄模式，连上又回来）。在游戏里换马上生效，在游戏库里换就是下次开始游戏用的模式。TV模式要先接电视：控制中心 ›「屏幕镜像」选 Apple TV 或支持 AirPlay 的电视，或用转接线接 HDMI。「选电视」选电视上画哪台电视：七台旧电视，游戏的上屏装在它的屏幕里，「画面」可以选当年的画面（显像管的扫描线、早期液晶的发虚）或最好的画面；或者现代电视，不画外壳，两块屏怎么摆（上下两屏、左右并排、只显示上屏）也在这里选。没接电视也能先选好；TV模式里 iPhone 上也有「选电视」的按钮。别的模式下接电视，电视上和 iPhone 一模一样（屏幕镜像）。系统设置 › TV输出 看接没接上、怎么接。"))),
+            Section(title: String(localized: "画框"), symbol: "photo.artframe", text: PadLayoutGate.says(String(localized: "主菜单第二页的「画框」：上屏是一幅一直在动的风景，下屏是时间、几幅风景的小图和几个开关。选好就在放，不用另外开始。把 iPad 立在桌上，它就是一个会动的画框。点小图换风景：「篝火旁的存档点」「黄昏小镇的屋顶」「下雨的电车站」和「云上的飞艇」。风景的光跟着 iPad 的时间走：夜里是星星和灯火，清晨和傍晚天是粉的，白天亮起来；屋顶那一幅里塔上的钟走的是 iPad 的时间，白天整点会敲钟；电车站那一幅每隔几分钟有一趟电车进站，停一会儿再开走，偶尔还会打雷；飞艇在云海上慢慢漂，偶尔有一群鸟飞过。每幅风景看上一会儿，铅笔盒里就多一张它的明信片。「声音」开着时每幅有自己的声音（柴火、风和风铃、雨声和蛙鸣、高空的风和远远的引擎、虫鸣、鸟叫），音量就是 iPad 的音量；「早晚的光跟着这台设备的时间」关掉就一直是夜里；「多久以后熄屏」选了时间，到点两块屏全黑，碰一下屏幕或按任何键亮回来。开着画框时 iPad 不会自动锁屏（熄屏以后照常）；一会儿没碰，下屏会自己变暗。B 或「返回」回主菜单。不用典藏卡带。"), else: String(localized: "主菜单第二页的「画框」：上屏是一幅一直在动的风景，下屏是时间、几幅风景的小图和几个开关。选好就在放，不用另外开始。把 iPhone 立在桌上（iPhone Duo 半折着放），它就是一个会动的画框；iPhone Duo 开着画框合上，外屏就是这幅画（左右划换一幅），再打开回到画框。点小图换风景：「篝火旁的存档点」「黄昏小镇的屋顶」「下雨的电车站」和「云上的飞艇」。风景的光跟着手机的时间走：夜里是星星和灯火，清晨和傍晚天是粉的，白天亮起来；屋顶那一幅里塔上的钟走的是手机的时间，白天整点会敲钟；电车站那一幅每隔几分钟有一趟电车进站，停一会儿再开走，偶尔还会打雷；飞艇在云海上慢慢漂，偶尔有一群鸟飞过。每幅风景看上一会儿，铅笔盒里就多一张它的明信片。「声音」开着时每幅有自己的声音（柴火、风和风铃、雨声和蛙鸣、高空的风和远远的引擎、虫鸣、鸟叫），音量就是 iPhone 的音量；「早晚的光跟着手机的时间」关掉就一直是夜里；「多久以后熄屏」选了时间，到点两块屏全黑，碰一下屏幕或按任何键亮回来。开着画框时 iPhone 不会自动锁屏（熄屏以后照常）；一会儿没碰，下屏会自己变暗。B 或「返回」回主菜单。不用典藏卡带。"))),
+            Section(title: String(localized: "铅笔盒"), symbol: "pencil.and.ruler", text: PadLayoutGate.says(String(localized: "游戏库右下角的小铅笔盒（主菜单里也有它的图标）：一只老铁皮文具盒。打开以后，上屏是盒盖里面，印着乘法口诀表，旁边是攒到的东西，还没攒到的用铅笔画个框，写着还差几张；下屏是盒子里的托盘，没贴出去的东西放在大格子里；托盘有三层，点红布条掀到下一层，下面两层是暖水瓶、搪瓷杯、算盘、小皮球这些老物件，点一下各有各的动静——弹珠在罐子里跳，电话响两声，青蛙蹦两下，风车转两圈——动完响完再贴到盒盖上；贴在盒盖上的，点它可以一直玩。盒盖里的课程表点一下拿出来放大，点哪一格就直接写在哪一格里，下面那排科目点一下也能填进去。亮面塑料那款的盒盖里有面小镜子，点一下打开——真的照得见（用的是朝着你的摄像头，第一次要允许用相机），再点一下关上。帆布那款盒盖里的网兜装着一张纸条和一块橡皮，隔着网点一下，它们会弹一下。自己的照片和便条多了，在松紧带那里左右划着翻页，点带子下面的小圆点也能翻。点一样东西，可以贴到盒盖上，或放回铅笔盒。底下的「照片」从掌机相册或 iPad 照片里挑一张贴上（iPad 照片只拿你选的那几张）；「游戏笔记」挑一页写过的便签贴上；「写便条」用手指或 Apple Pencil 写，也能打字，字是手写体（第一次用时 iPad 会下载一次这种字体）。照片按住选「换一张」，在原来的位置换成别的照片。托盘里有一把尺子和两支铅笔，都能贴到盒盖上；按住一支铅笔拖到卷笔刀的口上，它就转着削起来，削下的木屑落进卷笔刀的小窗，削短了松手就换一支新的；点一下小窗里的木屑，贴一片到盒盖上；每款盒子的卷笔刀各装各的木屑，新换的一款里先有三片。点红按钮，笔架立起来，另外七支彩色铅笔插在上面（一共九种颜色）：点一支就拿到托盘里（托盘满了，先拿出来的那支插回笔架），把托盘里的铅笔拖到笔架上就插回去。日历旁边有一块 ZERO 布标，想贴就贴到盒盖上。松紧带可以拨一下，会弹一两下；它下面压着自己的照片和便条，竖着拿一页两样、横着拿一页三样。明信片在盒盖里有自己的一个槽，摞成一摞，只露最上面一张：往上划换下一张，划过最后一张又是第一张，往下划是上一张；点一下贴到盒盖上，槽里就换成下一张；按住能写背面、换照片。画框里的哪幅风景看过一会儿，就寄来一张那幅的明信片，放进槽里；贴到盒盖上点一下，它翻过来是背面，邮票上是那幅风景的小画，再点一下翻回来。背面朝上时，点邮编的格子或右边的横线，键盘就弹出来，字直接写在那里；点别的地方还是翻面。画框寄来的明信片不会扔掉。点槽上面的纸签「明信片」，出来一只小铁盒，明信片一张张竖在里面，各露出上面一截：点哪一张，它就抽出来变成一张大明信片——点一下翻面；背面点横线或邮编的格子，字就直接写在明信片上，点邮票换一张；正面底下能换照片、贴到盒盖上或拿回铅笔盒；点「完成」，槽里就翻到它。最前面空白的那张是新做一张：大明信片正面中间有「添加照片」，这张照片也当它的邮票，背面空着等你写，什么都没放就不留；自己做的可以扔掉。自己的照片放到明信片正面以后，在大明信片上直接拖动照片，就能挑露出来的部分，两指可以放大。把盒盖边上的搭扣往下拉（横着拿时往右拉），盒盖就跟着手指翻过来合上，点一下搭扣也行；合上后看到的是盒盖外面，样式和颜色跟里面的一样：一根手指拖动；两根手指转动、缩放刚碰过的那一样；点一下，八音盒放小曲，老物件各动各的、各响各的，明信片翻个面，照片和便条放大看——照片左右划着换一张，便条再点一下就能打字接着写；按住出菜单（放回铅笔盒、摆正、大一点、小一点，还有朝上那一面能做的事：照片「换一张」，便条「写字」，明信片正面「换照片」、背面「写字」——背面的三条横线和邮编的六个格子都能填，邮票能换成别的风景或自己的照片）。按住盒盖上空着的地方，盒盖缩到一边，旁边出来一排小盒盖，四款盒子各一段：点一个就换上，贴着的东西都不动；点一下盒盖或「选好了」回去。这时盒盖底下有个「存为壁纸」，把这只盒盖（连同贴着的东西）存到「照片」里。点盒盖边上的搭扣或「打开盒盖」，盒盖再翻开。卡带架上自己导入的游戏多起来（演示卡不算），盒子里就多一样小东西——1 张：小红花印章，便签里也能盖；3 张：棒棒糖，相册编辑的贴画里也有；5 张：八音盒；8 张：作业本格子纸，便签和便条多一种纸；12 张：自行车、书包、落叶；18 张：作业本、墨水、毽子、纸风车、铁皮青蛙。得到的东西一直留着，删了游戏也不会收回。不用典藏卡带。"), else: String(localized: "游戏库右下角的小铅笔盒（主菜单里也有它的图标）：一只老铁皮文具盒。打开以后，上屏是盒盖里面，印着乘法口诀表，旁边是攒到的东西，还没攒到的用铅笔画个框，写着还差几张；下屏是盒子里的托盘，没贴出去的东西放在大格子里；托盘有三层，点红布条掀到下一层，下面两层是暖水瓶、搪瓷杯、算盘、小皮球这些老物件，点一下各有各的动静——弹珠在罐子里跳，电话响两声，青蛙蹦两下，风车转两圈——动完响完再贴到盒盖上；贴在盒盖上的，点它可以一直玩。盒盖里的课程表点一下拿出来放大，点哪一格就直接写在哪一格里，下面那排科目点一下也能填进去。亮面塑料那款的盒盖里有面小镜子，点一下打开——真的照得见（用的是朝着你的摄像头，第一次要允许用相机），再点一下关上。帆布那款盒盖里的网兜装着一张纸条和一块橡皮，隔着网点一下，它们会弹一下。自己的照片和便条多了，在松紧带那里左右划着翻页，点带子下面的小圆点也能翻。点一样东西，可以贴到盒盖上，或放回铅笔盒。底下的「照片」从掌机相册或 iPhone 照片里挑一张贴上（iPhone 照片只拿你选的那几张）；「游戏笔记」挑一页写过的便签贴上；「写便条」用手指或 Apple Pencil 写，也能打字，字是手写体（第一次用时 iPhone 会下载一次这种字体）。照片按住选「换一张」，在原来的位置换成别的照片。托盘里有一把尺子和两支铅笔，都能贴到盒盖上；按住一支铅笔拖到卷笔刀的口上，它就转着削起来，削下的木屑落进卷笔刀的小窗，削短了松手就换一支新的；点一下小窗里的木屑，贴一片到盒盖上；每款盒子的卷笔刀各装各的木屑，新换的一款里先有三片。点红按钮，笔架立起来，另外七支彩色铅笔插在上面（一共九种颜色）：点一支就拿到托盘里（托盘满了，先拿出来的那支插回笔架），把托盘里的铅笔拖到笔架上就插回去。日历旁边有一块 ZERO 布标，想贴就贴到盒盖上。松紧带可以拨一下，会弹一两下；它下面压着自己的照片和便条，竖着拿一页两样、横着拿一页三样。明信片在盒盖里有自己的一个槽，摞成一摞，只露最上面一张：往上划换下一张，划过最后一张又是第一张，往下划是上一张；点一下贴到盒盖上，槽里就换成下一张；按住能写背面、换照片。画框里的哪幅风景看过一会儿，就寄来一张那幅的明信片，放进槽里；贴到盒盖上点一下，它翻过来是背面，邮票上是那幅风景的小画，再点一下翻回来。背面朝上时，点邮编的格子或右边的横线，键盘就弹出来，字直接写在那里；点别的地方还是翻面。画框寄来的明信片不会扔掉。点槽上面的纸签「明信片」，出来一只小铁盒，明信片一张张竖在里面，各露出上面一截：点哪一张，它就抽出来变成一张大明信片——点一下翻面；背面点横线或邮编的格子，字就直接写在明信片上，点邮票换一张；正面底下能换照片、贴到盒盖上或拿回铅笔盒；点「完成」，槽里就翻到它。最前面空白的那张是新做一张：大明信片正面中间有「添加照片」，这张照片也当它的邮票，背面空着等你写，什么都没放就不留；自己做的可以扔掉。自己的照片放到明信片正面以后，在大明信片上直接拖动照片，就能挑露出来的部分，两指可以放大。开着铅笔盒合上手机，外屏就是这只铅笔盒的盒盖，样式和颜色跟里面的一样（开着掌机合上，外屏是同一配色的掌机外壳）：一根手指拖动；两根手指转动、缩放刚碰过的那一样；点一下，八音盒放小曲，老物件各动各的、各响各的，明信片翻个面，照片和便条放大看——照片左右划着换一张，便条再点一下就能打字接着写；按住出菜单（放回铅笔盒、摆正、大一点、小一点，还有朝上那一面能做的事：照片「换一张」，便条「写字」，明信片正面「换照片」、背面「写字」——背面的三条横线和邮编的六个格子都能填，邮票能换成别的风景或自己的照片）。按住盒盖上空着的地方，盒盖缩到一边，旁边出来一排小盒盖，四款盒子各一段：点一个就换上，贴着的东西都不动；点一下盒盖或「选好了」回去。这时盒盖底下有个「存为壁纸」，把外屏上这只盒盖（连同贴着的东西）存到「照片」里。再打开手机，铅笔盒还开着。没有外屏的 iPhone，把盒盖边上的搭扣往下拉（横着拿时往右拉），盒盖就跟着手指翻过来合上，点一下搭扣也行；合上后看到的是盒盖外面，摆法一样，点盒盖边上的搭扣或「打开盒盖」，盒盖再翻开。卡带架上自己导入的游戏多起来（演示卡不算），盒子里就多一样小东西——1 张：小红花印章，便签里也能盖；3 张：棒棒糖，相册编辑的贴画里也有；5 张：八音盒；8 张：作业本格子纸，便签和便条多一种纸；12 张：自行车、书包、落叶；18 张：作业本、墨水、毽子、纸风车、铁皮青蛙。得到的东西一直留着，删了游戏也不会收回。不用典藏卡带。"))),
         ]),
         (String(localized: "游戏里"), [
             Section(title: String(localized: "游戏里按 HOME"), symbol: "house.fill", text: String(localized: "游戏里按 HOME：游戏暂停，下屏是同一个主菜单，第一个图标是正在玩的软件（「继续游戏」「关闭软件」），上屏是它暂停时的画面。主菜单上面一排小图标：保存进度（把这个软件此刻的样子整个存下来，叫即时存档，和游戏自己的存档无关）、读取进度（回到上次保存进度的那一刻）、存档位（每个游戏有好几个，保存和读取用的是选中的那一个）、游戏笔记、屏幕亮度、画面滤镜、按键点屏、倍速；放哪几个，在系统设置 › 其他设置（第 5 页）›「主菜单顶上的按键」里选，铅笔盒也能放上来。相机、相册、设置、游戏记录、主题、说明书、游玩模式和小图标里的游戏笔记都可以在游戏暂停时直接打开，不换模式，HOME 回到主菜单；只有格式化主机和移除正在玩的软件要先关闭它。导入在游戏库的主菜单里。再按一次 HOME 继续游戏。按 POWER 不进菜单：把此刻的进度留给「继续上次」后直接回游戏库（存档位里的即时存档不会被换掉），掌机带着游戏最后的画面缩回台子上；下次在游戏库里「继续上次」就接着玩。保存进度、读取进度之后的几秒里，主菜单上有「撤销」。")),
@@ -6376,10 +6595,11 @@ enum ManualText {
             Section(title: String(localized: "画面滤镜"), symbol: "camera.filters", text: String(localized: "系统设置 › 其他设置（第 3 页）› 画面滤镜：原样（像素方方正正）、柔和、扫描线、LCD 网格、老电视。只盖在游戏画面上，换了马上生效，电视上也一样。")),
         ]),
         (String(localized: "典藏卡带"), [
-            Section(title: String(localized: "典藏卡带多了什么"), symbol: "star.circle.fill", text: String(localized: "系统设置里的「典藏卡带」：月付带铜卡带，年付带银卡带，一次买断带金卡带。有了任何一张，都多出全部机身配色（免费的是前 \(ProAccess.freeFinishes) 种）、相机的全部机型（免费的是前 \(ProAccess.freeBodies) 种）、每个游戏不限个数的存档位（免费的是前 \(ProAccess.freeStateSlots) 个）、存档同步、TV模式（游戏画面放到电视上，iPhone 当手柄），和游戏里的倍速；带小锁的就是典藏卡带的，点它会带你到那一页。三张卡带各放各的动画：放进掌机、按「开启」，先是开场（卡带的名字、编号、入手的日子），再一段一段放，放完停在最后一段的画面；下屏的胶片条点哪格放哪格，划一下起一阵风；「卡带证」上有编号和日子，2027 年 1 月 1 日（含）以前买的金卡带还有「首发版」的印。月付、年付的卡带跟着订阅，订阅停了就收回去，再订就回来；金卡带一直在。游戏、存档、备份和别的功能不用典藏卡带。换了手机或重装以后，在那一页点「恢复购买」；订阅在「管理订阅」里取消。")),
+            Section(title: String(localized: "典藏卡带多了什么"), symbol: "star.circle.fill", text: PadLayoutGate.says(String(localized: "系统设置里的「典藏卡带」：月付带铜卡带，年付带银卡带，一次买断带金卡带。有了任何一张，都多出全部机身配色（免费的是前 \(ProAccess.freeFinishes) 种）、相机的全部机型（免费的是前 \(ProAccess.freeBodies) 种）、每个游戏不限个数的存档位（免费的是前 \(ProAccess.freeStateSlots) 个）、存档同步、TV模式（游戏画面放到电视上，iPad 当手柄），和游戏里的倍速；带小锁的就是典藏卡带的，点它会带你到那一页。三张卡带各放各的动画：放进掌机、按「开启」，先是开场（卡带的名字、编号、入手的日子），再一段一段放，放完停在最后一段的画面；下屏的胶片条点哪格放哪格，划一下起一阵风；「卡带证」上有编号和日子，2027 年 1 月 1 日（含）以前买的金卡带还有「首发版」的印。月付、年付的卡带跟着订阅，订阅停了就收回去，再订就回来；金卡带一直在。游戏、存档、备份和别的功能不用典藏卡带。换了设备或重装以后，在那一页点「恢复购买」；订阅在「管理订阅」里取消。"), else: String(localized: "系统设置里的「典藏卡带」：月付带铜卡带，年付带银卡带，一次买断带金卡带。有了任何一张，都多出全部机身配色（免费的是前 \(ProAccess.freeFinishes) 种）、相机的全部机型（免费的是前 \(ProAccess.freeBodies) 种）、每个游戏不限个数的存档位（免费的是前 \(ProAccess.freeStateSlots) 个）、存档同步、TV模式（游戏画面放到电视上，iPhone 当手柄），和游戏里的倍速；带小锁的就是典藏卡带的，点它会带你到那一页。三张卡带各放各的动画：放进掌机、按「开启」，先是开场（卡带的名字、编号、入手的日子），再一段一段放，放完停在最后一段的画面；下屏的胶片条点哪格放哪格，划一下起一阵风；「卡带证」上有编号和日子，2027 年 1 月 1 日（含）以前买的金卡带还有「首发版」的印。月付、年付的卡带跟着订阅，订阅停了就收回去，再订就回来；金卡带一直在。游戏、存档、备份和别的功能不用典藏卡带。换了手机或重装以后，在那一页点「恢复购买」；订阅在「管理订阅」里取消。"))),
         ]),
         (String(localized: "外接手柄"), [
             Section(title: String(localized: "手柄"), symbol: "gamecontroller.fill", text: PlayControls.controllerHelp),
+            Section(title: String(localized: "键盘"), symbol: "keyboard", text: PlayControls.keyboardHelp),
         ]),
     ]
     static let sections: [Section] = groups.flatMap(\.sections)
@@ -6784,7 +7004,7 @@ private struct PencilLookPage: View {
     var body: some View {
         register()
         return AppScroll(model: model, s: s) {
-            ForEach(PencilBoxStyle.allCases) { style in
+            ForEach(PencilBoxStyle.offered) { style in
                 VStack(alignment: .leading, spacing: 4 * s) {
                     Text(style.title).font(.system(size: AppMetrics.text(8.5, s), weight: .bold, design: .rounded)).foregroundStyle(SystemMenuStyle.inkSoft)
                         .accessibilityAddTraits(.isHeader)
@@ -6825,7 +7045,7 @@ private struct PencilLookPage: View {
         guard model.page == .pencilBox else { return }
         var layout: [[String]] = []
         var handlers: [String: () -> Void] = [ConsoleAppModel.barLeft: { model.pop() }]
-        for style in PencilBoxStyle.allCases {
+        for style in PencilBoxStyle.offered {
             let looks = style.colours.map { PencilBoxLook(style: style, colour: $0) }
             layout.append(looks.map(Self.itemID))
             for look in looks { handlers[Self.itemID(look)] = { choose(look) } }
@@ -6882,6 +7102,8 @@ struct PencilColourSwatch: View {
                 }
                 .clipShape(Circle())
             case .canvas: Circle().strokeBorder(Color.white.opacity(0.55), style: StrokeStyle(lineWidth: max(0.6, size * 0.04), dash: [size * 0.08, size * 0.06])).padding(size * 0.12)
+            // (the biscuit tin's prints: a gold ring, as round its lid)
+            case .cookie: Circle().strokeBorder(Color(red: 0.94, green: 0.83, blue: 0.54).opacity(0.9), lineWidth: max(0.8, size * 0.07)).padding(size * 0.14)
             case .tin: EmptyView()
             }
         }
@@ -7496,8 +7718,26 @@ struct ManualTopCard: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("app-top-card")
+        #if DEBUG
+        .background { GeometryReader { proxy in DebugSizeMark(id: "debug-manual-card", size: proxy.size) } }
+        #endif
     }
 }
+
+#if DEBUG
+/// A debug build's mark of a view's size, at its top leading corner, for the UI tests (the label "W×H").
+struct DebugSizeMark: View {
+    var id: String
+    var size: CGSize
+    var body: some View {
+        Color.clear.frame(width: 1, height: 1)
+            .accessibilityElement()
+            .accessibilityLabel("\(Int(size.width.rounded()))x\(Int(size.height.rounded()))")
+            .accessibilityIdentifier(id)
+            .allowsHitTesting(false)
+    }
+}
+#endif
 
 
 // MARK: - TV输出 (round 30)

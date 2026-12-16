@@ -1261,7 +1261,7 @@ struct PictureFramePanel: View {
                     clockLine
                     scenes(tall: tall)
                     // 11-15: nothing to start — how it becomes the frame.
-                    (hinge.status == nil || onCover ? Text("选好就在放了。把手机立在桌上，它就是一个会动的画框。")
+                    (hinge.status == nil || onCover ? (PadLayoutGate.isPad ? Text("选好就在放了。把 iPad 立在桌上，它就是一个会动的画框。") : Text("选好就在放了。把手机立在桌上，它就是一个会动的画框。"))
                                          : Text("选好就在放了。合上手机，外屏就是这幅画；半开立在桌上也是。"))
                         .font(.system(size: 8.5 * s, weight: .medium, design: .rounded))
                         .foregroundStyle(Self.inkSoft)
@@ -1271,7 +1271,7 @@ struct PictureFramePanel: View {
                         .accessibilityIdentifier("frame-how")
                     row(id: "frame.sound", title: String(localized: "声音"), says: settings.sound ? String(localized: "开") : String(localized: "关"),
                         action: { toggleSound() }) { onOff(settings.sound) }
-                    row(id: "frame.clock", title: String(localized: "早晚的光跟着手机的时间"), says: settings.followsClock ? String(localized: "开") : String(localized: "关"),
+                    row(id: "frame.clock", title: PadLayoutGate.says(String(localized: "早晚的光跟着这台设备的时间"), else: String(localized: "早晚的光跟着手机的时间")), says: settings.followsClock ? String(localized: "开") : String(localized: "关"),
                         action: { toggleClock() }) { onOff(settings.followsClock) }
                     sleepRow
                     Spacer(minLength: 0)

@@ -454,7 +454,9 @@ struct LibraryMenuView: View {
     var body: some View {
         GeometryReader { safeProxy in
             GeometryReader { proxy in
-                let layout = Layout(size: proxy.size, insets: safeProxy.safeAreaInsets, fold: DeviceFoldRegions.read(proxy)?.division)
+                // (On an iPad in a window, the top under the window's controls: PadLayoutGate.)
+                let layout = Layout(size: proxy.size, insets: PadLayoutGate.underWindowControls(safeProxy.safeAreaInsets, proxy: proxy),
+                                    fold: DeviceFoldRegions.read(proxy)?.division)
                 content(layout)
                     .coordinateSpace(name: "library")
                     .onAppear {
@@ -896,6 +898,10 @@ struct LibraryMenuView: View {
                 PencilBoxCorner(s: s, style: appStyle) { openPencilBox() }
                     .position(pencilCorner(layout))
                     .transition(.opacity)
+                // 相机 beside the box: the camera it has, drawn small.
+                LibraryCameraKey(s: s, style: appStyle) { openLibraryCamera() }
+                    .position(cameraCorner(layout))
+                    .transition(.opacity)
                 // Round 33: 设置 in the other corner.
                 LibrarySettingsKey(s: s, ink: theme.ink) { openLibrarySettings() }
                     .position(settingsCorner(layout))
@@ -971,12 +977,15 @@ struct LibraryMenuView: View {
         guard !restoredCard else { return }
         restoredCard = true
         // `--foldarc-eject`: the UI tests start with an empty slot (once per
-        // launch; the library comes back after every game).
+        // launch; the library comes back after every game). (12-05: a DEBUG
+        // build's only, as LaunchPlan reads it.)
+        #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--foldarc-eject"), !Self.ejected {
             Self.ejected = true
             insertedStored = ""
             insertedOutStored = 0
         }
+        #endif
         guard !insertedStored.isEmpty, let index = cards.indices.first(where: { cardID(at: $0) == insertedStored }) else {
             insertedStored = ""
             insertedOutStored = 0
@@ -1711,7 +1720,7 @@ struct LibraryMenuView: View {
         case .pencilBox: programShortcut = .pencilBox; openProgram(.tinBox)
         case .brightness: programShortcut = .brightness; openProgram(.settings, page: .brightness)
         case .filter: programShortcut = .filter; openProgram(.settings, page: .filter)
-        case .save, .load, .keyTaps, .speed, .slots: ConsoleHaptics.shared.play(.sliderStop, .press)
+        case .save, .load, .keyTaps, .speed, .slots, .screenshot: ConsoleHaptics.shared.play(.sliderStop, .press)
         }
     }
     /// 铅笔盒 from its corner of the library.
@@ -1748,6 +1757,22 @@ struct LibraryMenuView: View {
     private func pencilCorner(_ layout: Layout) -> CGPoint {
         CGPoint(x: layout.lower.maxX - layout.insets.trailing - 46 * layout.s,
                 y: layout.lower.maxY - max(layout.insets.bottom, 6) - 26 * layout.s)
+    }
+    /// 相机 from beside the box in the library's corner: it opens as the
+    /// console's 相机 tile opens it (on the console's screens; on the iPhone
+    /// Duo's cover, the cover's deck: openProgram).
+    private func openLibraryCamera() {
+        NSLog("[stage] the corner's camera: set up %d, busy %d", system.setupDone ? 1 : 0, launching || lifted != nil || program.app != nil ? 1 : 0)
+        guard system.setupDone else { startSetup(); return }
+        guard !launching, lifted == nil, program.app == nil else { return }
+        ConsoleSounds.shared.play(.select)
+        programShortcut = nil
+        openProgram(.camera)
+    }
+    /// Where 相机 stands: in the box's row, on its left, a little apart.
+    private func cameraCorner(_ layout: Layout) -> CGPoint {
+        let box = pencilCorner(layout), s = layout.s
+        return CGPoint(x: box.x - PencilBoxCorner.width(appStyle, s: s) / 2 - 6 * s - LibraryCameraKey.width(appStyle, s: s) / 2, y: box.y)
     }
     /// Round 32: the page of tiles turned (a swipe over the touch screen, a
     /// dot touched, the D-pad past a row's end).
@@ -2590,6 +2615,11 @@ struct LibraryMenuView: View {
     /// (ConsoleStage.flatUpperScreen). Nil where that console is not drawn:
     /// an iPhone with a hinge, a display that is not an upright phone's.
     private func phoneUpperScreen() -> CGRect? {
+        // (An iPad: the upper screen of the console its window gives, PadLayoutGate.)
+        if PadLayoutGate.allowed {
+            return PadLayoutGate.upperScreen(size: viewSize, top: viewInsets.top, bottom: viewInsets.bottom,
+                                             leading: viewInsets.leading, trailing: viewInsets.trailing)
+        }
         guard !DeviceShape.hasHinge, PhoneConsoleLayout.suits(viewSize) else { return nil }
         let console = PhoneConsoleLayout.calculate(size: viewSize, top: viewInsets.top, bottom: viewInsets.bottom)
         return console.upper.insetBy(dx: 6, dy: 6)
@@ -2598,7 +2628,8 @@ struct LibraryMenuView: View {
     /// (not 掌机模式 · 经典, the folding console as it lies here), and no
     /// controller is there to change it to 手柄模式 as it connects.
     private var playsOnPhoneConsole: Bool {
-        guard ScreenLayout.stored == .handheld, PhoneHandheldLook.stored == .large else { return false }
+        // (On an iPad 掌机模式 · 经典 is not offered: 掌机模式 is its console, whatever is kept.)
+        guard ScreenLayout.stored == .handheld, PhoneHandheldLook.stored == .large || PadLayoutGate.allowed else { return false }
         let padChanges = UserDefaults.standard.object(forKey: GamepadLayout.autoModeKey) as? Bool ?? true
         return !(padChanges && GameControllerInput.shared.padName != nil)
     }
@@ -2788,7 +2819,9 @@ struct LibraryStatusStrip: View {
     var body: some View {
         ZStack {
             TimelineView(.everyMinute) { context in
-                clock(Text(context.date, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)))
+                // 24 hours, as HOME's clock: in a region that reads 12 hours it showed a 12-hour time with no
+                // AM / PM. (Made a string first: Text(_:format:) puts the environment's locale back over the style's.)
+                clock(Text(context.date.formatted(.dateTime.locale(UILanguage.locale).hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))))
                     // The library's landmark for assistive access and the tests.
                     .accessibilityIdentifier("游戏库")
             }

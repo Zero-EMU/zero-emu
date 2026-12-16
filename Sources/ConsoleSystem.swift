@@ -413,7 +413,10 @@ enum BrightnessSteps {
         /// 11-05: silent mode, other apps' music.
         static let soundInSilentMode = "FoldArc.soundInSilentMode"
         static let otherAudio = "FoldArc.otherAudio"
-        static let all = [setupDone, profile, soundOutput, powerSaving, touch, deadzone, parental, stylusOut, soundInSilentMode, otherAudio]
+        /// Round 34: 连发 (TurboKeys): the keys' names with a comma between, and the speed's.
+        static let turboKeys = "FoldArc.turbo.keys"
+        static let turboSpeed = "FoldArc.turbo.speed"
+        static let all = [setupDone, profile, soundOutput, powerSaving, touch, deadzone, parental, stylusOut, soundInSilentMode, otherAudio, turboKeys, turboSpeed]
     }
 
     private let defaults: UserDefaults
@@ -450,6 +453,8 @@ enum BrightnessSteps {
     @Published var otherAudio: OtherAudio {
         didSet { keep(otherAudio.rawValue, Key.otherAudio); AudioPolicy.shared.otherAudio = otherAudio; AudioPolicy.shared.settingsChanged() }
     }
+    /// 系统设置 › 其他设置 › 手柄 › 连发 (round 34): the keys that, held, press again by themselves, and how fast.
+    @Published var turbo: TurboKeys { didSet { keep(turbo.keysText, Key.turboKeys); keep(turbo.speed.rawValue, Key.turboSpeed) } }
 
     init(defaults: UserDefaults = .standard, arguments: [String] = ProcessInfo.processInfo.arguments) {
         self.defaults = defaults
@@ -477,6 +482,7 @@ enum BrightnessSteps {
         stylusOut = defaults.bool(forKey: Key.stylusOut)
         soundInSilentMode = defaults.object(forKey: Key.soundInSilentMode) as? Bool ?? true
         otherAudio = defaults.string(forKey: Key.otherAudio).flatMap(OtherAudio.init(rawValue:)) ?? .mix
+        turbo = TurboKeys(keysText: defaults.string(forKey: Key.turboKeys) ?? "", speedText: defaults.string(forKey: Key.turboSpeed))
         SoundMix.shared.mode = soundOutput
         AudioPolicy.shared.soundInSilentMode = soundInSilentMode
         AudioPolicy.shared.otherAudio = otherAudio
@@ -522,6 +528,7 @@ enum BrightnessSteps {
         stylusOut = false
         soundInSilentMode = true
         otherAudio = .mix
+        turbo = TurboKeys()
     }
 }
 
@@ -989,7 +996,11 @@ enum LaunchPlan: Equatable {
     static func decide(setupDone: Bool, insertedID: String, insertedOut: Double, games: [GameRecord], root: URL,
                        coreAvailable: Bool, arguments: [String], exists: (URL) -> Bool) -> LaunchPlan {
         // UI tests and checks by hand: the library, with an empty slot.
+        // (12-05: a DEBUG build's only, as the other test flags: the App
+        // Store's build reads none of them.)
+        #if DEBUG
         if arguments.contains("--foldarc-library") || arguments.contains("--foldarc-eject") { return .library }
+        #endif
         guard setupDone, !insertedID.isEmpty, insertedOut < 0.0001 else { return .library }
         if insertedID == demoCardID { return .demo }
         guard coreAvailable, let game = games.first(where: { $0.id == insertedID }) else { return .library }
@@ -2047,6 +2058,8 @@ final class SaveSyncStop: @unchecked Sendable {
     static let folderTagKey = "foldarc.sync.folderTag"
     private let queue = DispatchQueue(label: "foldarc.savesync", qos: .utility)
     private var pending: DispatchWorkItem?
+    /// The last run asked for waited for a core still stopping (said once).
+    private var waitedForCore = false
     /// DEBUG `--foldarc-sync-folder=<tmp|path>`: a plain folder instead of a
     /// picked one (the tests' and the probe's).
     private var debugFolder: URL?
@@ -2180,9 +2193,9 @@ final class SaveSyncStop: @unchecked Sendable {
     }
     static var pendingDeletions: URL { Storage.root.appendingPathComponent("save-sync-deleted.json") }
     /// A sync a moment from now (several reasons in a row make one).
-    func syncSoon(_ reason: String) {
+    func syncSoon(_ reason: String, repair: Bool = false) {
         pending?.cancel()
-        let item = DispatchWorkItem { [weak self] in Task { @MainActor in self?.syncNow(reason) } }
+        let item = DispatchWorkItem { [weak self] in Task { @MainActor in self?.syncNow(reason, repair: repair) } }
         pending = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: item)
     }
@@ -2193,6 +2206,16 @@ final class SaveSyncStop: @unchecked Sendable {
         guard enabled, !running else { return }
         guard ProAccess.isPro else { NSLog("[sync] not run (%@): Pro is not open", reason); return }
         guard !gameRunning else { NSLog("[sync] waits: a game is running (%@)", reason); return }
+        // The core of a game just closed is stopped off the main thread
+        // (AzaharSession.lifecycle) and may still be writing its saves: the
+        // run waits for it, a moment at a time.
+        guard AzaharSession.stopsUnderWay == 0 else {
+            if !waitedForCore { NSLog("[sync] waits: the core is still stopping (%@)", reason) }
+            waitedForCore = true
+            syncSoon(reason, repair: repair)
+            return
+        }
+        waitedForCore = false
         if debugFolder == nil, place == .iCloud, container == nil {
             guard !askingContainer else { return }
             askingContainer = true

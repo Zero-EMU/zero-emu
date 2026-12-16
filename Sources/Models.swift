@@ -487,6 +487,19 @@ import Combine
         if let menuInput, menuInput(key, down) { return }
         // PS-03: the game is starting: its keys are not the demo's.
         if core == nil, coreWait != nil { return }
+        // Round 34: 连发 — a key that has it on, held, is let go and pressed
+        // again by itself (turboTick) until it is let go; this first press
+        // goes through as any does.
+        if down {
+            if !paused, turboHeld[key] == nil, ConsoleSettings.shared.turbo.isOn(key) { turboHold(key, at: Date()) }
+        } else {
+            turboLetGo(key)
+        }
+        deliver(key, down: down)
+    }
+    /// A key going down or up at the game, or at the demo (the menu and a
+    /// game still starting have had their say): from `press`, and from 连发.
+    private func deliver(_ key: PadButton, down: Bool) {
         if let core {
             // START/SELECT are game buttons on a real console; HOME pauses.
             guard !paused else { return }
@@ -514,6 +527,81 @@ import Combine
             if inserted { action(key) }
         } else { held.remove(key) }
     }
+
+    // MARK: 连发 (round 34)
+
+    /// A key held that has 连发 on: when it was pressed, whether it is down
+    /// at the game now, and the presses it has given.
+    private struct TurboHold { var since: Date; var down: Bool; var presses: Int }
+    private var turboHeld: [PadButton: TurboHold] = [:]
+    /// Fires when the next of them is to go up or down again.
+    private var turboTimer: Timer?
+    #if DEBUG
+    /// DEBUG: the key 连发 last turned over and its presses so far ("l 3"),
+    /// "up" after them once it is let go: PlayView's mark for the UI tests.
+    @Published private(set) var turboTrace = ""
+    #endif
+    private func turboHold(_ key: PadButton, at now: Date) {
+        turboHeld[key] = TurboHold(since: now, down: true, presses: 1)
+        #if DEBUG
+        NSLog("[turbo] %@ held (%@)", key.rawValue, ConsoleSettings.shared.turbo.speed.rawValue)
+        turboTrace = "\(key.rawValue) 1"
+        #endif
+        scheduleTurbo(now)
+    }
+    private func turboLetGo(_ key: PadButton) {
+        guard let hold = turboHeld.removeValue(forKey: key) else { return }
+        #if DEBUG
+        NSLog("[turbo] %@ let go after %ld presses", key.rawValue, hold.presses)
+        turboTrace = "\(key.rawValue) \(hold.presses) up"
+        #else
+        _ = hold
+        #endif
+        if turboHeld.isEmpty { turboTimer?.invalidate(); turboTimer = nil }
+    }
+    private func turboLetGoAll() {
+        turboHeld.removeAll()
+        turboTimer?.invalidate(); turboTimer = nil
+    }
+    /// The keys held turned over as far as `now` says (the timer's time; the
+    /// checks give theirs). A key whose 连发 was turned off meanwhile is just
+    /// held from then on, down at the game until it is let go.
+    func turboTick(_ now: Date = Date()) {
+        let turbo = ConsoleSettings.shared.turbo
+        for key in turboHeld.keys.sorted(by: { $0.rawValue < $1.rawValue }) {
+            guard var hold = turboHeld[key] else { continue }
+            let on = turbo.isOn(key)
+            let down = on ? turbo.isDown(heldFor: now.timeIntervalSince(hold.since)) : true
+            if down != hold.down {
+                hold.down = down
+                if down { hold.presses += 1 }
+                turboHeld[key] = hold
+                deliver(key, down: down)
+                #if DEBUG
+                if down { NSLog("[turbo] %@ pressed again (%ld)", key.rawValue, hold.presses); turboTrace = "\(key.rawValue) \(hold.presses)" }
+                #endif
+            }
+            if !on { turboHeld[key] = nil }
+        }
+        scheduleTurbo(now)
+    }
+    private func scheduleTurbo(_ now: Date) {
+        turboTimer?.invalidate(); turboTimer = nil
+        let turbo = ConsoleSettings.shared.turbo
+        let changes = turboHeld.values.map { $0.since.addingTimeInterval(turbo.nextChange(after: now.timeIntervalSince($0.since))) }
+        guard let next = changes.min() else { return }
+        // (A millisecond past the turn, so that the time read then is on its far side.)
+        let timer = Timer(fire: next.addingTimeInterval(0.001), interval: 0, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.turboTick() }
+        }
+        timer.tolerance = 0.002
+        // Common modes: also while a finger is on a slider or a list.
+        RunLoop.main.add(timer, forMode: .common)
+        turboTimer = timer
+    }
+    /// The keys 连发 is turning over now (the checks read it).
+    var turboKeysHeld: Set<PadButton> { Set(turboHeld.keys) }
+
     func keyboard(_ key: PadButton) {
         if core != nil {
             // Hardware keyboard taps become a short press on the real core.
@@ -676,6 +764,7 @@ import Combine
         core?.setDirections(digitalDirections)
     }
     func releaseAll() {
+        turboLetGoAll()
         held.removeAll(); transient.removeAll(); digitalDirections.removeAll()
         analog = Point(x: 0, y: 0); camera = Point(x: 0, y: 0)
         micHeld = false
@@ -789,7 +878,12 @@ enum CoreProblem {
         }
         if (error.domain == NSCocoaErrorDomain && error.code == NSFileWriteOutOfSpaceError)
             || (error.domain == NSPOSIXErrorDomain && error.code == Int(ENOSPC)) {
+            // (The iPad's words where the app runs; the unit checks build this file alone, for the Mac.)
+            #if canImport(UIKit)
+            return PadLayoutGate.says(String(localized: "iPad 的存储空间不够了。"), else: String(localized: "iPhone 的存储空间不够了。"))
+            #else
             return String(localized: "iPhone 的存储空间不够了。")
+            #endif
         }
         return error.localizedDescription
     }

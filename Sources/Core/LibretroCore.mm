@@ -896,6 +896,10 @@ static NSError *FAError(NSInteger code, NSString *message) {
     while (t && !t.isFinished) { [NSThread sleepForTimeInterval:0.002]; }
     [self drainCommands];   // anything queued before the thread saw the flag
     if (_gameLoaded) {
+        // Held, as around every other entry point: a save or load state that
+        // finds no emulation thread any more (performExclusive runs it
+        // directly then) waits for the unload instead of running beside it.
+        std::lock_guard<std::mutex> hold(_runLock);
         // The order a libretro frontend keeps: context_destroy, then retro_unload_game
         // (which tears down the core's renderer on our still-alive device),
         // then the frontend's own device and instance.

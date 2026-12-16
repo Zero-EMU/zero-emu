@@ -41,10 +41,10 @@ enum ScreenLayout: String, CaseIterable, Identifiable {
         case .handheld:
             // (I-32: the Duo open, said so — read on its cover, where there is no crease, it was not true.)
             return DeviceShape.hasHinge ? String(localized: "打开的 iPhone Duo 就是掌机：上下两半对着两块屏，折痕当铰链。")
-                                        : String(localized: "iPhone 就是掌机：两块屏横着铺满，按键在下面，拇指够得到的地方。")
+                                        : PadLayoutGate.says(String(localized: "iPad 就是掌机：两块屏放到最大，按键在两边，拇指够得到的地方。"), else: String(localized: "iPhone 就是掌机：两块屏横着铺满，按键在下面，拇指够得到的地方。"))
         case .tabletop: return String(localized: "整台掌机摆在屏幕上。拖动铰链开合上盖，合上就休眠。")
-        case .controller: return String(localized: "画面在上，所有按键放大排在下面，小屏 iPhone 也好按。")
-        case .tv: return String(localized: "电视上放游戏画面（装在你选的电视里），iPhone 拿在手里当手柄：按键和下屏都在 iPhone 上。")
+        case .controller: return PadLayoutGate.says(String(localized: "画面在上，所有按键放大排在下面，窗口小的时候也好按。"), else: String(localized: "画面在上，所有按键放大排在下面，小屏 iPhone 也好按。"))
+        case .tv: return PadLayoutGate.says(String(localized: "电视上放游戏画面（装在你选的电视里），iPad 拿在手里当手柄：按键和下屏都在 iPad 上。"), else: String(localized: "电视上放游戏画面（装在你选的电视里），iPhone 拿在手里当手柄：按键和下屏都在 iPhone 上。"))
         case .immersive: return String(localized: "接上外置手柄，整块屏幕只放游戏的两块屏，没有机身和按键；用手柄玩，手柄的 HOME 打开主菜单。")
         }
     }

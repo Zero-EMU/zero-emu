@@ -73,7 +73,7 @@ import AppKit
     private static func box(_ file: String, look: PencilBoxLook) -> Picture? {
         if boxCacheLook != look.id { boxCache.removeAll(); boxCacheLook = look.id }
         if let hit = boxCache[file] { return hit }
-        let own = look.style.file(file)
+        let own = look.file(file)
         var found = read(own)
         if let base = found, !look.isDrawn, PencilBoxStyle.colouredFiles.contains(file) {
             if let mask = read(look.style.mask(file)), let changed = PencilRecolour.apply(base, mask: mask, look: look) { found = changed }
@@ -86,7 +86,7 @@ import AppKit
     static func preview(_ file: String, look: PencilBoxLook, height: Double) -> Picture? {
         let key = "\(file)|\(look.id)|\(Int(height))"
         if let hit = previews[key] { return hit }
-        guard var base = read(look.style.file(file)) else { return nil }
+        guard var base = read(look.file(file)) else { return nil }
         if !look.isDrawn, PencilBoxStyle.colouredFiles.contains(file), let mask = read(look.style.mask(file)),
            let changed = PencilRecolour.apply(base, mask: mask, look: look) {
             base = changed
@@ -304,7 +304,10 @@ import AppKit
     // MARK: Onto the lid and off it
 
     private var topZ: Int { (lid.map(\.z).max() ?? 0) + 1 }
-    private func spot() -> (Double, Double) { PencilLayout.freeSpot(among: lid.map { ($0.x, $0.y) }) }
+    /// (Round 34, an iPad: none under the box lying on the desk.)
+    private func spot() -> (Double, Double) {
+        PencilLayout.freeSpot(among: lid.map { ($0.x, $0.y) }, avoiding: PadLayoutGate.allowed ? PencilDesk.keptClear : nil)
+    }
     /// One of the box's things onto the lid, where there is room.
     func stick(_ thing: PencilThing) {
         guard has(thing), !onLid(thing) else { return }
@@ -1454,7 +1457,7 @@ struct PencilPhotoSwap: View {
                         .accessibilityIdentifier("pencil-photo-use")
                         #if os(iOS)
                         PhotosPicker(selection: $item, matching: .images, photoLibrary: .shared()) {
-                            Label("从 iPhone 照片里选", systemImage: "photo.on.rectangle")
+                            Label(PadLayoutGate.says(String(localized: "从 iPad 照片里选"), else: String(localized: "从 iPhone 照片里选")), systemImage: "photo.on.rectangle")
                                 .font(.system(size: 13 * u, weight: .semibold, design: .rounded))
                                 .padding(.horizontal, 14 * u).frame(minHeight: max(40, 40 * u))
                                 .background(Capsule().fill(Self.paper))

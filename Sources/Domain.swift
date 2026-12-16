@@ -1467,6 +1467,293 @@ struct GamepadLayout: Codable, Equatable, Sendable {
     }
 }
 
+/// What one source gives the console at a time (an external controller, a
+/// hardware keyboard): the keys held, the cross's directions, the Circle Pad
+/// and the C Stick (screen axes, x to the right and y down, length at most 1,
+/// as GamepadMapping.stick gives them).
+struct PadInput: Equatable, Sendable {
+    var buttons: Set<PadButton> = []
+    var directions: Set<PadButton> = []
+    var pad = Point(x: 0, y: 0)
+    var stick = Point(x: 0, y: 0)
+
+    /// Round 34: a controller and a keyboard at once. A key is down while
+    /// either holds it; on the cross opposite directions cancel out, as on the
+    /// handheld's; a stick is this source's while it is off the middle, else
+    /// the other's.
+    func merged(with other: PadInput) -> PadInput {
+        let zero = Point(x: 0, y: 0)
+        return PadInput(buttons: buttons.union(other.buttons), directions: Self.cross(directions.union(other.directions)),
+                        pad: pad != zero ? pad : other.pad, stick: stick != zero ? stick : other.stick)
+    }
+    /// Directions held as the cross gives them: up with down is neither, left with right neither.
+    static func cross(_ held: Set<PadButton>) -> Set<PadButton> {
+        var keys: Set<PadButton> = []
+        if held.contains(.up) != held.contains(.down) { keys.insert(held.contains(.up) ? .up : .down) }
+        if held.contains(.left) != held.contains(.right) { keys.insert(held.contains(.left) ? .left : .right) }
+        return keys
+    }
+}
+
+/// Round 34: what a key of a hardware keyboard can hold on the 3DS (系统设置 ›
+/// 其他设置 › 手柄 › 键盘): the Circle Pad's and the C Stick's four ways, the
+/// cross's, and the buttons. The cross and the buttons are named as PadButton
+/// names them.
+enum KeyboardTarget: String, CaseIterable, Codable, Sendable {
+    case padUp, padDown, padLeft, padRight
+    case up, down, left, right
+    case a, b, x, y, l, r, zl, zr, start, select
+    case stickUp, stickDown, stickLeft, stickRight
+
+    /// The 3DS key it is (the cross's directions too); nil for the sticks.
+    var button: PadButton? { PadButton(rawValue: rawValue) }
+    var title: String {
+        switch self {
+        case .padUp: return String(localized: "摇杆 ↑")
+        case .padDown: return String(localized: "摇杆 ↓")
+        case .padLeft: return String(localized: "摇杆 ←")
+        case .padRight: return String(localized: "摇杆 →")
+        case .up: return String(localized: "十字键 ↑")
+        case .down: return String(localized: "十字键 ↓")
+        case .left: return String(localized: "十字键 ←")
+        case .right: return String(localized: "十字键 →")
+        case .stickUp: return String(localized: "小摇杆 ↑")
+        case .stickDown: return String(localized: "小摇杆 ↓")
+        case .stickLeft: return String(localized: "小摇杆 ←")
+        case .stickRight: return String(localized: "小摇杆 →")
+        default: return String(localized: "3DS 的 \(rawValue.uppercased())")
+        }
+    }
+}
+
+/// Round 34: which key of a hardware keyboard holds which 3DS key. A key is
+/// named by its USB HID usage, which is the value GameController's GCKeyCode
+/// gives it (GCKeyCodes.h). A target with no key does nothing.
+struct KeyboardLayout: Codable, Equatable, Sendable {
+    /// KeyboardTarget's raw value → the key.
+    var keys: [String: Int]
+
+    /// W A S D the Circle Pad, the arrow keys the cross; I J K L A B X Y where
+    /// they sit on the handheld (X at the top, Y on the left, B at the bottom,
+    /// A on the right); Q / E L / R, Z / C ZL / ZR; Return START, the right
+    /// Shift SELECT (beside it, as SELECT is beside START). The C Stick has no
+    /// keys until some are given.
+    static let standard = KeyboardLayout(keys: [
+        "padUp": 0x1A, "padDown": 0x16, "padLeft": 0x04, "padRight": 0x07,
+        "up": 0x52, "down": 0x51, "left": 0x50, "right": 0x4F,
+        "x": 0x0C, "y": 0x0D, "b": 0x0E, "a": 0x0F,
+        "l": 0x14, "r": 0x08, "zl": 0x1D, "zr": 0x06,
+        "start": 0x28, "select": 0xE5])
+    static let defaultsKey = "foldarc.keyboard.layout"
+    /// Esc: HOME, always (the 游戏 commands: FoldArcApp).
+    static let escape = 0x29
+
+    func key(for target: KeyboardTarget) -> Int? { keys[target.rawValue] }
+    /// The target a key holds now, if any.
+    func target(for key: Int) -> KeyboardTarget? { KeyboardTarget.allCases.first { keys[$0.rawValue] == key } }
+    /// `key` now holds `target`; the target that had it takes `target`'s old
+    /// key (or none), so no key does two things.
+    mutating func assign(_ key: Int, to target: KeyboardTarget) {
+        guard Self.usable(key) else { return }
+        let previous = keys[target.rawValue]
+        if let other = keys.first(where: { $0.value == key && $0.key != target.rawValue })?.key { keys[other] = previous }
+        keys[target.rawValue] = key
+    }
+    /// What the keys held give the console.
+    func input(_ held: Set<Int>) -> PadInput {
+        func on(_ target: KeyboardTarget) -> Bool { keys[target.rawValue].map { held.contains($0) } ?? false }
+        let cross: [KeyboardTarget] = [.up, .down, .left, .right]
+        var input = PadInput()
+        for target in KeyboardTarget.allCases where on(target) && !cross.contains(target) {
+            if let button = target.button { input.buttons.insert(button) }
+        }
+        input.directions = PadInput.cross(Set(cross.filter(on).compactMap(\.button)))
+        input.pad = Self.stick(up: on(.padUp), down: on(.padDown), left: on(.padLeft), right: on(.padRight))
+        input.stick = Self.stick(up: on(.stickUp), down: on(.stickDown), left: on(.stickLeft), right: on(.stickRight))
+        return input
+    }
+    /// Four keys as a stick pushed all the way (screen axes, y down): a
+    /// diagonal as far out as a straight push, opposite keys cancelling out.
+    static func stick(up: Bool, down: Bool, left: Bool, right: Bool) -> Point {
+        let x = (right ? 1.0 : 0) - (left ? 1.0 : 0), y = (down ? 1.0 : 0) - (up ? 1.0 : 0)
+        let scale = x != 0 && y != 0 ? 1 / 2.0.squareRoot() : 1
+        return Point(x: x * scale, y: y * scale)
+    }
+    /// Keys a 3DS key can be given: the letters, the digits, Return, Delete,
+    /// Tab, Space, the punctuation keys, the arrows, the keypad, Shift,
+    /// Control and Option. Not Esc (HOME), ⌘ (the app's and the system's
+    /// shortcuts), Caps Lock (it switches the input language), the function
+    /// keys, or the keys only some layouts have.
+    static func usable(_ key: Int) -> Bool {
+        switch key {
+        case 0x04...0x28, 0x2A...0x31, 0x33...0x38, 0x4F...0x52, 0x54...0x63, 0xE0, 0xE1, 0xE2, 0xE4, 0xE5, 0xE6: return true
+        default: return false
+        }
+    }
+    static func isCommand(_ key: Int) -> Bool { key == 0xE3 || key == 0xE7 }
+    /// The key as it is printed on it, or called.
+    static func name(_ key: Int) -> String {
+        let marks: [Int: String] = [0x2B: "Tab", 0x2D: "-", 0x2E: "=", 0x2F: "[", 0x30: "]", 0x31: "\\", 0x33: ";", 0x34: "'",
+                                    0x35: "`", 0x36: ",", 0x37: ".", 0x38: "/", 0x29: "Esc"]
+        let keypad: [Int: String] = [0x54: "/", 0x55: "*", 0x56: "-", 0x57: "+", 0x62: "0", 0x63: "."]
+        switch key {
+        case 0x04...0x1D: return String(UnicodeScalar(UInt8(0x41 + key - 0x04)))
+        case 0x1E...0x26: return String(key - 0x1D)
+        case 0x27: return "0"
+        case 0x28: return String(localized: "回车")
+        case 0x2A: return String(localized: "删除")
+        case 0x2C: return String(localized: "空格")
+        case 0x39: return String(localized: "大写锁定")
+        case 0x3A...0x45: return "F\(key - 0x39)"
+        case 0x4F: return String(localized: "方向键 →")
+        case 0x50: return String(localized: "方向键 ←")
+        case 0x51: return String(localized: "方向键 ↓")
+        case 0x52: return String(localized: "方向键 ↑")
+        case 0x58: return String(localized: "小键盘回车")
+        case 0x59...0x61: return String(localized: "小键盘 \(String(key - 0x58))")
+        case 0xE0...0xE7:
+            let modifier = ["Control", "Shift", "Option", "⌘"][(key - 0xE0) % 4]
+            return key < 0xE4 ? String(localized: "左 \(modifier)") : String(localized: "右 \(modifier)")
+        default:
+            if let mark = marks[key] { return mark }
+            if let mark = keypad[key] { return String(localized: "小键盘 \(mark)") }
+            return String(localized: "键 \(key)")
+        }
+    }
+
+    /// What was kept last (only the targets known and the keys usable, none
+    /// twice), else the standard layout.
+    static var stored: KeyboardLayout {
+        guard let data = UserDefaults.standard.data(forKey: defaultsKey),
+              let layout = try? JSONDecoder().decode(KeyboardLayout.self, from: data),
+              layout.keys.keys.allSatisfy({ KeyboardTarget(rawValue: $0) != nil }),
+              layout.keys.values.allSatisfy(usable), Set(layout.keys.values).count == layout.keys.count else { return .standard }
+        return layout
+    }
+    func store() {
+        if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: Self.defaultsKey) }
+    }
+}
+
+/// Round 34: 连发 — keys that, held, are let go and pressed again by themselves (系统设置 › 其他设置 › 手柄 ›
+/// 连发): A B X Y L R ZL ZR, each its own switch, and how fast, for all of them. Whatever holds the key (the
+/// screen's key, a controller's, a keyboard's) is all the same to it: DemoSession turns the key over where
+/// every press arrives. ConsoleSettings keeps it as two strings, the keys' names and the speed's.
+struct TurboKeys: Equatable, Sendable {
+    enum Speed: String, CaseIterable, Sendable {
+        case slow, normal, fast
+        /// Presses a second.
+        var rate: Double {
+            switch self {
+            case .slow: return 5
+            case .normal: return 10
+            case .fast: return 15
+            }
+        }
+        var title: String {
+            switch self {
+            case .slow: return String(localized: "慢（每秒 5 下）")
+            case .normal: return String(localized: "中（每秒 10 下）")
+            case .fast: return String(localized: "快（每秒 15 下）")
+            }
+        }
+        /// One step slower (-1) or faster (1); nil past either end.
+        func stepped(_ delta: Int) -> Speed? {
+            let all = Self.allCases
+            guard let index = all.firstIndex(of: self), all.indices.contains(index + delta) else { return nil }
+            return all[index + delta]
+        }
+    }
+    /// The keys it can be on for, in the page's order.
+    static let keys: [PadButton] = [.a, .b, .x, .y, .l, .r, .zl, .zr]
+    private(set) var on: Set<PadButton>
+    var speed: Speed
+
+    init(on: Set<PadButton> = [], speed: Speed = .normal) {
+        self.on = on.intersection(Self.keys)
+        self.speed = speed
+    }
+    /// As kept: the keys' names with a comma between, and the speed's name (anything else: none, and 中).
+    init(keysText: String, speedText: String?) {
+        self.init(on: Self.keysNamed(in: keysText), speed: speedText.flatMap(Speed.init(rawValue:)) ?? .normal)
+    }
+    func isOn(_ key: PadButton) -> Bool { on.contains(key) }
+    mutating func set(_ key: PadButton, _ value: Bool) {
+        guard Self.keys.contains(key) else { return }
+        if value { on.insert(key) } else { on.remove(key) }
+    }
+    mutating func turnAllOff() { on = [] }
+    /// The keys it is on for, to be kept: their names in the page's order, a comma between ("" for none).
+    var keysText: String { Self.keys.filter(on.contains).map(\.rawValue).joined(separator: ",") }
+    /// The keys named in `text` that it can be on for.
+    static func keysNamed(in text: String) -> Set<PadButton> {
+        Set(text.split(separator: ",").compactMap { PadButton(rawValue: $0.trimmingCharacters(in: .whitespaces)) }.filter(keys.contains))
+    }
+    /// Whether a key held for `held` seconds is down at the game: down from the press for the first half of
+    /// each turn (1 / rate), up for the second; at 15 a second that is two frames each at 60 frames a second,
+    /// so a game reading its keys once a frame sees every press and every release.
+    func isDown(heldFor held: TimeInterval) -> Bool {
+        guard held > 0 else { return true }
+        let turn = 1 / speed.rate
+        return held.truncatingRemainder(dividingBy: turn) < turn / 2
+    }
+    /// When, counted from the press, a key held for `held` seconds is next let go or pressed again.
+    func nextChange(after held: TimeInterval) -> TimeInterval {
+        let half = 0.5 / speed.rate
+        return (floor(max(0, held) / half + 1e-9) + 1) * half
+    }
+    /// The presses a key held for `held` seconds has given the game, the first one included.
+    func presses(heldFor held: TimeInterval) -> Int { Int(floor(max(0, held) * speed.rate + 1e-9)) + 1 }
+    /// What the 手柄 page's row says: the keys' letters, or 关.
+    var summary: String {
+        on.isEmpty ? String(localized: "关") : Self.keys.filter(on.contains).map { $0.rawValue.uppercased() }.joined(separator: " ")
+    }
+}
+
+/// Round 34: HOME's 截图 — the suspended software's two screens as one picture for Photos, as the console
+/// holds them: the upper screen over the lower one, the lower in the middle under it with black on both
+/// sides. Each screen is drawn without smoothing, a whole number of the picture's pixels for each of the
+/// 3DS's own: two at least, so that a picture of 400 × 240 screens is not a small one in Photos.
+enum ScreenShot {
+    /// For an upper screen `topWidth` pixels wide: the picture's pixels for each of the 3DS's, the picture's
+    /// size, and the two screens' places in it (from its top left corner).
+    static func layout(topWidth: Int) -> (scale: Int, size: CGSize, top: CGRect, bottom: CGRect) {
+        let scale = max(2, Int((Double(topWidth) / 400).rounded()))
+        let u = Double(scale)
+        return (scale, CGSize(width: 400 * u, height: 480 * u),
+                CGRect(x: 0, y: 0, width: 400 * u, height: 240 * u), CGRect(x: 40 * u, y: 240 * u, width: 320 * u, height: 240 * u))
+    }
+    static func compose(top: CGImage, bottom: CGImage) -> CGImage? {
+        let plan = layout(topWidth: top.width)
+        let width = Int(plan.size.width), height = Int(plan.size.height)
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        context.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.interpolationQuality = .none
+        // (Core Graphics counts up from the bottom.)
+        func placed(_ rect: CGRect) -> CGRect { CGRect(x: rect.minX, y: plan.size.height - rect.maxY, width: rect.width, height: rect.height) }
+        context.draw(top, in: placed(plan.top))
+        context.draw(bottom, in: placed(plan.bottom))
+        return context.makeImage()
+    }
+    static func png(_ image: CGImage) -> Data? {
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data as CFMutableData, "public.png" as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return data as Data
+    }
+    /// The file's name, which Photos keeps: Zero EMU's, the day and the time.
+    static func fileName(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        return "ZeroEMU-\(formatter.string(from: date)).png"
+    }
+}
+
 /// A message from the core meaning the running software cannot go on, worded
 /// for the player. citra_libretro's retro_run reports an error of Azahar's run
 /// loop as "Fatal Error encountered (<status>): <details>" and missing system
@@ -2703,6 +2990,8 @@ struct PencilArt: Equatable, Sendable {
     }
     /// The lid as drawn (the cover's own portrait frame, its hinge on the left).
     static let lid = CGSize(width: 466, height: 678)
+    /// Round 34: the biscuit tin's lid (its pictures', PencilOpenLayout.cookieAcross's tin).
+    static let cookieLid = CGSize(width: 768, height: 1128)
     /// The lid drawn taller for a phone's shut box (PencilBands.lidTall put into its plain panel): as tall as a
     /// phone's display for its width, the same on both sides (no hinge), its corners rounder (the app lays it under
     /// the display's own).
@@ -3410,9 +3699,13 @@ enum PencilCard {
 /// touch opens it — the camera facing the person, in the glass — and another shuts it, the drawn glass again.
 enum PencilMirror {
     static let corner = 14.0
-    static func glass(_ style: PencilBoxStyle, across: Bool) -> CGRect? {
+    static func glass(_ style: PencilBoxStyle, _ drawing: PencilDrawing) -> CGRect? {
         guard style == .plastic else { return nil }
-        return across ? CGRect(x: 44, y: 62, width: 150, height: 52) : CGRect(x: 44, y: 66, width: 150, height: 98)
+        switch drawing {
+        case .upright: return CGRect(x: 44, y: 66, width: 150, height: 98)
+        case .across: return CGRect(x: 44, y: 62, width: 150, height: 52)
+        case .book: return CGRect(x: 40, y: 124, width: 150, height: 92)
+        }
     }
 }
 
@@ -3444,16 +3737,21 @@ enum PencilTimetable {
             self.cell = cell
         }
     }
-    static func place(_ style: PencilBoxStyle, across: Bool) -> Place {
-        switch (style, across) {
-        case (.tin, false): return Place(card: CGRect(x: 410, y: 46, width: 210, height: 148), grid: CGPoint(x: 422, y: 74), cell: CGSize(width: 37, height: 18.3))
-        case (.tin, true): return Place(card: CGRect(x: 217, y: 39, width: 203, height: 138), grid: CGPoint(x: 226, y: 70), cell: CGSize(width: 37, height: 15))
-        case (.plastic, false): return Place(card: CGRect(x: 408, y: 44, width: 214, height: 152))
-        case (.plastic, true): return Place(card: CGRect(x: 224, y: 38, width: 194, height: 166))
-        case (.wood, false): return Place(card: CGRect(x: 404, y: 40, width: 222, height: 160))
-        case (.wood, true): return Place(card: CGRect(x: 218, y: 34, width: 214, height: 178))
-        case (.canvas, false): return Place(card: CGRect(x: 400, y: 44, width: 214, height: 152))
-        case (.canvas, true): return Place(card: CGRect(x: 224, y: 38, width: 196, height: 166))
+    static func place(_ style: PencilBoxStyle, _ drawing: PencilDrawing) -> Place {
+        switch (style, drawing) {
+        case (.tin, .upright): return Place(card: CGRect(x: 410, y: 46, width: 210, height: 148), grid: CGPoint(x: 422, y: 74), cell: CGSize(width: 37, height: 18.3))
+        case (.tin, .across): return Place(card: CGRect(x: 217, y: 39, width: 203, height: 138), grid: CGPoint(x: 226, y: 70), cell: CGSize(width: 37, height: 15))
+        case (.tin, .book): return Place(card: CGRect(x: 43, y: 561, width: 218, height: 146), grid: CGPoint(x: 52, y: 594), cell: CGSize(width: 36, height: 16.5))
+        case (.plastic, .upright): return Place(card: CGRect(x: 408, y: 44, width: 214, height: 152))
+        case (.plastic, .across): return Place(card: CGRect(x: 224, y: 38, width: 194, height: 166))
+        case (.plastic, .book): return Place(card: CGRect(x: 226, y: 128, width: 194, height: 196))
+        case (.wood, .upright): return Place(card: CGRect(x: 404, y: 40, width: 222, height: 160))
+        case (.wood, .across): return Place(card: CGRect(x: 218, y: 34, width: 214, height: 178))
+        case (.wood, .book): return Place(card: CGRect(x: 226, y: 124, width: 200, height: 178))
+        case (.canvas, .upright): return Place(card: CGRect(x: 400, y: 44, width: 214, height: 152))
+        case (.canvas, .across): return Place(card: CGRect(x: 224, y: 38, width: 196, height: 166))
+        case (.canvas, .book): return Place(card: CGRect(x: 228, y: 140, width: 194, height: 196))
+        case (.cookie, _): return Place(card: CGRect(x: 60, y: 124, width: 344, height: 264))
         }
     }
     /// Which box a lesson (0 the first) of a day (0 Monday) is, of the twenty-five (lesson by lesson, each one's
@@ -3478,6 +3776,7 @@ enum PencilTimetable {
         case .plastic: return ["体育", "美术", "", "美术", "", "", "", "", "音乐", "", "", "数学", "", "音乐", "", "", "", "", "数学", "", "", "", "", "", ""]
         case .wood: return ["美术", "", "", "", "", "", "数学", "", "美术", "", "", "", "", "", "", "数学", "", "语文", "", "", "自然", "数学", "体育", "", ""]
         case .canvas: return ["", "数学", "", "", "", "", "音乐", "", "音乐", "", "", "语文", "", "", "", "语文", "", "语文", "自然", "", "", "", "", "", "体育"]
+        case .cookie: return ["语文", "", "", "数学", "", "", "", "美术", "", "", "", "音乐", "", "", "语文", "数学", "", "体育", "", "", "", "", "", "自然", ""]
         }
     }
     /// What one box holds of what is typed: one line, four characters' width (a Latin letter or a digit takes
@@ -3593,12 +3892,14 @@ enum PencilLayout {
     }
     /// Where something new goes: of a few places on the lid (none under the
     /// cover's camera, none at the very top where the menu is pulled down),
-    /// the one farthest from what is there already.
-    static func freeSpot(among taken: [(Double, Double)]) -> (Double, Double) {
+    /// the one farthest from what is there already. Round 34: on an iPad's desk none under the shut box
+    /// (`avoiding`, PencilDesk.boxSpot, with a little room round it).
+    static func freeSpot(among taken: [(Double, Double)], avoiding: CGRect? = nil) -> (Double, Double) {
         var best = (0.5, 0.5), bestGap = -1.0
         for row in 0..<6 {
             for column in 0..<4 {
                 let x = 0.2 + Double(column) * 0.2, y = 0.26 + Double(row) * 0.125
+                if let avoiding, avoiding.insetBy(dx: -0.06, dy: -0.05).contains(CGPoint(x: x, y: y)) { continue }
                 let gap = taken.map { hypot(($0.0 - x) * PencilArt.lid.width, ($0.1 - y) * PencilArt.lid.height) }.min() ?? 1e9
                 if gap > bestGap + 0.5 { best = (x, y); bestGap = gap }
             }
@@ -3641,6 +3942,123 @@ struct PencilLidPlacement: Equatable {
     }
 }
 
+/// Round 34, an iPad (no hinge): the box lies on a school desk. Shut, it lies on the desk's glass, and what is stuck
+/// on its lid (on a Duo, its cover) lies under the glass round it; open, it lies on the desk with a margin of the desk
+/// round it. What is stuck on is kept where it was put in the lid's own upright frame, as parts of the desk's width
+/// and height; on a desk wider than tall the whole arrangement is turned a quarter to the left (the frame's top along
+/// the desk's left side), each thing still upright. The shut box lies in `boxSpot` of that frame: on a desk taller
+/// than wide its hinge at the top (the lid's picture turned a quarter to the right, as it lies over the open box upright),
+/// on a wider one its hinge on the left (the picture as drawn, as it lies over the box held across).
+enum PencilDesk {
+    /// The shut box's place: parts of the upright frame's width and height (clear of a new box's things on its lid).
+    static let boxSpot = CGRect(x: 0.14, y: 0.58, width: 0.72, height: 0.34)
+    /// The biscuit tin stands, its lid's picture upright whichever way the iPad is held: upright in the lower middle,
+    /// held across on the right (parts of the desk as it shows).
+    static let cookieUpright = CGRect(x: 0.22, y: 0.44, width: 0.56, height: 0.50)
+    static let cookieAcross = CGRect(x: 0.56, y: 0.08, width: 0.36, height: 0.84)
+    /// A part of the desk held across, as a part of the upright frame.
+    static func keptRect(_ r: CGRect) -> CGRect { CGRect(x: 1 - r.maxY, y: r.minX, width: r.height, height: r.width) }
+    /// Where nothing new is put (the upright frame): any box's place, held either way.
+    static var keptClear: CGRect { boxSpot.union(cookieUpright).union(keptRect(cookieAcross)) }
+    /// Points of desk round the open box.
+    static let margin = 20.0
+    /// The drawer's front along the window's foot (points): what is stuck on lies above it.
+    static let apron = 46.0
+    static func turned(_ size: CGSize) -> Bool { size.width > size.height }
+    /// Where a thing kept at (x, y) of the upright frame shows on the desk (parts of its width and height).
+    static func shown(_ x: Double, _ y: Double, turned: Bool) -> (Double, Double) { turned ? (y, 1 - x) : (x, y) }
+    /// Back again: where a thing shown at (x, y) of the desk is kept.
+    static func kept(_ x: Double, _ y: Double, turned: Bool) -> (Double, Double) { turned ? (1 - y, x) : (x, y) }
+    /// A move on the desk (parts of its width and height) as a move in the upright frame.
+    static func keptMove(_ dx: Double, _ dy: Double, turned: Bool) -> (Double, Double) { turned ? (-dy, dx) : (dx, dy) }
+    /// Where a thing shows on a desk this size with the shut box of this style lying on it (points): where it is
+    /// kept, turned with the desk; one whose middle the box would cover, beside the box (`aside`). It may lie there
+    /// from before this box was chosen (the biscuit tin's place is not the other boxes'), from before the iPad was
+    /// turned (the tin stands either way, so its place in the lid's frame is not the same), or let go there. Where it
+    /// is kept does not change: with another box, or held the other way, it shows there again.
+    static func point(of piece: PencilPiece, on size: CGSize, style: PencilBoxStyle) -> CGPoint {
+        let at = shown(piece.x, piece.y, turned: turned(size))
+        return aside(CGPoint(x: at.0 * size.width, y: at.1 * size.height), of: box(in: size, style: style).rect, half: half(piece, on: size), on: size)
+    }
+    /// Half a thing's size on a desk this size, as it is turned (points).
+    static func half(_ piece: PencilPiece, on size: CGSize) -> CGSize {
+        let u = unit(size), w = Double(piece.art.size.width) * u * piece.scale, h = Double(piece.art.size.height) * u * piece.scale
+        let c = abs(cos(piece.angle)), s = abs(sin(piece.angle))
+        return CGSize(width: (w * c + h * s) / 2, height: (w * s + h * c) / 2)
+    }
+    /// What lies between a thing and the box beside it (points).
+    static let besideGap = 10.0
+    /// A point under `box` moved the shortest way out of it, across or up and down (the other way it stays): far
+    /// enough for all of a thing `half` this size to be clear of the box, the desk `size` having room for it that
+    /// way; if no way has room, its middle out from under the box as far as the desk goes. A point not under the box
+    /// stays where it is.
+    static func aside(_ p: CGPoint, of box: CGRect, half: CGSize, on size: CGSize) -> CGPoint {
+        guard box.contains(p) else { return p }
+        let w = Double(half.width), h = Double(half.height), gap = besideGap
+        let x = Double(p.x), y = Double(p.y), wide = Double(size.width), high = Double(size.height)
+        // (left, right, up, down; whether the desk has room for all of it there)
+        let ways: [(at: CGPoint, room: Bool)] = [
+            (CGPoint(x: Double(box.minX) - w - gap, y: y), Double(box.minX) - 2 * w - gap >= 0),
+            (CGPoint(x: Double(box.maxX) + w + gap, y: y), Double(box.maxX) + 2 * w + gap <= wide),
+            (CGPoint(x: x, y: Double(box.minY) - h - gap), Double(box.minY) - 2 * h - gap >= 0),
+            (CGPoint(x: x, y: Double(box.maxY) + h + gap), Double(box.maxY) + 2 * h + gap <= high)]
+        func far(_ q: CGPoint) -> Double { hypot(Double(q.x) - x, Double(q.y) - y) }
+        if let best = ways.filter({ $0.room }).map({ $0.at }).min(by: { far($0) < far($1) }) { return best }
+        let out = ways.map { CGPoint(x: min(max(Double($0.at.x), 0), wide), y: min(max(Double($0.at.y), 0), high)) }.filter { !box.contains($0) }
+        return out.min(by: { far($0) < far($1) }) ?? p
+    }
+    /// The box's spot on a desk this size (points).
+    static func spot(in size: CGSize, style: PencilBoxStyle = .tin) -> CGRect {
+        if style == .cookie {
+            let s = turned(size) ? cookieAcross : cookieUpright
+            return CGRect(x: s.minX * size.width, y: s.minY * size.height, width: s.width * size.width, height: s.height * size.height)
+        }
+        let s = boxSpot
+        if turned(size) {
+            return CGRect(x: s.minY * size.width, y: (1 - s.maxX) * size.height, width: s.height * size.width, height: s.width * size.height)
+        }
+        return CGRect(x: s.minX * size.width, y: s.minY * size.height, width: s.width * size.width, height: s.height * size.height)
+    }
+    /// The shut box lying on a desk this size: its frame as it lies (points, the lid's picture's shape, as big as its
+    /// spot lets it be, in its middle), and whether the picture is turned a quarter (its hinge at the top).
+    static func box(in size: CGSize, style: PencilBoxStyle = .tin) -> (rect: CGRect, quarter: Bool) {
+        if style == .cookie {
+            // (the biscuit tin stands, never turned)
+            let place = spot(in: size, style: style), lid = PencilArt.cookieLid
+            let k = min(place.width / lid.width, place.height / lid.height)
+            return (CGRect(x: place.midX - lid.width * k / 2, y: place.midY - lid.height * k / 2, width: lid.width * k, height: lid.height * k), false)
+        }
+        let place = spot(in: size), quarter = !turned(size)
+        let w = quarter ? PencilArt.lid.height : PencilArt.lid.width, h = quarter ? PencilArt.lid.width : PencilArt.lid.height
+        let k = min(place.width / w, place.height / h)
+        return (CGRect(x: place.midX - w * k / 2, y: place.midY - h * k / 2, width: w * k, height: h * k), quarter)
+    }
+    /// Points of the desk to a point of the lid, for what lies on it (the same held either way).
+    static func unit(_ size: CGSize) -> Double {
+        let upright = turned(size) ? CGSize(width: size.height, height: size.width) : size
+        return 0.92 * min(upright.width / PencilArt.lid.width, upright.height / PencilArt.lid.height)
+    }
+    /// What there is of the desk for the open box: the margin off each side.
+    static func room(_ size: CGSize) -> CGSize { CGSize(width: max(0, size.width - 2 * margin), height: max(0, size.height - 2 * margin)) }
+    /// The drawer pulled out: its depth on a desk this size (points; the boxes in it a row of as many as it holds,
+    /// `columns`, three to a row on a desk taller than wide).
+    static func columns(_ size: CGSize, boxes: Int) -> Int { max(1, min(boxes, turned(size) ? 5 : 3)) }
+    static func slotWidth(_ size: CGSize, boxes: Int) -> Double {
+        let n = Double(columns(size, boxes: boxes))
+        return min(220, (size.width - 48 - (n - 1) * 24) / n)
+    }
+    /// A box's place in the drawer: the box lying (its hinge at the top), its name, a row or two of its colours (five
+    /// to a row, each a touch 44 wide and 32 high).
+    static func slotHeight(_ size: CGSize, boxes: Int, colours: Int) -> Double {
+        let w = slotWidth(size, boxes: boxes)
+        return w * PencilArt.lid.width / PencilArt.lid.height + 10 + 26 + 10 + (colours > 5 ? 2 : 1) * 32
+    }
+    static func drawer(_ size: CGSize, boxes: Int, colours: Int) -> Double {
+        let rows = Double((boxes + columns(size, boxes: boxes) - 1) / columns(size, boxes: boxes))
+        return 28 + rows * slotHeight(size, boxes: boxes, colours: colours) + (rows - 1) * 18 + 20
+    }
+}
+
 /// Horizontal bands of new rows put into a drawing, each at a line (points of the drawing as it was) and so high:
 /// a y of the drawing as it was moves down by every band put in at or above it. Back again: between the bands
 /// exactly; inside a band, its top line.
@@ -3648,11 +4066,6 @@ struct PencilBands: Equatable, Sendable {
     let lines: [Double]
     let heights: [Double]
     static let none = PencilBands(lines: [], heights: [])
-    /// The open box drawn tall (PencilOpenLayout.tall), as tall as a phone's display for its width: paper under the
-    /// lid's top edge (the lid's tags come below the status bar), under the lid's inside, between the rack and the
-    /// wells, through each row of wells, and floor under the wells (the ribbon above the home indicator). The lid's
-    /// two bands are as high as the box's four: the hinge stays the middle.
-    static let openTall = PencilBands(lines: [22, 440, 731, 810, 888, 926], heights: [94, 156, 12, 88, 90, 60])
     /// The shut lid drawn tall (PencilArt.lidTall): one band above its latch, one below, the latch still half way.
     static let lidTall = PencilBands(lines: [230, 405], heights: [165, 166])
     var total: Double { heights.reduce(0, +) }
@@ -3671,14 +4084,6 @@ struct PencilBands: Equatable, Sendable {
         }
         return y - shift
     }
-    /// A rect: its top and its foot each moved (a band inside it makes it taller).
-    func map(_ r: CGRect) -> CGRect {
-        let top = map(Double(r.minY))
-        return CGRect(x: Double(r.minX), y: top, width: Double(r.width), height: map(Double(r.maxY)) - top)
-    }
-    /// A picture's rect: moved by its top, its size kept.
-    func moved(_ r: CGRect) -> CGRect { CGRect(x: Double(r.minX), y: map(Double(r.minY)), width: Double(r.width), height: Double(r.height)) }
-    func map(_ p: CGPoint) -> CGPoint { CGPoint(x: Double(p.x), y: map(Double(p.y))) }
 }
 
 /// The box open over the whole inner display (PencilBoxOpen): where each
@@ -3693,6 +4098,10 @@ struct PencilBands: Equatable, Sendable {
 /// upright and three across; the rest a page away, PencilOpenLayout.pages.)
 /// The box: a well for each of its own things (the three letters share
 /// one), the rack and its red button, the red ribbon at the foot.
+/// The open box's drawings: a Duo held upright (or any view taller than wide), held across (or any wider view), and
+/// a phone held upright: the box opened like a book, a page at a time (PencilOpenLayout.book).
+enum PencilDrawing: Equatable, Sendable { case upright, across, book }
+
 struct PencilOpenLayout: Sendable {
     /// A thing in its well: from the well's middle, its turn (radians) and
     /// its size (points to a lid point of its picture).
@@ -3727,8 +4136,8 @@ struct PencilOpenLayout: Sendable {
     /// finger takes there (the drawn latch and its tag): pulled toward the hinge, the lid turns over onto the box
     /// with it; from the lid's edge to the hinge; and where the shut lid lies over the box (its outside, upright:
     /// its hinge at the top).
-    let lidTag: CGRect
-    let latch: CGRect
+    var lidTag: CGRect
+    var latch: CGRect
     let lidReach: Double
     let lidOutside: CGRect
     let photo: CGRect
@@ -3767,17 +4176,36 @@ struct PencilOpenLayout: Sendable {
     let shavings: CGRect
     /// The rack stood up: where its nine holes are (a pencil of each colour has its own, PencilTool.hole).
     let rackHoles: [CGPoint]
-    /// The bands of rows this drawing has over the upright one (only the tall one has any): its y for an upright y.
-    var bands: PencilBands = .none
+    /// Round 34: the book (PencilOpenLayout.book): its two pages side by side, shown a page at a time; the tag that
+    /// turns to the other page (a page's points: it stays over both pages, as `back` and `lidTag` do in the book).
+    var book = false
+    var pageTag = CGRect.zero
+    /// Round 34, an iPad's biscuit tin (PencilOpenLayout.cookieAcross, .cookieBook): its halves side by side (the
+    /// lid's inside on the left, the tin on the right) though its tools lie along its tray as upright; nil, as the
+    /// tools lie (each pencil box's drawing held across has both).
+    var sideBySide: Bool? = nil
+    /// No rack and no red button: the pencils not in the grooves stand in a row of cups in the tray, always.
+    var cups = false
+    /// The band's picture's length (points of the drawing; the pencil boxes' straps' 420).
+    var bandLength = 420.0
+    /// On the desk (round 34, an iPad): the open box's pictures' outlines, their corners round, the desk round them
+    /// (none: the whole drawing is one); the biscuit tin's two, its lid and its tin.
+    var outlines: [CGRect] = []
+    var outlineCorner = 52.0
+    /// The biscuit tin's.
+    var cookie = false
 
-    var isTall: Bool { !bands.lines.isEmpty }
-    /// A y of the upright drawing in this one; a rect of the upright drawing (its top and foot), and a picture's
-    /// (moved by its top, its size kept). Held across: as it is.
-    func y(_ upright: Double) -> Double { bands.map(upright) }
-    func rect(_ upright: CGRect) -> CGRect { bands.map(upright) }
-    func moved(_ upright: CGRect) -> CGRect { bands.moved(upright) }
-    /// Held upright (and tall): the middle of the hinge, between the lid's inside above and the box below.
-    var hinge: Double { y(Double(Self.upright.size.height) / 2) }
+    /// The lid's half and the box's side by side (the lid on the left), not one above the other.
+    var halvesAcross: Bool { sideBySide ?? toolsAcross }
+    /// The biscuit tin's paper tags' words (and the postcards' tag) this much larger than the pencil boxes'.
+    static let cookieTags = 1.25
+    var drawing: PencilDrawing { book ? .book : (halvesAcross ? .across : .upright) }
+    /// A page's width: the book's is half of it; any other drawing is one page.
+    var pageWidth: Double { book ? Double(size.width) / 2 : Double(size.width) }
+    /// The lid shut over this drawing is the taller one (PencilArt.lidTall): over the book, a page's size.
+    var tallLid: Bool { book }
+    /// Held upright: the middle of the hinge, between the lid's inside above and the box below.
+    var hinge: Double { Double(size.height) / 2 }
 
     static let upright = PencilOpenLayout(
         size: CGSize(width: 669, height: 951), background: "pencilbox-open.jpg", strapsFile: "pencilbox-open-straps.png",
@@ -3873,41 +4301,129 @@ struct PencilOpenLayout: Sendable {
         hole: CGPoint(x: 853, y: 509), shavings: CGRect(x: 844, y: 556, width: 64, height: 56),
         rackHoles: (0..<9).map { CGPoint(x: 784.5, y: 438 - 46.75 * Double($0)) })
 
-    /// A phone held upright, its display taller than the upright drawing: the upright drawing with bands of rows
-    /// put in (PencilBands.openTall: under the lid's top edge, under the lid's inside, between the rack and the
-    /// wells, through each row of wells, under the wells), 669 × 1451, the hinge still the middle. Every y is the
-    /// upright one's through the bands; the wells are taller, so what lies in them is a little larger.
-    static let tall: PencilOpenLayout = {
-        let u = PencilOpenLayout.upright, b = PencilBands.openTall
-        // (each well's things larger by its own measure: the wells are no wider, only taller)
-        let topGrowth = [1.0, 1.1, 1.2, 1.12, 1.0, 1.15, 1.2, 1.2]
-        func grown(_ wells: [[Spot]], _ by: [Double]) -> [[Spot]] {
-            zip(wells, by).map { spots, k in spots.map { Spot(thing: $0.thing, dx: $0.dx, dy: $0.dy * k, turn: $0.turn, u: $0.u * k) } }
-        }
-        let lowerGrowth = [Double](repeating: 1.15, count: u.wells.count)
-        return PencilOpenLayout(
-            size: CGSize(width: Double(u.size.width), height: b.map(Double(u.size.height))), background: "pencilbox-open-tall.jpg",
-            strapsFile: u.strapsFile,
-            wells: u.wells.map { b.map($0) },
-            spots: grown(u.spots, topGrowth),
-            lower: u.lower.map { grown($0, lowerGrowth) },
-            slots: u.slots.map { Slot(x: $0.x, y: b.map($0.y), turn: $0.turn) },
-            straps: b.moved(u.straps),
-            // (the latch stays up under the phone's status bar; what a finger takes reaches down to its tag)
-            back: b.moved(u.back), lidTag: b.moved(u.lidTag), latch: b.moved(u.latch).union(b.moved(u.lidTag)),
-            lidReach: b.map(u.lidReach), lidOutside: b.map(u.lidOutside),
-            photo: b.moved(u.photo), notes: b.moved(u.notes), write: b.moved(u.write), ribbon: b.moved(u.ribbon),
-            strapsHint: b.map(u.strapsHint), strapScale: u.strapScale, pageDots: b.map(u.pageDots), toast: b.map(u.toast),
-            rack: b.moved(u.rack), rackFile: u.rackFile, rackUpFile: u.rackUpFile,
-            button: b.map(u.button),
-            strapLines: u.strapLines.map { b.map($0) }, strapX0: u.strapX0, strapX1: u.strapX1, strapH: u.strapH,
-            toolsAcross: false, toolScale: u.toolScale, toolBack: u.toolBack, rulerLine: b.map(u.rulerLine), grooveLines: u.grooveLines.map { b.map($0) },
-            hole: b.map(u.hole), shavings: b.moved(u.shavings),
-            rackHoles: u.rackHoles.map { b.map($0) },
-            bands: b)
+    /// Round 34, a phone held upright: the box opened like a book, 932 × 1009, two pages of 466 side by side (each
+    /// the shut lid's size and the phone's own shape): the lid's inside on the left page (its hinge at its right
+    /// edge), the box on the right one (its hinge at its left edge). The view shows a page at a time; a swipe turns
+    /// to the other. The box page: the tools across its top (0.62 of their size), the sharpener at their points, the
+    /// rack and its red button under them, the wells two by four (194 × 144: what lies in them the upright
+    /// drawing's, 194 / 144 times, a well's only thing a little more where it has the room), the ribbon at the
+    /// foot. The lid page: each box's own things (the slot, the timetable, the mirror: theirs), the tags, the
+    /// strap. 返回, the other page's tag and 合上盒盖 are over both pages, under the status bar (`back`,
+    /// `pageTag`, `lidTag`: a page's points); the shut lid lies on the box page.
+    static let book = PencilOpenLayout(
+        size: CGSize(width: 932, height: 1009), background: "pencilbox-phone.jpg", strapsFile: "pencilbox-open-straps.png",
+        wells: [296.0, 456, 616, 776].flatMap { y in [508.0, 714].map { CGRect(x: $0, y: y, width: 194, height: 144) } },
+        spots: [
+            [Spot(thing: .letterA, dx: -53.9, dy: 2.7, turn: -0.12, u: 1.05), Spot(thing: .letterO, dx: 0, dy: -4, turn: 0.08, u: 1.05), Spot(thing: .letterE, dx: 53.9, dy: 4, turn: -0.05, u: 1.05)],
+            [Spot(thing: .calendar, dx: -40.4, dy: 0, turn: 0.04, u: 0.94), Spot(thing: .zeroTag, dx: 51.2, dy: 8.1, turn: -0.08, u: 0.84)],
+            [Spot(thing: .flowerStamp, dx: 0, dy: 0, turn: 0.15, u: 1.81)],
+            [Spot(thing: .lollipop, dx: 0, dy: 0, turn: 1.1, u: 1.19)],
+            [Spot(thing: .musicBox, dx: -2.7, dy: 1.3, turn: -0.06, u: 1.73)],
+            [Spot(thing: .bicycle, dx: 0, dy: 0, turn: -0.1, u: 2.04)],
+            [Spot(thing: .schoolBag, dx: 0, dy: 0, turn: 0.06, u: 1.81)],
+            [Spot(thing: .ginkgoLeaf, dx: 0, dy: -2.7, turn: 0.25, u: 1.51)],
+        ],
+        lower: [[
+            [Spot(thing: .shuttlecock, dx: 0, dy: 0, turn: 0.08, u: 1.55)],
+            [Spot(thing: .pinwheel, dx: 0, dy: 0, turn: -1.22, u: 1.78)],
+            [Spot(thing: .rubberBall, dx: 0, dy: 0, turn: 0.05, u: 1.89)],
+            [Spot(thing: .spinningTop, dx: 0, dy: 0, turn: -0.09, u: 1.64)],
+            [Spot(thing: .tinFrog, dx: 0, dy: 0, turn: 0.06, u: 1.89)],
+            [Spot(thing: .skippingRope, dx: 0, dy: 0, turn: -0.05, u: 1.78)],
+            [Spot(thing: .marbleJar, dx: 0, dy: 0, turn: 0.07, u: 1.74)],
+            [Spot(thing: .tinPencilBox, dx: 0, dy: -15, turn: -0.03, u: 1.37), Spot(thing: .pencilStub, dx: 2.7, dy: 33.7, turn: 0.05, u: 1.48)]
+        ], [
+            [Spot(thing: .thermos, dx: 0, dy: 0, turn: 1.22, u: 1.55)],
+            [Spot(thing: .enamelMug, dx: 0, dy: 0, turn: -0.06, u: 1.89)],
+            [Spot(thing: .sodaBottle, dx: 0, dy: 0, turn: 1.22, u: 1.89)],
+            [Spot(thing: .biscuitTin, dx: 0, dy: 0, turn: -0.09, u: 1.89)],
+            [Spot(thing: .exerciseBook, dx: 0, dy: 0, turn: 0.06, u: 1.67)],
+            [Spot(thing: .inkBottle, dx: 0, dy: 0, turn: -0.05, u: 1.89)],
+            [Spot(thing: .abacus, dx: 0, dy: 0, turn: 0.07, u: 1.89)],
+            [Spot(thing: .rotaryPhone, dx: 0, dy: 0, turn: -0.08, u: 1.86)]
+        ]],
+        slots: [Slot(x: 130, y: 850, turn: -0.05), Slot(x: 336, y: 850, turn: 0.04)],
+        straps: CGRect(x: 24, y: 776, width: 418, height: 140),
+        back: CGRect(x: 30, y: 74, width: 78, height: 28), lidTag: CGRect(x: 318, y: 74, width: 118, height: 28),
+        latch: .zero, lidReach: 466, lidOutside: CGRect(x: 466, y: 0, width: 466, height: 1009),
+        photo: CGRect(x: 44, y: 736, width: 96, height: 28), notes: CGRect(x: 185, y: 737, width: 96, height: 28),
+        write: CGRect(x: 326, y: 736, width: 96, height: 28), ribbon: CGRect(x: 629, y: 940, width: 140, height: 22),
+        strapsHint: CGPoint(x: 233, y: 846), strapScale: 1.38, pageDots: CGPoint(x: 233, y: 942), toast: CGPoint(x: 233, y: 905),
+        rack: CGRect(x: 498, y: 208, width: 380, height: 92), rackFile: "pencilbox-phone-rack.png", rackUpFile: "pencilbox-phone-rack-up.png",
+        button: CGPoint(x: 886, y: 249),
+        strapLines: [842], strapX0: 34, strapX1: 418, strapH: 11,
+        toolsAcross: false, toolScale: 0.62, toolBack: 518, rulerLine: 137, grooveLines: [163, 184],
+        hole: CGPoint(x: 848, y: 137), shavings: CGRect(x: 840, y: 158, width: 60, height: 40),
+        rackHoles: (0..<9).map { CGPoint(x: 542 + 35.5 * Double($0), y: 236.8) },
+        book: true, pageTag: CGRect(x: 165, y: 74, width: 96, height: 28))
+
+    /// Round 34, an iPad's biscuit tin (PencilBoxStyle.cookie), drawn for an iPad's shape: two pages of 788 × 1148
+    /// side by side, 1576 × 1148, each with its thing 10 in from its edges (the desk round them: `outlines`): the lid
+    /// lying on its back on the left (its inside: the timetable card, the postcards' pocket, the tags, one rubber band
+    /// a page of three of one's own under it), the tin on the right (its white tray: the tools' grooves across its top,
+    /// the sharpener at their points, the row of nine cups the pencils stand in (no rack, no red button), the wells
+    /// two by four (316 × 150: what lies in them the book's, spread and a little larger), the ribbon at the foot).
+    /// Held across both pages show, the lid's latch at its free edge; upright a page at a time (`cookieBook`), 返回,
+    /// the other page's tag and 盖上盖子 over both at the top. The shut lid lies over the tin.
+    static let cookieAcross = PencilOpenLayout(
+        size: CGSize(width: 1576, height: 1148), background: "pencilbox-cookie-open.jpg", strapsFile: "",
+        wells: [344.0, 512, 680, 848].flatMap { y in [854.0, 1194].map { CGRect(x: $0, y: y, width: 316, height: 150) } },
+        spots: [
+            [Spot(thing: .letterA, dx: -75.46, dy: 2.81, turn: -0.12, u: 1.09), Spot(thing: .letterO, dx: 0, dy: -4.16, turn: 0.08, u: 1.09), Spot(thing: .letterE, dx: 75.46, dy: 4.16, turn: -0.05, u: 1.09)],
+            [Spot(thing: .calendar, dx: -56.56, dy: 0, turn: 0.04, u: 0.98), Spot(thing: .zeroTag, dx: 71.68, dy: 8.42, turn: -0.08, u: 0.87)],
+            [Spot(thing: .flowerStamp, dx: 0, dy: 0, turn: 0.15, u: 1.88)],
+            [Spot(thing: .lollipop, dx: 0, dy: 0, turn: 1.1, u: 1.24)],
+            [Spot(thing: .musicBox, dx: -3.78, dy: 1.35, turn: -0.06, u: 1.8)],
+            [Spot(thing: .bicycle, dx: 0, dy: 0, turn: -0.1, u: 2.12)],
+            [Spot(thing: .schoolBag, dx: 0, dy: 0, turn: 0.06, u: 1.88)],
+            [Spot(thing: .ginkgoLeaf, dx: 0, dy: -2.81, turn: 0.25, u: 1.57)],
+        ],
+        lower: [[
+            [Spot(thing: .shuttlecock, dx: 0, dy: 0, turn: 0.08, u: 1.61)],
+            [Spot(thing: .pinwheel, dx: 0, dy: 0, turn: -1.22, u: 1.85)],
+            [Spot(thing: .rubberBall, dx: 0, dy: 0, turn: 0.05, u: 1.97)],
+            [Spot(thing: .spinningTop, dx: 0, dy: 0, turn: -0.09, u: 1.71)],
+            [Spot(thing: .tinFrog, dx: 0, dy: 0, turn: 0.06, u: 1.97)],
+            [Spot(thing: .skippingRope, dx: 0, dy: 0, turn: -0.05, u: 1.85)],
+            [Spot(thing: .marbleJar, dx: 0, dy: 0, turn: 0.07, u: 1.81)],
+            [Spot(thing: .tinPencilBox, dx: 0, dy: -15.6, turn: -0.03, u: 1.42), Spot(thing: .pencilStub, dx: 3.78, dy: 35.05, turn: 0.05, u: 1.54)]
+        ], [
+            [Spot(thing: .thermos, dx: 0, dy: 0, turn: 1.22, u: 1.61)],
+            [Spot(thing: .enamelMug, dx: 0, dy: 0, turn: -0.06, u: 1.97)],
+            [Spot(thing: .sodaBottle, dx: 0, dy: 0, turn: 1.22, u: 1.97)],
+            [Spot(thing: .biscuitTin, dx: 0, dy: 0, turn: -0.09, u: 1.97)],
+            [Spot(thing: .exerciseBook, dx: 0, dy: 0, turn: 0.06, u: 1.74)],
+            [Spot(thing: .inkBottle, dx: 0, dy: 0, turn: -0.05, u: 1.97)],
+            [Spot(thing: .abacus, dx: 0, dy: 0, turn: 0.07, u: 1.97)],
+            [Spot(thing: .rotaryPhone, dx: 0, dy: 0, turn: -0.08, u: 1.93)]
+        ]],
+        slots: [Slot(x: 175, y: 648, turn: -0.05), Slot(x: 394, y: 648, turn: 0.03), Slot(x: 613, y: 648, turn: -0.04)],
+        straps: CGRect(x: 30, y: 560, width: 728, height: 180),
+        back: CGRect(x: 52, y: 54, width: 100, height: 34), lidTag: CGRect(x: 14, y: 499, width: 32, height: 150),
+        latch: CGRect(x: 0, y: 494, width: 52, height: 160), lidReach: 788, lidOutside: CGRect(x: 798, y: 10, width: 768, height: 1128),
+        photo: CGRect(x: 80, y: 492, width: 150, height: 36), notes: CGRect(x: 319, y: 492, width: 150, height: 36),
+        write: CGRect(x: 558, y: 492, width: 150, height: 36), ribbon: CGRect(x: 1112, y: 1046, width: 140, height: 26),
+        strapsHint: CGPoint(x: 394, y: 636), strapScale: 1.55, pageDots: CGPoint(x: 394, y: 790), toast: CGPoint(x: 394, y: 1020),
+        rack: CGRect(x: 854, y: 262, width: 656, height: 64), rackFile: "", rackUpFile: "", button: .zero,
+        strapLines: [640], strapX0: 30, strapX1: 758, strapH: 11,
+        toolsAcross: false, toolScale: 1, toolBack: 872, rulerLine: 142, grooveLines: [190, 224],
+        hole: CGPoint(x: 1394, y: 142), shavings: CGRect(x: 1386, y: 168, width: 112, height: 64),
+        rackHoles: (0..<9).map { CGPoint(x: 854 + 656 / 18 + 656 / 9 * Double($0), y: 294) },
+        sideBySide: true, cups: true, bandLength: 740,
+        outlines: [CGRect(x: 10, y: 10, width: 768, height: 1128), CGRect(x: 798, y: 10, width: 768, height: 1128)], outlineCorner: 46, cookie: true)
+
+    /// Upright, the biscuit tin a page at a time (as the book): the same pages, the tags over both at the top.
+    static let cookieBook: PencilOpenLayout = {
+        var layout = cookieAcross
+        layout.book = true
+        layout.sideBySide = false
+        layout.pageTag = CGRect(x: 344, y: 54, width: 100, height: 34)
+        layout.lidTag = CGRect(x: 606, y: 54, width: 130, height: 34)
+        layout.latch = .zero
+        return layout
     }()
 
-    /// The tray's layers, and what each well holds on one (the same in both drawings).
+    /// The tray's layers, and what each well holds on one (the same in every drawing).
     static var trays: Int { 1 + upright.lower.count }
     func spots(layer: Int) -> [[Spot]] { layer <= 0 || lower.isEmpty ? spots : lower[min(layer, lower.count) - 1] }
     static func things(layer: Int) -> [[PencilThing]] { upright.spots(layer: layer).map { $0.map(\.thing) } }
@@ -3928,21 +4444,26 @@ struct PencilOpenLayout: Sendable {
 }
 
 /// The postcards' slot on the lid's inside: a well like the box's own, the same size in every box; each box's
-/// drawing has its own place for it, upright and across. The pile of postcards lies in it, the one on top showing;
+/// drawing has its own place for it, upright, across and in the book. The pile of postcards lies in it, the one on top showing;
 /// a paper tag hangs over it (明信片: all of them laid out, and a new one made).
 enum PencilCardSlot {
     static let size = CGSize(width: 150, height: 110)
     /// A postcard in the slot, points to a point of its picture (the card itself 132.5 × 88.3: the well shows round it).
     static let scale = 1.0
-    static func rect(_ style: PencilBoxStyle, across: Bool) -> CGRect {
+    static func rect(_ style: PencilBoxStyle, _ drawing: PencilDrawing) -> CGRect {
         let origin: CGPoint
-        switch (style, across) {
-        case (.tin, false), (.plastic, false), (.wood, false): origin = CGPoint(x: 232, y: 94)
-        case (.canvas, false): origin = CGPoint(x: 227, y: 245)
-        case (.tin, true): origin = CGPoint(x: 283, y: 226)
-        case (.plastic, true): origin = CGPoint(x: 54, y: 158)
-        case (.wood, true): origin = CGPoint(x: 270, y: 250)
-        case (.canvas, true): origin = CGPoint(x: 255, y: 281)
+        switch (style, drawing) {
+        case (.tin, .upright), (.plastic, .upright), (.wood, .upright): origin = CGPoint(x: 232, y: 94)
+        case (.canvas, .upright): origin = CGPoint(x: 227, y: 245)
+        case (.tin, .across): origin = CGPoint(x: 283, y: 226)
+        case (.plastic, .across): origin = CGPoint(x: 54, y: 158)
+        case (.wood, .across): origin = CGPoint(x: 270, y: 250)
+        case (.canvas, .across): origin = CGPoint(x: 255, y: 281)
+        case (.tin, .book): origin = CGPoint(x: 262, y: 196)
+        case (.plastic, .book): origin = CGPoint(x: 40, y: 270)
+        case (.wood, .book): origin = CGPoint(x: 270, y: 362)
+        case (.canvas, .book): origin = CGPoint(x: 250, y: 414)
+        case (.cookie, _): origin = CGPoint(x: 560, y: 200)
         }
         return CGRect(origin: origin, size: size)
     }
@@ -3960,17 +4481,52 @@ struct PencilOpenPlacement: Equatable {
     let k: Double
     let across: Bool
     let center: CGPoint
-    /// A phone held upright, its display tall enough: the tall drawing (PencilOpenLayout.tall).
-    var tall = false
-    /// The tall drawing covering the display, edge to edge (its corners go under the display's own): a display
-    /// as tall as the drawing, give or take a little (an iPhone with Face ID). A squatter one has it whole in it.
+    /// The drawing covering the display, edge to edge (its corners go under the display's own): a display as tall as
+    /// a page of the book for its width, give or take a little (an iPhone with Face ID). A squatter one has the page
+    /// whole in it, the box's colour either side; a much taller one (a narrow window on an iPad) has it as wide as
+    /// the display, the box's colour over and under it.
     var fills = false
-    var layout: PencilOpenLayout { across ? .across : (tall ? .tall : .upright) }
-    /// How much taller than wide a display (no fold) has to be for the tall drawing.
+    /// Round 34: a phone held upright, its display tall enough: the book (PencilOpenLayout.book), a page at a time,
+    /// `k` sizing a page to the display.
+    var book = false
+    /// Round 34, an iPad: the biscuit tin (PencilOpenLayout.cookieAcross, held across; else .cookieBook).
+    var cookie = false
+    var layout: PencilOpenLayout { cookie ? (across ? .cookieAcross : .cookieBook) : (across ? .across : (book ? .book : .upright)) }
+    /// How much taller than wide a display (no fold) has to be for the book.
     static let tallAspect = 1.55
-    /// ... and to be covered by it.
+    /// ... and to be covered by a page of it (and no more than this, or the page would lose its sides).
     static let fillAspect = 2.0
-    static func calculate(size: CGSize, fold: CGRect?) -> Self {
+    static let fillAspectMost = 2.4
+    /// The drawings' pictures: 2.5 pixels to a point of the drawing (2378 for the 951 across).
+    static let picturePixels = 2.5
+    /// `largest`: points on the display to a point of the drawing at most (an iPad: the pictures'
+    /// own pixels, `picturePixels` / the display's scale), the box's backdrop round it; nil, as large
+    /// as the display lets it be (a phone, the iPhone Duo: as before).
+    static func calculate(size: CGSize, fold: CGRect?, largest: Double? = nil) -> Self {
+        var place = fitted(size: size, fold: fold)
+        if let largest, largest > 0, place.k > largest, fold == nil {
+            place = Self(k: largest, across: place.across, center: place.center, fills: false, book: place.book)
+        }
+        return place
+    }
+    /// Round 34, an iPad: the box on the desk (PencilDesk), in what the desk's margin leaves, in the window's middle;
+    /// nil where that would be the book (a window narrow enough: the book as before, no desk). The biscuit tin is
+    /// always on the desk: both its pages in a window wider than tall, else a page at a time.
+    static func onDesk(size: CGSize, largest: Double?, cookie: Bool = false) -> Self? {
+        let room = PencilDesk.room(size)
+        guard room.width > 0, room.height > 0 else { return nil }
+        if cookie {
+            let across = room.width > room.height, both = PencilOpenLayout.cookieAcross.size, page = PencilOpenLayout.cookieBook.pageWidth
+            let art = across ? both : CGSize(width: page, height: Double(both.height))
+            var k = min(room.width / art.width, room.height / art.height)
+            if let largest, largest > 0 { k = min(k, largest) }
+            return Self(k: k, across: across, center: CGPoint(x: size.width / 2, y: size.height / 2), fills: false, book: !across, cookie: true)
+        }
+        let place = calculate(size: room, fold: nil, largest: largest)
+        guard !place.book else { return nil }
+        return Self(k: place.k, across: place.across, center: CGPoint(x: size.width / 2, y: size.height / 2), fills: false, book: false)
+    }
+    private static func fitted(size: CGSize, fold: CGRect?) -> Self {
         // (In both drawings the hinge is the middle: on the fold's middle.)
         if let fold, fold.width > 0, fold.height > 0 {
             if fold.width >= fold.height {
@@ -3980,10 +4536,11 @@ struct PencilOpenPlacement: Equatable {
         }
         let across = size.width > size.height
         if fold == nil, !across, size.width > 0, size.height / size.width >= tallAspect {
-            let art = PencilOpenLayout.tall.size
-            let fills = size.height / size.width >= fillAspect
-            let k = fills ? max(size.width / art.width, size.height / art.height) : min(size.width / art.width, size.height / art.height)
-            return Self(k: k, across: false, center: CGPoint(x: size.width / 2, y: size.height / 2), tall: true, fills: fills)
+            let page = CGSize(width: PencilOpenLayout.book.pageWidth, height: Double(PencilOpenLayout.book.size.height))
+            let aspect = size.height / size.width
+            let fills = aspect >= fillAspect && aspect <= fillAspectMost
+            let k = fills ? max(size.width / page.width, size.height / page.height) : min(size.width / page.width, size.height / page.height)
+            return Self(k: k, across: false, center: CGPoint(x: size.width / 2, y: size.height / 2), fills: fills, book: true)
         }
         let art = across ? PencilOpenLayout.across.size : PencilOpenLayout.upright.size
         let k = min(size.width / art.width, size.height / art.height)
@@ -4215,15 +4772,26 @@ struct PencilBoxColour: Identifiable, Equatable, Sendable {
 /// straps, rack, red button and ribbon in the same places (PencilOpenLayout is every style's);
 /// only the pictures differ. Each style's pictures are drawn in its first colour; the others are
 /// made on the device from them, the shell alone (PencilRecolour, through each picture's mask).
+/// Round 34: on an iPad a fifth, the biscuit tin (`cookie`): drawn for an iPad's shape, laid out its own way
+/// (PencilOpenLayout.cookieBook and .cookieAcross), its colours three prints of its lid.
 enum PencilBoxStyle: String, CaseIterable, Identifiable, Sendable {
-    case tin, plastic, wood, canvas
+    case tin, plastic, wood, canvas, cookie
     var id: String { rawValue }
+    /// Whether the biscuit tin can be had here (an iPad's layout): the app says (PadLayoutGate), from its start.
+    nonisolated(unsafe) static var padHere: @Sendable () -> Bool = { false }
+    /// The styles there are to choose from: the biscuit tin only where it can be had.
+    static func offered(pad: Bool) -> [PencilBoxStyle] { pad ? allCases : allCases.filter { $0 != .cookie } }
+    static var offered: [PencilBoxStyle] { offered(pad: padHere()) }
+    /// Its colours are prints, each drawn as its own pictures (the lid's, the library's small ones): nothing is
+    /// recoloured.
+    var prints: Bool { self == .cookie }
     var title: String {
         switch self {
         case .tin: return String(localized: "铁皮文具盒")
         case .plastic: return String(localized: "按键塑料文具盒")
         case .wood: return String(localized: "木头笔盒")
         case .canvas: return String(localized: "帆布笔盒")
+        case .cookie: return String(localized: "饼干盒")
         }
     }
     var blurb: String {
@@ -4232,6 +4800,7 @@ enum PencilBoxStyle: String, CaseIterable, Identifiable, Sendable {
         case .plastic: return String(localized: "亮面塑料，鼓鼓的边。盒盖里有小镜子和彩色拼音表，侧面三个小按键。")
         case .wood: return String(localized: "木框、枫木内板，铜合页、铜包角。盒盖里一张《静夜思》，一片压干的枫叶。")
         case .canvas: return String(localized: "布面硬壳，一圈拉链。盒盖里一个网兜，课程表放在透明窗里。")
+        case .cookie: return String(localized: "深蓝印花的铁盒，金色内壁。白色托盘里一排小圆格插铅笔，盖子里面贴着课程表。")
         }
     }
     /// The first is the colour the pictures are drawn in.
@@ -4255,12 +4824,16 @@ enum PencilBoxStyle: String, CaseIterable, Identifiable, Sendable {
             return [PencilBoxColour("denim", String(localized: "牛仔蓝"), 0x557a9c), PencilBoxColour("khaki", String(localized: "卡其"), 0xb39a6c, contrast: 0.9),
                     PencilBoxColour("olive", String(localized: "军绿"), 0x66704a), PencilBoxColour("wine", String(localized: "酒红"), 0x8a3a3e),
                     PencilBoxColour("oat", String(localized: "燕麦"), 0xd8ccb4, contrast: 0.75)]
+        case .cookie:
+            return [PencilBoxColour("red", String(localized: "红金"), 0xb5463a), PencilBoxColour("blue", String(localized: "蓝白"), 0x2c4f9a),
+                    PencilBoxColour("green", String(localized: "绿格"), 0x3f7a57)]
         }
     }
     /// The box's own pictures (the things in it are every style's, and so is the red button).
     static let boxFiles: Set<String> = [
-        "pencilbox-open.jpg", "pencilbox-open-tall.jpg", "pencilbox-across.jpg", "pencilbox-open-straps.png", "pencilbox-across-straps.png",
+        "pencilbox-open.jpg", "pencilbox-across.jpg", "pencilbox-open-straps.png", "pencilbox-across-straps.png",
         "pencilbox-open-rack.png", "pencilbox-open-rack-up.png", "pencilbox-across-rack.png", "pencilbox-across-rack-up.png",
+        "pencilbox-phone.jpg", "pencilbox-phone-rack.png", "pencilbox-phone-rack-up.png",
         "pencilbox-lid.jpg", "pencilbox-lid-tall.jpg", "pencilbox-lid-inside.jpg", "pencilbox-tray.jpg", "pencilbox-icon-open.png", "pencilbox-icon-closed.png",
         "pencilbox-strap-band.png", "pencilbox-strap-end.png",
     ]
@@ -4295,13 +4868,23 @@ struct PencilBoxLook: Equatable, Sendable {
     }
     init(id: String?) {
         let parts = (id ?? "").split(separator: ".", maxSplits: 1).map(String.init)
-        let style = parts.first.flatMap(PencilBoxStyle.init(rawValue:)) ?? .tin
+        // (round 34: the biscuit tin, kept on an iPad, is the tin where it cannot be had)
+        let style = parts.first.flatMap(PencilBoxStyle.init(rawValue:)).flatMap { $0 != .cookie || PencilBoxStyle.padHere() ? $0 : nil } ?? .tin
         let colour = parts.count > 1 ? style.colours.first { $0.id == parts[1] } : nil
         self.init(style: style, colour: colour ?? style.colours[0])
     }
     var id: String { "\(style.rawValue).\(colour.id)" }
-    /// In the colour its pictures are drawn in: nothing to change.
-    var isDrawn: Bool { colour.id == style.colours.first?.id }
+    /// In the colour its pictures are drawn in (each of a style's prints is drawn): nothing to change.
+    var isDrawn: Bool { style.prints || colour.id == style.colours.first?.id }
+    /// The pictures drawn for each print (the lid's tall one is its plain one: the biscuit tin's is never drawn tall).
+    static let printed: Set<String> = ["pencilbox-lid.jpg", "pencilbox-lid-tall.jpg", "pencilbox-icon-open.png", "pencilbox-icon-closed.png"]
+    /// A box picture of this look: its style's (PencilBoxStyle.file), or a print's own, its colour after the style
+    /// ("pencilbox-cookie-red-lid.jpg").
+    func file(_ name: String) -> String {
+        guard style.prints, Self.printed.contains(name) else { return style.file(name) }
+        let plain = name == "pencilbox-lid-tall.jpg" ? "pencilbox-lid.jpg" : name
+        return "pencilbox-\(style.rawValue)-\(colour.id)-" + plain.dropFirst("pencilbox-".count)
+    }
     static var stored: PencilBoxLook { PencilBoxLook(id: UserDefaults.standard.string(forKey: key)) }
     /// A style in its last colour (or its first).
     static func remembered(_ style: PencilBoxStyle, defaults: UserDefaults = .standard) -> PencilBoxLook {

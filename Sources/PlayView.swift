@@ -41,16 +41,19 @@ private struct PhoneWindow: Equatable {
 /// Keeps what the console drawn reports of its lower LCD: how wide it is
 /// (LowerScreenWidthKey) and whether it is the phone's own console's
 /// (PhoneConsoleScreensKey). One modifier for the two, in the place of the
-/// one that read the width alone.
+/// one that read the width alone. And whether the console drawn is an
+/// iPad's (PadConsoleKey: no 放大 over it).
 private struct LowerScreenReader: ViewModifier {
     @Binding var width: Double
     @Binding var phoneConsole: Bool
+    @Binding var padConsole: Bool
     func body(content: Content) -> some View {
         // (The bindings themselves in the closures, not this modifier's properties.)
-        let width = $width, phoneConsole = $phoneConsole
+        let width = $width, phoneConsole = $phoneConsole, padConsole = $padConsole
         return content
             .onPreferenceChange(LowerScreenWidthKey.self) { width.wrappedValue = $0 }
             .onPreferenceChange(PhoneConsoleScreensKey.self) { phoneConsole.wrappedValue = $0 }
+            .onPreferenceChange(PadConsoleKey.self) { padConsole.wrappedValue = $0 }
     }
 }
 
@@ -65,18 +68,26 @@ private struct PhoneFramedKeeper: View {
 
 /// What the play view tells the menu and hears from the app, in a small view
 /// of its own (the chain of the play view's body is as long as the compiler
-/// will take): 放大's HOME up (its cursor goes by what it shows), and a Home
-/// Screen quick action tapped while software is up (PS-22).
+/// will take): 放大's HOME up (its cursor goes by what it shows), a Home
+/// Screen quick action tapped while software is up (PS-22), and the menu
+/// bar's 游戏 menu on an iPad (PadMenu; its commands greyed out while no
+/// play view is up).
 private struct PlayListener: View {
     var bigHome: Bool
     var home: ConsoleHomeProgram
     var quickAction: (String) -> Void
+    var menu: (PadMenu) -> Void
     var body: some View {
         Color.clear
             .onChange(of: bigHome, initial: true) { _, up in home.bigCursor = up }
             .onReceive(NotificationCenter.default.publisher(for: .foldArcQuickActionWhilePlaying)) { note in
                 quickAction(note.object as? String ?? "")
             }
+            .onReceive(NotificationCenter.default.publisher(for: PadMenu.note)) { note in
+                if let command = (note.object as? String).flatMap(PadMenu.init(rawValue:)) { menu(command) }
+            }
+            .onAppear { PadMenu.up += 1 }
+            .onDisappear { PadMenu.up = max(0, PadMenu.up - 1) }
     }
 }
 
@@ -217,6 +228,11 @@ struct PlayView: View {
     /// pages and the programs keep the whole display there. Reported with
     /// the width, not told from the mode: see the key.
     @ViewState private var screensArePhoneConsole = false
+    /// The console drawn is an iPad's (PadConsoleKey): no 放大 over it.
+    @ViewState private var padConsoleShown = false
+    /// An iPad: the play view's size (桌面模式's console is laid out in it).
+    @ViewState private var padRoom = CGSize.zero
+    @Environment(\.displayScale) private var displayScale
     private var homeInScreens: Bool { lowerScreenWidth >= HomeMenuModel.minimumScreenWidth && (!screensArePhoneConsole || phoneProgramsInScreens) }
     /// A trial, set only from outside (a launch argument): the phone's
     /// console draws the pages and the programs on its two screens too, as
@@ -227,11 +243,30 @@ struct PlayView: View {
     /// moment before 手柄模式 takes over, the controller across the display.
     /// Not where 掌机模式 · 经典 is the one chosen (PhoneHandheldLook): the
     /// whole folding console on the display then, as before.
-    private var phoneConsole: Bool { deviceLidClosed == nil && windowPhone && phoneLook != PhoneHandheldLook.classic.rawValue }
+    /// On an iPad (PadLayoutGate), in any window: the iPad's console where the
+    /// window has the room (PadPlayLayout), else the phone's where it fits,
+    /// else the controller's — never the folding console's two halves round
+    /// a fold it has not (nor 经典, which is that console; it is not offered
+    /// there).
+    private var phoneConsole: Bool {
+        guard deviceLidClosed == nil else { return false }
+        if PadLayoutGate.allowed { return true }
+        return windowPhone && phoneLook != PhoneHandheldLook.classic.rawValue
+    }
     @AppStorage(PhoneHandheldLook.defaultsKey) private var phoneLook = PhoneHandheldLook.large.rawValue
     /// 12-02 放大, kept for each way of holding (BigScreens): off — the
-    /// console as it is drawn — until its key is pressed.
-    @AppStorage(BigScreens.duoHand.key) private var bigDuoHand = false
+    /// console as it is drawn — until its key is pressed; the Duo held as a
+    /// handheld starts with it on in the drawn looks (BigScreens.isOn).
+    @AppStorage(BigScreens.duoHand.key) private var keptDuoHand = false
+    private var bigDuoHand: Bool { BigScreens.duoHand.isOn(kept: keptDuoHandChoice, drawn: pageStyle.isDrawn) }
+    /// What its key last left it at (nil: never pressed).
+    private var keptDuoHandChoice: Bool? {
+        #if DEBUG
+        // (The tests: the start as it is with nothing kept.)
+        if ProcessInfo.processInfo.arguments.contains("--foldarc-zoom-unset") { return nil }
+        #endif
+        return UserDefaults.standard.object(forKey: BigScreens.duoHand.key) == nil ? nil : keptDuoHand
+    }
     @AppStorage(BigScreens.cover.key) private var bigCover = false
     @AppStorage(BigScreens.phone.key) private var bigPhone = false
     /// The way of holding drawn now, where it has a 放大.
@@ -241,7 +276,10 @@ struct PlayView: View {
         // screens as large as they go: no 放大 there.)
         if showsCover { return playsOnCover && pads.padName == nil ? .cover : nil }
         guard presentedLayout == .handheld else { return nil }
-        if phoneConsole { return windowWide ? nil : .phone }
+        // (Nor on an iPad's console, PadConsoleKey: its screens are already as
+        // large as they go, its HOME in them. Where an iPad's window is too
+        // small for it, the phone's console is drawn, with the phone's 放大.)
+        if phoneConsole { return windowWide || padConsoleShown ? nil : .phone }
         return deviceLidClosed != nil ? .duoHand : nil
     }
     private func isBig(_ pose: BigScreens) -> Bool {
@@ -258,7 +296,7 @@ struct PlayView: View {
         ConsoleHaptics.shared.play(.smallButton, .press)
         withAnimation(.easeInOut(duration: 0.3)) {
             switch pose {
-            case .duoHand: bigDuoHand.toggle()
+            case .duoHand: keptDuoHand = !bigDuoHand
             case .cover: bigCover.toggle()
             case .phone: bigPhone.toggle()
             }
@@ -279,6 +317,13 @@ struct PlayView: View {
     /// It is what is on the display: upright, its lid open, nothing drawn
     /// over the whole display (a page, a program; the menu is on its screens).
     private var phoneConsoleShown: Bool {
+        // (On an iPad: its console in 掌机模式 or 手柄模式 · 经典, held either
+        // way, or the phone's in a narrow window — what each reports.)
+        if PadLayoutGate.allowed {
+            let shown = layer
+            let screens = shown == Layer.none || (layerInScreens && shown != Layer.program(ConsoleApp.tinBox))
+            return (padConsoleShown || screensArePhoneConsole) && !lidClosed && screens
+        }
         guard phoneConsoleUp, !lidClosed, !windowWide else { return false }
         let shown = layer
         return shown == Layer.none || (layerInScreens && shown != Layer.program(ConsoleApp.tinBox))
@@ -325,6 +370,8 @@ struct PlayView: View {
     /// kept aside meanwhile (gone when the time is over or it is used).
     @ViewState private var undoTask: Task<Void, Never>?
     @ViewState private var undoFile: URL?
+    /// Round 34: HOME's 截图 on its way into Photos (one at a time).
+    @ViewState private var takingScreenshot = false
     /// PS-13: this play view is counted among those up (once, whatever
     /// SwiftUI calls).
     @ViewState private var countedUp = false
@@ -636,7 +683,7 @@ struct PlayView: View {
         // The system keyboard (a name typed in 系统设置) comes up over the
         // console; the console stays where it is.
         .ignoresSafeArea(.keyboard)
-        .modifier(LowerScreenReader(width: $lowerScreenWidth, phoneConsole: $screensArePhoneConsole))
+        .modifier(LowerScreenReader(width: $lowerScreenWidth, phoneConsole: $screensArePhoneConsole, padConsole: $padConsoleShown))
         // After a lid close or open, black until the display has settled: the
         // casing or the handheld then comes up from black, like a screen
         // turning on, and a turn the system still makes during the swap is
@@ -702,13 +749,17 @@ struct PlayView: View {
                         if windowPhone != now.console { windowPhone = now.console }
                         if phoneDisplay != now.display { phoneDisplay = now.display }
                     }
+                    // (An iPad: the room 桌面模式's console has, tabletopWidth.)
+                    .onChange(of: proxy.size, initial: true) { _, now in
+                        if PadLayoutGate.allowed, padRoom != now { padRoom = now }
+                    }
                 // For the library coming back (ConsoleStage.phoneFramed):
                 // the phone's own console is what is up — its console then
                 // starts from that console's framing, the upper screens one
                 // on the other. (Its own small view: the chain of this
                 // view's body is as long as the compiler will take.)
                 PhoneFramedKeeper(up: phoneConsoleShown)
-                PlayListener(bigHome: bigHomeUp, home: homeProgram, quickAction: quickActionWhilePlaying)
+                PlayListener(bigHome: bigHomeUp, home: homeProgram, quickAction: quickActionWhilePlaying, menu: padMenu)
             }
             .allowsHitTesting(false).accessibilityHidden(true)
         }
@@ -733,6 +784,14 @@ struct PlayView: View {
         .overlay(alignment: .top) {
             #if DEBUG
             if traceOverlay { TraceOverlay().padding(.top, 40) }
+            // Round 34: what 连发 last did, for the UI tests (DemoSession.turboTrace).
+            if !session.turboTrace.isEmpty {
+                Color.clear.frame(width: 1, height: 1)
+                    .accessibilityElement()
+                    .accessibilityLabel(session.turboTrace)
+                    .accessibilityIdentifier("debug-turbo")
+                    .allowsHitTesting(false)
+            }
             #endif
         }
         #endif
@@ -1045,7 +1104,7 @@ struct PlayView: View {
             HardwareConsole(session: session, finish: finish.innerShell, outer: finish, lidTilt: lidTilt,
                             hinge: HingeControl(tilt: $lidTilt, shut: deviceLidClosed == nil ? { previewClosed = true } : nil, haptics: haptics),
                             brightness: shownBrightness, haptics: haptics, showHome: toggleHome, showHelp: openHelp, showPower: openPower)
-                .frame(maxWidth: 720)
+                .frame(maxWidth: tabletopWidth)
                 .padding(.horizontal, 14)
             // The shoulder buttons stay with the console (not at the bottom
             // edge with a gap above them on a tall phone).
@@ -1062,6 +1121,14 @@ struct PlayView: View {
         }
     }
 
+    /// 桌面模式's console at most 720 wide on a phone; on an iPad as wide as
+    /// the window lets it be under the title and over the shoulder keys, its
+    /// pictures at whole pixels (PadScreens.tabletopWidth).
+    private var tabletopWidth: Double {
+        guard PadLayoutGate.allowed, padRoom.width > 0 else { return 720 }
+        let room = CGSize(width: padRoom.width - 28, height: padRoom.height - 196)
+        return max(320, PadScreens.tabletopWidth(room: room, displayScale: Double(displayScale)))
+    }
     /// A title line. Everything else (the library, the settings) is in HOME,
     /// behind the console's own key (round 17).
     private var tabletopBar: some View {
@@ -1224,6 +1291,23 @@ struct PlayView: View {
             ? String(localized: "「\(current)」已经开着了")
             : String(localized: "要先关闭「\(current)」，才能开「\(wanted)」")
         if layer == .none, !asleep, !poweringOff { openHome() }
+    }
+    /// The menu bar's 游戏 menu on an iPad (PadMenu): HOME as its key does;
+    /// 保存进度 and 读取进度 as HOME's small icons do (the menu over the
+    /// software, what they did said on the upper screen, 撤销 offered);
+    /// 关闭软件 asks first over HOME, as HOME's own does (the demo goes back
+    /// to the library, as its 返回游戏库). Nothing over a program or a page.
+    private func padMenu(_ command: PadMenu) {
+        guard app == nil, !coverOnly, !asleep, !poweringOff, onScreen else { return }
+        if command == .home { toggleHome(); return }
+        guard layer == Layer.none || layer == Layer.menu else { return }
+        if command == .close, game == nil { resumeAfterMenu = false; closeHome(); closeSoftware(); return }
+        if layer == Layer.none { openHome() }
+        switch command {
+        case .save: useShortcut(.save)
+        case .load: useShortcut(.load)
+        default: confirmingClose = true
+        }
     }
     /// PS-13: this play view's reason to keep the iPhone awake (another one
     /// coming up has its own).
@@ -1403,7 +1487,9 @@ struct PlayView: View {
     /// an engine configuration change and a media-services reset
     /// (AzaharSession.debugSimulateAudio); `VC<input>` presses an input of the
     /// hidden virtual controller made by `--foldarc-virtual-controller`
-    /// (GameControllerInput.debugVirtualInput).
+    /// (GameControllerInput.debugVirtualInput); `KB<hex>` a key of a keyboard
+    /// by its HID usage, `KB<hex>+` holds it and `KB<hex>-` lets it up
+    /// (GameControllerInput.debugKeyboardInput).
     private func runCoreInputSelfTestIfRequested() {
         let args = ProcessInfo.processInfo.arguments
         guard args.contains("--foldarc-core-input-test") else { return }
@@ -1467,6 +1553,10 @@ struct PlayView: View {
                 #if os(iOS)
                 schedule(at, "virtual controller \(token.dropFirst(2))") { GameControllerInput.shared.debugVirtualInput(String(token.dropFirst(2))) }
                 #endif
+                continue
+            }
+            if token.hasPrefix("KB") {
+                schedule(at, "keyboard \(token.dropFirst(2))") { GameControllerInput.shared.debugKeyboardInput(String(token.dropFirst(2))) }
                 continue
             }
             if token == "RESTART" {
@@ -1775,6 +1865,57 @@ struct PlayView: View {
             homeProgram.speed = core.speed
             homeProgram.reopen(shortcut: .speed)
             ConsoleSounds.shared.play(core.speed > 1 ? .select : .back)
+        // Round 34: 截图 — what it says is the status line on the upper
+        // screen with the software, as a save's: the cursor onto its tile.
+        case .screenshot:
+            homeProgram.reopen(selecting: .card)
+            takeScreenshot()
+        }
+    }
+    /// Round 34: HOME's 截图 — the suspended software's two screens (the
+    /// core's frames, the demo's drawn), the upper over the lower, as one PNG
+    /// into the Photos of the iPhone or iPad, as the camera's pictures go
+    /// (SystemPhotos: add only, the system asks the first time). Nothing is
+    /// kept on the console. A test run (`--foldarc-no-photos`) keeps the PNG
+    /// in Documents/FoldArcTrace instead, for the run to look at.
+    private func takeScreenshot() {
+        guard !takingScreenshot else { return }
+        guard let frames = lastFrames(), let picture = ScreenShot.compose(top: frames.top, bottom: frames.bottom),
+              let png = ScreenShot.png(picture) else {
+            ConsoleHaptics.shared.play(.sliderStop, .press)
+            session.status = String(localized: "截图没做成：现在没有画面")
+            NSLog("[home] 截图: no picture")
+            return
+        }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(ScreenShot.fileName(Date()))
+        do { try png.write(to: file, options: .atomic) } catch {
+            ConsoleHaptics.shared.play(.sliderStop, .press)
+            session.status = String(localized: "截图没做成：\(error.localizedDescription)")
+            return
+        }
+        takingScreenshot = true
+        ConsoleSounds.shared.play(.shutter)
+        ConsoleHaptics.shared.play(.smallButton, .press)
+        session.status = String(localized: "正在把截图存到「照片」…")
+        Task { @MainActor in
+            let outcome = await SystemPhotos.add(file)
+            takingScreenshot = false
+            switch outcome {
+            case .added: session.status = String(localized: "截图已存到「照片」")
+            case .notAllowed: session.status = String(localized: "没有存：Zero EMU 不能往「照片」里添加（设置 › Zero EMU › 照片）")
+            case .failed(let reason): session.status = String(localized: "没能存到「照片」：\(reason)")
+            case .off:
+                session.status = String(localized: "截图：测试运行，没有存到「照片」")
+                #if DEBUG
+                let kept = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                    .appendingPathComponent("FoldArcTrace", isDirectory: true)
+                try? FileManager.default.createDirectory(at: kept, withIntermediateDirectories: true)
+                try? FileManager.default.removeItem(at: kept.appendingPathComponent("screenshot-test.png"))
+                try? FileManager.default.copyItem(at: file, to: kept.appendingPathComponent("screenshot-test.png"))
+                #endif
+            }
+            try? FileManager.default.removeItem(at: file)
+            NSLog("[home] 截图 %ldx%ld (%ld bytes): %@", picture.width, picture.height, png.count, String(describing: outcome))
         }
     }
     /// One of HOME's pages back to the menu it was opened from, the cursor
@@ -1841,7 +1982,7 @@ struct PlayView: View {
     /// 掌机模式 on an iPhone with no hinge, upright: the console laid out for
     /// a phone, or 放大 (12-02).
     private var phoneGame: some View {
-        ScreenZoomHost(big: bigPhone, enabled: !bigHomeUp && !windowWide, toggle: { toggleBig(.phone) }) {
+        ScreenZoomHost(big: bigPhone, enabled: !bigHomeUp && !windowWide && !padConsoleShown, toggle: { toggleBig(.phone) }) {
             ControllerModeView(session: session, finish: finish.innerShell, outer: finish, brightness: shownBrightness, haptics: haptics,
                                showHome: toggleHome, showPower: openPower, console: true, big: bigPhone ? .phone : nil)
         }
@@ -2230,7 +2371,7 @@ struct PlayView: View {
         ConsoleAppContext(games: appGames, remove: appRemove, session: session,
                           testFiles: appTestFiles, launchTestFile: appLaunchTestFile,
                           suspended: app == nil ? suspendedCard.title : nil, suspendedID: suspendedRecord?.id,
-                          play: playModeContext, phoneLooks: deviceLidClosed == nil && phoneDisplay)
+                          play: playModeContext, phoneLooks: deviceLidClosed == nil && phoneDisplay && !PadLayoutGate.allowed)
     }
     /// A controller came or went (round 31, 接手柄自动换模式): 手柄模式 while
     /// it is there (not over TV模式, which has the iPhone as the controller
@@ -2419,9 +2560,10 @@ enum PlayControls {
                                        ("L · ZL / R · ZR", String(localized: "信标向左 / 向右微调")), ("START / SELECT", String(localized: "游戏暂停继续 / 切换下屏坐标")),
                                        ("HOME / POWER", String(localized: "暂停菜单 / 保存演示进度并回到游戏库（按一下就走；下次开演示从头开始，存下的进度在 HOME 的「读取进度」里读回）")),
                                        (String(localized: "3D 滑块"), String(localized: "推上去，星空分成红蓝两层：戴红蓝眼镜能看到深度；拉到底是 OFF")),
-                                       ("MIC", String(localized: "按住它，或者对着 iPhone 的麦克风吹气：把飞船吹向上方")),
+                                       ("MIC", PadLayoutGate.says(String(localized: "按住它，或者对着 iPad 的麦克风吹气：把飞船吹向上方"), else: String(localized: "按住它，或者对着 iPhone 的麦克风吹气：把飞船吹向上方"))),
                                        (String(localized: "铰链（桌面模式）"), String(localized: "拖动开合上盖，轻点在打开和微合之间切换；合到底就休眠，从下沿往上推打开")),
-                                       (String(localized: "外接手柄"), controllerHelp)]
+                                       (String(localized: "外接手柄"), controllerHelp),
+                                       (String(localized: "外接键盘"), keyboardHelp)]
     static let game: [(String, String)] = [(String(localized: "摇杆 / 十字键"), String(localized: "方向输入；摇杆是模拟的，推得越远输入越大")),
                                        (String(localized: "下屏"), String(localized: "掌机的触摸屏：直接点按或拖动")),
                                        ("A / B / X / Y", String(localized: "动作键")),
@@ -2431,10 +2573,13 @@ enum PlayControls {
                                        ("HOME", String(localized: "暂停并打开主菜单（和游戏库里掌机上的是同一个）：第一个图标是正在玩的软件，继续游戏或关闭软件；上面一排小图标是保存进度、读取进度、游戏笔记、屏幕亮度；相机、相册、设置、游戏记录、主题、说明书、游玩模式暂停时也能开，HOME 回来（导入在游戏库里）；游戏笔记能把暂停的画面放到纸上")),
                                        ("POWER", String(localized: "保存进度并回到游戏库，按一下就走；下次在游戏库里「继续上次」接着玩，存档位里的即时存档不会被换掉。不保存就关闭用 HOME 里的「关闭软件」")),
                                        (String(localized: "3D 滑块"), String(localized: "游戏读到的 3D 滑块位置；推上去时画面变成红蓝 3D（戴红蓝眼镜看），拉到底是 OFF")),
-                                       ("MIC", String(localized: "要吹气的游戏：对着 iPhone 吹气（麦克风在 USB-C 口旁边），或者按住 MIC；游戏开始听的时候，有箭头指着掌机上的 MIC。Zero EMU 只听有没有在吹，不录音")),
+                                       ("MIC", PadLayoutGate.says(String(localized: "要吹气的游戏：对着 iPad 吹气，或者按住 MIC；游戏开始听的时候，有箭头指着掌机上的 MIC。Zero EMU 只听有没有在吹，不录音"), else: String(localized: "要吹气的游戏：对着 iPhone 吹气（麦克风在 USB-C 口旁边），或者按住 MIC；游戏开始听的时候，有箭头指着掌机上的 MIC。Zero EMU 只听有没有在吹，不录音"))),
                                        (String(localized: "铰链（桌面模式）"), String(localized: "拖动开合上盖，轻点在打开和微合之间切换；合到底就休眠")),
-                                       (String(localized: "外接手柄"), controllerHelp)]
-    static let controllerHelp = String(localized: "A B X Y 默认按位置对应（右 A、下 B、上 X、左 Y），可以在 系统设置 › 其他设置 › 手柄 换成按字母（Xbox 手柄上印着 A 的键就是 A），或一个个改；L / R 肩键，ZL / ZR 扳机；左摇杆就是掌机的摇杆，右摇杆就是小摇杆；Menu = START，Options = SELECT；Home 键（系统不占用它时）打开 HOME，再按继续。接上手柄会自动换到手柄模式（两块屏放大，屏幕上不再有按键），拔掉换回原来的模式，也可以在「手柄」里关掉")
+                                       (String(localized: "外接手柄"), controllerHelp),
+                                       (String(localized: "外接键盘"), keyboardHelp)]
+    static let controllerHelp = String(localized: "A B X Y 默认按位置对应（右 A、下 B、上 X、左 Y），可以在 系统设置 › 其他设置 › 手柄 换成按字母（Xbox 手柄上印着 A 的键就是 A），或一个个改；L / R 肩键，ZL / ZR 扳机；左摇杆就是掌机的摇杆，右摇杆就是小摇杆；Menu = START，Options = SELECT；Home 键（系统不占用它时）打开 HOME，再按继续。接上手柄会自动换到手柄模式（两块屏放大，屏幕上不再有按键），拔掉换回原来的模式，也可以在「手柄」里关掉。连发在 系统设置 › 其他设置 › 手柄 › 连发：A B X Y L R ZL ZR 各自开关，按住就一下一下连着按，屏幕上的键、键盘也一样")
+    /// Round 34: a hardware keyboard (KeyboardLayout.standard).
+    static let keyboardHelp = String(localized: "接上键盘（妙控键盘、蓝牙或有线键盘）就能当手柄玩，屏幕上的按键照样能按。默认 W A S D 是摇杆，方向键是十字键；I J K L 是 X Y B A（和掌机上一样：上 X、左 Y、下 B、右 A）；Q / E 是 L / R，Z / C 是 ZL / ZR；回车是 START，右 Shift 是 SELECT；小摇杆没有键，可以自己给。Esc 打开 HOME，再按继续。每个键都能在 系统设置 › 其他设置 › 手柄 › 键盘 里改。按着 ⌘ 的组合键不传给游戏（⌘S 保存进度、⌘L 读取进度、⌘W 关闭软件）；在输入框里打字时键盘也不传给游戏。玩着的时候键盘断了，游戏会暂停。连发（系统设置 › 其他设置 › 手柄 › 连发）对键盘也管用。")
 }
 
 struct ShoulderControl: View {
@@ -2443,6 +2588,10 @@ struct ShoulderControl: View {
     var press: (PadButton, Bool) -> Void
     var width = 50.0
     var height = 36.0
+    /// Round 34: a key drawn lower than this takes touches this tall, half
+    /// the difference above it and half below; it is drawn, and laid out, at
+    /// its own size (the phone's 66 × 40 keys: 44, as a thumb wants).
+    var touchHeight = 0.0
     @GestureState private var held = false
     /// 手柄样式 圆润: a tab of the casing's own plastic; `hanging`
     /// rounds only its lower corners (it hangs under the touch screen).
@@ -2453,22 +2602,30 @@ struct ShoulderControl: View {
     // 11-07: MicPointer keeps its arrow and words off it.
     var body: some View { obstacleBody.micPointerObstacle() }
     @ViewBuilder private var obstacleBody: some View {
+        let reach = max(0, (touchHeight - height) / 2)
         face
             .frame(width: width, height: height)
+            // (The touch area round it, the layout given the key's own height back: below.)
+            .padding(.vertical, reach)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).updating($held) { _, state, _ in state = true })
             .onChange(of: held) { _, down in
                 press(key, down)
+                #if DEBUG
+                NSLog("[keys] %@ %@", key.rawValue, down ? "down" : "up")
+                #endif
                 // L and R are long levers (deeper); ZL and ZR small switches.
                 ConsoleHaptics.shared.play(key == .l || key == .r ? .shoulder : .trigger, down ? .press : .release, enabled: haptics)
             }
             .onDisappear { press(key, false) }
             // One element whatever the face is drawn with (圆润's plastic and
             // letters spread the label over their parts, none of them
-            // pressable: 1690, the four shoulder keys held across).
+            // pressable: 1690, the four shoulder keys held across); its frame
+            // is where it takes a touch.
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(key.rawValue.uppercased()) 肩键").accessibilityAddTraits(.isButton)
             .accessibilityAction { press(key, true); press(key, false) }
+            .padding(.vertical, -reach)
     }
     @ViewBuilder private var face: some View {
         if style.isDrawn {

@@ -281,7 +281,13 @@ final class CurtainUIView: UIView {
         guard let window, let shot = window.snapshotView(afterScreenUpdates: false) else { return false }
         dropPicture()
         stamp += 1
-        if phone, window.bounds.height > 0, PhoneConsoleLayout.suits(window.bounds.size) {
+        let insets = window.safeAreaInsets
+        if phone, window.bounds.height > 0,
+           let upper = PadLayoutGate.upperScreen(size: window.bounds.size, top: Double(insets.top), bottom: Double(insets.bottom),
+                                                 leading: Double(insets.left), trailing: Double(insets.right)) {
+            // (An iPad: about the upper screen its console has in this window, PadLayoutGate.)
+            shot.layer.anchorPoint = CGPoint(x: upper.midX / window.bounds.width, y: upper.midY / window.bounds.height)
+        } else if phone, window.bounds.height > 0, PhoneConsoleLayout.suits(window.bounds.size) {
             let console = PhoneConsoleLayout.calculate(size: window.bounds.size, top: Double(window.safeAreaInsets.top), bottom: Double(window.safeAreaInsets.bottom))
             // (Before the frame is set: the frame then places the picture as before.)
             shot.layer.anchorPoint = CGPoint(x: 0.5, y: console.upper.midY / window.bounds.height)
@@ -675,6 +681,41 @@ final class TouchProbeWindow: UIWindow {
         CoverOrientationPolicy.shared.mask(for: window)
     }
     func applicationWillTerminate(_ application: UIApplication) { LastRun.end() }
+
+    // MARK: The menu bar (an iPad)
+
+    /// An iPad's menu bar: a 游戏 menu after 显示 (HOME, 保存进度, 读取进度, 关闭软件, with their keys),
+    /// and no 新建窗口 (one console runs at a time: a second window is closed again as it comes,
+    /// FoldArcSceneDelegate.install). A phone has no menu bar: its keyboard's Esc, ⌘S, ⌘L and ⌘W are taken by
+    /// GameControllerInput (round 34), which sends them as the menu does.
+    override func buildMenu(with builder: any UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        guard PadLayoutGate.isPad, builder.system == .main else { return }
+        let game = UIMenu(title: String(localized: "游戏"), identifier: UIMenu.Identifier("com.foldarc.menu.game"), children: Self.gameCommands)
+        builder.insertSibling(game, afterMenu: .view)
+        // (新建窗口 is in the New item menu: UIMenuNewItem, iOS 26, in place of UIMenuNewScene)
+        builder.remove(menu: .newItem)
+    }
+    /// The 游戏 menu's commands with their keys: Esc HOME, ⌘S, ⌘L, ⌘W.
+    private static var gameCommands: [UIKeyCommand] {
+        PadMenu.allCases.map { command in
+            UIKeyCommand(title: command.title, action: #selector(FoldArcAppDelegate.padMenuCommand(_:)), input: command.input,
+                         modifierFlags: command == .home ? [] : .command, propertyList: command.rawValue)
+        }
+    }
+    /// One of the 游戏 menu's commands: to the play view that is up (PlayListener).
+    @objc func padMenuCommand(_ sender: UICommand) {
+        guard let raw = sender.propertyList as? String, let command = PadMenu(rawValue: raw) else { return }
+        #if DEBUG
+        NSLog("[menu] %@ (%@)", raw, PadMenu.playing ? "a play view is up" : "no play view")
+        #endif
+        command.send()
+    }
+    /// The 游戏 menu greyed out while no software is up.
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(padMenuCommand(_:)) { return PadMenu.playing }
+        return super.canPerformAction(action, withSender: sender)
+    }
 }
 
 @MainActor final class FoldArcSceneDelegate: UIResponder, UIWindowSceneDelegate {
@@ -699,6 +740,8 @@ final class TouchProbeWindow: UIWindow {
     func install(in scene: UIScene, urls: [URL]) {
         ExternalDocumentInbox.shared.receive(urls)
         guard window == nil, let windowScene = scene as? UIWindowScene else { return }
+        // Whether this is an iPad (PadLayoutGate: the iPad's layouts may be drawn), before any view.
+        PadLayoutGate.learnDevice()
         // A second window of the app: the iPhone Duo's inner display opens
         // one beside the first for an app whose scene manifest allows several
         // (the generated one does). One console runs at a time — every
@@ -721,6 +764,8 @@ final class TouchProbeWindow: UIWindow {
             DisplayRoleMonitor.shared.launchedOnCover = true
             OrientationTrace.shared.event("scene created on the cover display")
         }
+        // An iPad: the least window asked for (PadWindow; nothing on a phone).
+        PadWindow.prefer(windowScene)
         #if DEBUG
         let window: UIWindow = TouchProbeWindow(windowScene: windowScene)
         #else
@@ -729,7 +774,7 @@ final class TouchProbeWindow: UIWindow {
         window.backgroundColor = UIColor(SplashView.background)
         // (The keyboard of the look stored, before any text field is shown.)
         KeyboardLook.follow(AppStyle.stored)
-        window.rootViewController = FoldArcRootController(rootView: AnyView(LibraryView().preferredColorScheme(.dark)))
+        window.rootViewController = FoldArcRootController(rootView: AnyView(PadWindowPreview { LibraryView().preferredColorScheme(.dark) }))
         self.window = window
         window.makeKeyAndVisible()
         OrientationTrace.shared.event("scene window installed io=\(OrientationFormat.orientation(windowScene.effectiveGeometry.interfaceOrientation)) screen=\(OrientationFormat.screen(windowScene.screen))")
@@ -2331,7 +2376,10 @@ struct LibraryView: View {
         withAnimation(.easeOut(duration: LibraryView.splashFade)) { showingSplash = false }
         #endif
         #if os(iOS)
-        if !showingDemo { CoverOrientationPolicy.shared.endLaunchHold() }
+        // An iPad: the hold ends here whatever comes up, the demo too. Play there takes no lease (the lease is a
+        // Duo's, CoverOrientationLock), so a hold kept for the demo stayed until the library was shown, and the
+        // console did not turn with the iPad.
+        if !showingDemo || PadLayoutGate.isPad { CoverOrientationPolicy.shared.endLaunchHold() }
         // The demo is up and the library is not built yet (round 22): a
         // console is built once out of sight while the fade runs, so the
         // first trip to the library finds RealityKit started and the faces

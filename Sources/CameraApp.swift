@@ -132,6 +132,12 @@ struct CameraFailure: Error, Sendable { var message: String }
     }
 }
 
+/// A picture or a video a camera kept: its count on that camera (from 1) and its file.
+struct CameraKept: Equatable {
+    let serial: Int
+    let url: URL
+}
+
 @MainActor final class CameraAppModel: ObservableObject {
     enum Phase: Equatable { case closed, starting, live, album, denied, failed(String) }
     /// 合体: the outer camera's picture first, then the inner one's.
@@ -193,6 +199,11 @@ struct CameraFailure: Error, Sendable { var message: String }
     /// taken, offered for a few seconds as 编辑这张 on the camera's touch
     /// screen (taken and then decorated, as at a photo-sticker booth).
     @Published private(set) var justTaken: URL?
+    /// The picture or video this camera kept last, and how many it has kept: the backs that push a print out
+    /// (the till's slip, the instant card's slot, the booth's sheet) answer only this. The newest picture also
+    /// changes when the album is read after the camera is live, or when one is deleted, with nothing taken.
+    @Published private(set) var lastKept: CameraKept?
+    private var keptCount = 0
     /// The editor was opened from the camera (编辑这张): leaving it goes back
     /// to taking pictures.
     private var doodleFromCamera = false
@@ -726,7 +737,7 @@ struct CameraFailure: Error, Sendable { var message: String }
                     self.feed.start(side: self.side)
                 } else {
                     NSLog("[camera] still no picture: said to have failed")
-                    self.phase = .failed(String(localized: "相机没有启动起来。退出相机再打开试试；还不行就重启 iPhone。"))
+                    self.phase = .failed(PadLayoutGate.says(String(localized: "相机没有启动起来。退出相机再打开试试；还不行就重启 iPad。"), else: String(localized: "相机没有启动起来。退出相机再打开试试；还不行就重启 iPhone。")))
                 }
             }
         }
@@ -857,8 +868,8 @@ struct CameraFailure: Error, Sendable { var message: String }
     /// view of the iPhone stopped, the camera worked.
     static func blankWording(_ message: String, captured: Bool) -> String {
         guard message.hasPrefix("摄像头没有送来画面") else { return message }
-        if captured { return String(localized: "屏幕正在被录制或远程查看\n这时 iPhone 会清空相机画面，停掉就有了") }
-        return String(localized: "摄像头没有送来画面\n电脑在远程查看这台 iPhone 时会这样（右上角紫色图标，点它停掉）；不是的话重启 iPhone")
+        if captured { return PadLayoutGate.says(String(localized: "屏幕正在被录制或远程查看\n这时 iPad 会清空相机画面，停掉就有了"), else: String(localized: "屏幕正在被录制或远程查看\n这时 iPhone 会清空相机画面，停掉就有了")) }
+        return PadLayoutGate.says(String(localized: "摄像头没有送来画面\n电脑在远程查看这台 iPad 时会这样（右上角紫色图标，点它停掉）；不是的话重启 iPad"), else: String(localized: "摄像头没有送来画面\n电脑在远程查看这台 iPhone 时会这样（右上角紫色图标，点它停掉）；不是的话重启 iPhone"))
     }
 
     /// Round 32 (相机控制): a capture key let go — the Camera Control, a
@@ -1020,6 +1031,8 @@ struct CameraFailure: Error, Sendable { var message: String }
             // the iPhone's Photos) until the roll is developed.
             let onRoll = film && keepOnRoll(url)
             if instant { pendingPrint = url; pendingPrintAt = Date() }
+            // (A frame on the roll is not in the album: nothing comes out for it.)
+            if !onRoll { noteKept(url) }
             refreshPhotos()
             let said = onRoll ? String(localized: "第 \(rollFrames.count) 格 · 冲洗之后才看得到")
                 : (note.map { String(localized: "不可思议：变成了「\($0)」 · ") } ?? "") + String(localized: "已保存 \(url.lastPathComponent)")
@@ -1226,6 +1239,7 @@ struct CameraFailure: Error, Sendable { var message: String }
         switch outcome {
         case .success(let url):
             NSLog("[camera] video saved %@/%@", url.deletingLastPathComponent().lastPathComponent, url.lastPathComponent)
+            noteKept(url)
             refreshPhotos()
             let said = note + String(localized: "已保存 \(url.lastPathComponent)")
             report(said, kept: true)
@@ -2480,6 +2494,17 @@ struct CameraFailure: Error, Sendable { var message: String }
         doodleFromCamera = false
         closeAlbum()
     }
+    /// A picture or a video kept by this camera (before the album is read again with it in).
+    private func noteKept(_ url: URL) {
+        keptCount += 1
+        lastKept = CameraKept(serial: keptCount, url: url)
+    }
+    /// `url`, the newest picture now, is one this camera kept after the one a view saw last (`seen`): its
+    /// count, or nil (the album read, a picture deleted, one kept by another camera).
+    func justKept(_ url: URL, since seen: Int) -> Int? {
+        guard let kept = lastKept, kept.url == url, kept.serial > seen else { return nil }
+        return kept.serial
+    }
     /// The picture just taken is offered as 编辑这张 for a few seconds.
     private func offerEdit(_ url: URL) {
         justTakenStamp += 1
@@ -2583,10 +2608,10 @@ struct CameraTopScreen: View {
                     // the key is here, under the words.)
                     if model.deck == .screens {
                         CameraNotice(symbol: "camera.fill", title: String(localized: "Zero EMU 没有使用相机的权限"),
-                                     detail: String(localized: "到 iPhone 的 设置 › Zero EMU 打开「相机」，或点下屏的「打开设置」。"), s: s)
+                                     detail: PadLayoutGate.says(String(localized: "到 iPad 的 设置 › Zero EMU 打开「相机」，或点下屏的「打开设置」。"), else: String(localized: "到 iPhone 的 设置 › Zero EMU 打开「相机」，或点下屏的「打开设置」。")), s: s)
                     } else {
                         CameraNotice(symbol: "camera.fill", title: String(localized: "Zero EMU 没有使用相机的权限"),
-                                     detail: String(localized: "到 iPhone 的 设置 › Zero EMU 打开「相机」，或点下面的「打开设置」。"), s: s,
+                                     detail: PadLayoutGate.says(String(localized: "到 iPad 的 设置 › Zero EMU 打开「相机」，或点下面的「打开设置」。"), else: String(localized: "到 iPhone 的 设置 › Zero EMU 打开「相机」，或点下面的「打开设置」。")), s: s,
                                      button: (String(localized: "打开设置"), { model.openSystemSettings() }))
                     }
                 case .failed(let message):
@@ -2839,7 +2864,7 @@ private struct CameraLiveTop: View {
                 if model.lens == .sparkle {
                     // (11-23: only on a new console, the first time 闪闪 is chosen)
                     OnceHintView("sparkle") {
-                        chip(mic.access == .granted || mic.access == .unknown ? String(localized: "对着 iPhone 吹气") : String(localized: "按住 MIC 吹气"), symbol: "wind")
+                        chip(mic.access == .granted || mic.access == .unknown ? PadLayoutGate.says(String(localized: "对着 iPad 吹气"), else: String(localized: "对着 iPhone 吹气")) : String(localized: "按住 MIC 吹气"), symbol: "wind")
                             .accessibilityIdentifier("camera-sparkle-hint")
                     }
                 }
@@ -3016,8 +3041,8 @@ private struct CameraAlbumTop: View {
                 } else if model.photos.isEmpty {
                     CameraNotice(symbol: "photo.on.rectangle", title: String(localized: "还没有照片"),
                                  // (I-30: 导入, beside it in the bar, said too.)
-                                 detail: model.albumOnly ? String(localized: "主菜单的「相机」拍一张，或点「导入」从 iPhone 的「照片」里挑一张，就会在这里。")
-                                     : String(localized: "回到拍照拍一张，或点「导入」从 iPhone 的「照片」里挑一张，就会在这里。"), s: s)
+                                 detail: model.albumOnly ? PadLayoutGate.says(String(localized: "主菜单的「相机」拍一张，或点「导入」从 iPad 的「照片」里挑一张，就会在这里。"), else: String(localized: "主菜单的「相机」拍一张，或点「导入」从 iPhone 的「照片」里挑一张，就会在这里。"))
+                                     : PadLayoutGate.says(String(localized: "回到拍照拍一张，或点「导入」从 iPad 的「照片」里挑一张，就会在这里。"), else: String(localized: "回到拍照拍一张，或点「导入」从 iPhone 的「照片」里挑一张，就会在这里。")), s: s)
                 } else {
                     if let image = model.albumImage {
                         Image(decorative: image, scale: 1).resizable().interpolation(.none).scaledToFit()
@@ -6514,6 +6539,8 @@ private struct InstantSlot: View {
     /// How far the print is out (0: all of it inside), and how blank it still is.
     @State private var out: CGFloat = 1
     @State private var blank: Double = 0
+    /// The last of the camera's kept pictures this slot has pushed out (or had when it came).
+    @State private var keptSeen = 0
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
@@ -6549,13 +6576,17 @@ private struct InstantSlot: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .onAppear { if let latest { thumbnails.request(latest.url) } }
+            .onAppear {
+                keptSeen = model.lastKept?.serial ?? 0
+                if let latest { thumbnails.request(latest.url) }
+            }
             .onChange(of: model.photos.first?.url) { old, url in
                 guard let url else { return }
                 thumbnails.request(url)
-                // (Only a picture just taken comes out of the slot: one more
-                // than there was.)
-                guard old != url, model.phase == .live else { return }
+                // (Only a picture just taken comes out of the slot: the one the
+                // camera kept, not the newest of the album read after it was live.)
+                guard old != url, model.phase == .live, let kept = model.justKept(url, since: keptSeen) else { return }
+                keptSeen = kept
                 var still = Transaction()
                 still.disablesAnimations = true
                 withTransaction(still) { out = 0; blank = 1 }
@@ -19970,6 +20001,8 @@ private struct BoothOutlet: View {
     var size: CGSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var out: CGFloat = 0
+    /// The last of the camera's kept pictures pushed out here (or there when it came).
+    @State private var keptSeen = 0
     var body: some View {
         let latest = model.photos.first
         let image: CGImage? = latest.flatMap { thumbnails.images[$0.url] }
@@ -19978,12 +20011,17 @@ private struct BoothOutlet: View {
             .accessibilityLabel(CameraShellSkin.booth.albumTitle)
             .accessibilityValue(String(localized: "\(model.photos.count) 张"))
             .accessibilityIdentifier("camera-deck-album")
-            .onAppear { if let latest { thumbnails.request(latest.url) } }
+            .onAppear {
+                keptSeen = model.lastKept?.serial ?? 0
+                if let latest { thumbnails.request(latest.url) }
+            }
             .onChange(of: model.photos.first?.url) { old, url in
                 guard let url else { return }
                 thumbnails.request(url)
-                // (Only a picture just taken comes out: one more than there was.)
-                guard old != url, model.phase == .live else { return }
+                // (Only a picture just taken comes out: the one the camera kept,
+                // not the newest of the album read after it was live.)
+                guard old != url, model.phase == .live, let kept = model.justKept(url, since: keptSeen) else { return }
+                keptSeen = kept
                 ConsoleSounds.shared.play(.instantEject, scale: 0.6)
                 guard !reduceMotion else { return }
                 var still = Transaction()
@@ -33876,6 +33914,10 @@ private struct RegisterPrinter: View {
     @State private var tearing = false
     /// Which slip a step waited for belongs to.
     @State private var serial = 0
+    /// The last of the camera's kept pictures printed here (or there when the printer came): the album read
+    /// after the camera is live, or a picture deleted, makes the newest another with nothing taken — no slip
+    /// for that (it would put a new coat over one scratched off).
+    @State private var keptSeen = 0
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -33885,8 +33927,11 @@ private struct RegisterPrinter: View {
                 .position(layout.lamp)
         }
         .frame(width: layout.canvas.width, height: layout.canvas.height, alignment: .topLeading)
+        .onAppear { keptSeen = model.lastKept?.serial ?? 0 }
         .onChange(of: model.photos.first?.url) { old, url in
-            guard let url, old != url, model.phase == .live, let newest = model.photos.first, newest.url == url, !newest.isVideo else { return }
+            guard let url, old != url, model.phase == .live, let newest = model.photos.first, newest.url == url, !newest.isVideo,
+                  let kept = model.justKept(url, since: keptSeen) else { return }
+            keptSeen = kept
             begin(newest)
         }
     }

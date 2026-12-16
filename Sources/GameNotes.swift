@@ -1373,7 +1373,11 @@ struct GameNoteCanvas: UIViewRepresentable {
         // The paper is light wherever the program runs: the inks keep
         // their own colours.
         view.overrideUserInterfaceStyle = .light
-        view.drawingPolicy = .anyInput
+        // An iPad follows its own setting (只用 Apple Pencil 绘图: the pencil
+        // writes, a finger turns pages); otherwise any finger writes, as on a
+        // phone. (Not .default: with no tool picker on screen it lets only
+        // Apple Pencil draw, so a finger could not write on an iPad at all.)
+        view.drawingPolicy = PadLayoutGate.isPad && UIPencilInteraction.prefersPencilOnlyDrawing ? .pencilOnly : .anyInput
         view.alwaysBounceVertical = false
         view.alwaysBounceHorizontal = false
         view.isScrollEnabled = false

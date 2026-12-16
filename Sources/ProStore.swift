@@ -391,7 +391,7 @@ struct ProLockBadge: View {
     }
 
     func buy(_ plan: ProPlan) async -> ProPurchaseOutcome {
-        guard AppStore.canMakePayments else { return .failed(String(localized: "这台 iPhone 现在不允许 App 内购买（屏幕使用时间里的限制）")) }
+        guard AppStore.canMakePayments else { return .failed(PadLayoutGate.says(String(localized: "这台 iPad 现在不允许 App 内购买（屏幕使用时间里的限制）"), else: String(localized: "这台 iPhone 现在不允许 App 内购买（屏幕使用时间里的限制）"))) }
         do {
             if products[plan] == nil { _ = try await offers() }
             guard let product = products[plan] else { return .failed(String(localized: "App Store 里现在没有这一项")) }

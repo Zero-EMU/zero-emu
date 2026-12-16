@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import os
 #if os(iOS)
 import UIKit
 #endif
@@ -181,6 +182,50 @@ import UIKit
     /// The 3D percentage the core was last given (set3DDepth).
     private var appliedDepth: Int?
     private var stopAfterLoad = false
+    /// stop() has handed the host to `lifecycle`: until the next load nothing
+    /// starts or saves it again (host.gameLoaded can read true a while longer).
+    private var stopIssued = false
+
+    /// Loading and stopping the core run on this queue, one after the other,
+    /// never on the main thread. Stopping waits for the emulation thread, then
+    /// unloads the game (Azahar shuts its whole system down; its Vulkan
+    /// renderer waits for the GPU and for its own threads) and destroys the
+    /// Vulkan device: done on the main thread as the play view went away, any
+    /// of those waits that did not end froze the whole app, the library on the
+    /// screen. A load queued behind a stop begins only once that stop is done,
+    /// so the next game never starts on a core still being taken down.
+    nonisolated private static let lifecycle = DispatchQueue(label: "FoldArc.core.lifecycle", qos: .userInitiated)
+
+    /// The host stopped on `lifecycle`, how long it took logged (and said
+    /// while it is still waiting after 5 s).
+    nonisolated private static func stopOffMain(_ host: FALibretroCore) {
+        let slow = DispatchWorkItem { NSLog("[core] the core has not stopped after 5 s; the next game waits for it") }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5, execute: slow)
+        stopsPending.withLock { $0 += 1 }
+        lifecycle.async {
+            let began = Date()
+            #if DEBUG
+            if debugStopDelay > 0 { Thread.sleep(forTimeInterval: debugStopDelay) }
+            #endif
+            host.stop()
+            slow.cancel()
+            stopsPending.withLock { $0 -= 1 }
+            NSLog("[core] stopped in %.2f s (off the main thread)", Date().timeIntervalSince(began))
+        }
+    }
+    /// Stops of the core queued or running on `lifecycle`. 存档同步 waits for
+    /// them (SaveSyncModel.syncNow): a game's saves can still be written as
+    /// its core stops.
+    nonisolated static var stopsUnderWay: Int { stopsPending.withLock { $0 } }
+    nonisolated private static let stopsPending = OSAllocatedUnfairLock(initialState: 0)
+    #if DEBUG
+    /// DEBUG `--foldarc-core-stop-delay=<seconds>` (the UI tests): each stop
+    /// of the core takes that much longer, as a core slow to come down would.
+    nonisolated static let debugStopDelay: Double = {
+        let flag = "--foldarc-core-stop-delay="
+        return ProcessInfo.processInfo.arguments.last(where: { $0.hasPrefix(flag) }).flatMap { Double($0.dropFirst(flag.count)) } ?? 0
+    }()
+    #endif
 
     /// Loads the core and the game off the main thread: with the Vulkan
     /// renderer, device creation and the renderer's start-up take seconds
@@ -194,6 +239,7 @@ import UIKit
         softwareStop = nil
         loading = true
         stopAfterLoad = false
+        stopIssued = false
         defer { loading = false }
         let host = self.host
         let dirs = directories
@@ -205,17 +251,26 @@ import UIKit
         let factor = system.powerSaving ? 1 : Self.vulkanResolutionFactor
         let depth = system.parental.restrict3D ? 0 : Stereo3D.percent(slider: Stereo3D.storedSlider)
         let options = system.profile.coreOptions
-        let notes = try await Task.detached(priority: .userInitiated) {
-            try Self.loadBlocking(host: host, corePath: path, game: url, dirs: dirs, preferVulkan: preferVulkan,
-                                  resolutionFactor: factor, depth: depth, options: options)
-        }.value
+        // On `lifecycle`, after any stop queued before it.
+        let notes: [String] = try await withCheckedThrowingContinuation { continuation in
+            Self.lifecycle.async {
+                do {
+                    continuation.resume(returning: try Self.loadBlocking(host: host, corePath: path, game: url, dirs: dirs, preferVulkan: preferVulkan,
+                                                                         resolutionFactor: factor, depth: depth, options: options))
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
         appliedDepth = depth
         notes.forEach { appendLog($0) }
         appendLog("system: \(options.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ", "))\(system.powerSaving ? ", power saving" : "")")
         if stopAfterLoad {
-            // The view went away while the game was loading.
+            // The view went away while the game was loading (the library is
+            // on the screen by now): stopped off the main thread too.
             stopAfterLoad = false
-            host.stop()
+            stopIssued = true
+            Self.stopOffMain(host)
             throw Self.error(String(localized: "已取消"))
         }
         gameURL = url
@@ -272,7 +327,7 @@ import UIKit
 
     /// Starts the emulation thread if needed and lets it run.
     func start() {
-        guard host.gameLoaded, !loading else { return }
+        guard host.gameLoaded, !loading, !stopIssued else { return }
         host.start(); host.resume(); running = true
         #if os(iOS)
         // The system does not promise an end for every interruption; a game
@@ -305,7 +360,10 @@ import UIKit
     func resume() { start() }
     func stop() {
         if loading { stopAfterLoad = true; return }   // finished by load(game:)
-        host.stop(); running = false
+        // Off the main thread (`lifecycle`): this returns at once.
+        stopIssued = true
+        Self.stopOffMain(host)
+        running = false
         ConsoleSounds.shared.gameAudio = false
         softwareStop = nil
         // The render block keeps reading the host's ring buffer (silence once
@@ -356,7 +414,7 @@ import UIKit
     /// JSON beside it (core, app version, time), reports back on the main
     /// actor. The game keeps running meanwhile.
     func saveState(to url: URL, completion: @escaping @MainActor (Result<Int, Error>) -> Void) {
-        guard gameURL != nil else { completion(.failure(Self.error(String(localized: "没有正在运行的游戏")))); return }
+        guard gameURL != nil, !stopIssued else { completion(.failure(Self.error(String(localized: "没有正在运行的游戏")))); return }
         let host = host, core = coreIdentity
         DispatchQueue.global(qos: .userInitiated).async {
             let result: Result<Int, Error>
@@ -379,7 +437,7 @@ import UIKit
     /// state can fail half-way and leave the emulation inconsistent); states
     /// from before the JSON existed are tried as they are.
     func loadState(from url: URL, completion: @escaping @MainActor (Result<Void, Error>) -> Void) {
-        guard gameURL != nil else { completion(.failure(Self.error(String(localized: "没有正在运行的游戏")))); return }
+        guard gameURL != nil, !stopIssued else { completion(.failure(Self.error(String(localized: "没有正在运行的游戏")))); return }
         if let info = SaveStates.readInfo(for: url), info.core != coreIdentity {
             appendLog("state refused: made by \(info.core), running \(coreIdentity)")
             completion(.failure(Self.error(String(localized: "这份进度由另一个版本的核心（\(info.core)）保存，当前是 \(coreIdentity)；为避免出错没有读取。"))))
@@ -403,7 +461,7 @@ import UIKit
     /// Starts the emulation thread without running a frame, so a state can be
     /// loaded before the game shows anything (resuming a session).
     func startPaused() {
-        guard host.gameLoaded, !loading else { return }
+        guard host.gameLoaded, !loading, !stopIssued else { return }
         host.startPaused()
     }
     nonisolated private static func error(_ message: String) -> NSError {
@@ -912,6 +970,7 @@ private final class MixerMeter: @unchecked Sendable {
 /// Stub for builds without the Objective-C++ host (Mac preview, logic checks):
 /// same surface, never available.
 @MainActor final class AzaharSession: ObservableObject {
+    nonisolated static var stopsUnderWay: Int { 0 }
     @Published private(set) var top: CGImage?
     @Published private(set) var bottom: CGImage?
     @Published private(set) var running = false

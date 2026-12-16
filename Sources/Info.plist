@@ -52,16 +52,16 @@
 	     saved to the console's SD card folder in FoldArc's Files folder and
 	     (11-06) added to Photos; nothing leaves the device. -->
 	<key>NSCameraUsageDescription</key>
-	<string>Zero EMU 的「相机」用 iPhone 的前置摄像头当掌机的内侧相机、后置摄像头当外侧相机来拍照和录像。照片和录像存在 Zero EMU 的 SD 卡文件夹里，也存一份到「照片」，不会上传。铅笔盒里的镜子也用前置摄像头，只是照着看，不保存画面。</string>
+	<string>Zero EMU 的「相机」用这台设备的前置摄像头当掌机的内侧相机、后置摄像头当外侧相机来拍照和录像。照片和录像存在 Zero EMU 的 SD 卡文件夹里，也存一份到「照片」，不会上传。铅笔盒里的镜子也用前置摄像头，只是照着看，不保存画面。</string>
 	<!-- 11-06: each picture the camera takes is added to Photos (add
 	     only: FoldArc does not read the library). -->
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Zero EMU 的「相机」拍的照片、录的录像和编辑过的照片会存一份到「照片」。Zero EMU 不读取你的照片。</string>
+	<string>Zero EMU 的「相机」拍的照片和录像、编辑过的照片、游戏笔记的存稿，还有主菜单「截图」截下的游戏画面，会存一份到「照片」。Zero EMU 不读取你的照片。</string>
 	<!-- 11-06: blowing on the iPhone's microphone is the console's MIC
 	     (相机's 闪闪, 麦克风测试, software that listens for a breath). Only a
 	     level is worked out; nothing is recorded or sent. -->
 	<key>NSMicrophoneUsageDescription</key>
-	<string>对着 iPhone 吹气就是对着掌机的麦克风吹气（相机的「闪闪」、生日蛋糕盒吹蜡烛拍照、麦克风测试、典藏卡带片子里起风、要吹气的游戏）；相机录像时也录下声音。录像的声音只存在录像文件里，其余时候 Zero EMU 只听有没有在吹，不录音，也不上传。</string>
+	<string>对着这台设备吹气就是对着掌机的麦克风吹气（相机的「闪闪」、生日蛋糕盒吹蜡烛拍照、麦克风测试、典藏卡带片子里起风、要吹气的游戏）；相机录像时也录下声音。录像的声音只存在录像文件里，其余时候 Zero EMU 只听有没有在吹，不录音，也不上传。</string>
 	<!-- Files the user can hand to FoldArc ("Open in FoldArc"). FoldArc copies
 	     them into its library after checking the container marker and the
 	     NCCH crypto flags; it ships none of them. The type identifiers are

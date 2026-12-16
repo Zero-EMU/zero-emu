@@ -28,6 +28,21 @@
 		000000000000000000000169 /* pencilbox-letter-o.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000168 /* pencilbox-letter-o.png */; };
 		00000000000000000000016B /* pencilbox-lid-inside.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000016A /* pencilbox-lid-inside.jpg */; };
 		00000000000000000000016D /* pencilbox-lid.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000016C /* pencilbox-lid.jpg */; };
+		000000000000000000000630 /* pencilbox-desk-wood.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000631 /* pencilbox-desk-wood.jpg */; };
+		000000000000000000000A15 /* pencilbox-cookie-open.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A16 /* pencilbox-cookie-open.jpg */; };
+		000000000000000000000A17 /* pencilbox-cookie-red-lid.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A18 /* pencilbox-cookie-red-lid.jpg */; };
+		000000000000000000000A19 /* pencilbox-cookie-blue-lid.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A1A /* pencilbox-cookie-blue-lid.jpg */; };
+		000000000000000000000A1B /* pencilbox-cookie-green-lid.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A1C /* pencilbox-cookie-green-lid.jpg */; };
+		000000000000000000000A1D /* pencilbox-cookie-lid-inside.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A1E /* pencilbox-cookie-lid-inside.jpg */; };
+		000000000000000000000A1F /* pencilbox-cookie-tray.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A20 /* pencilbox-cookie-tray.jpg */; };
+		000000000000000000000A21 /* pencilbox-cookie-strap-band.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A22 /* pencilbox-cookie-strap-band.png */; };
+		000000000000000000000A23 /* pencilbox-cookie-strap-end.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A24 /* pencilbox-cookie-strap-end.png */; };
+		000000000000000000000A25 /* pencilbox-cookie-red-icon-open.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A26 /* pencilbox-cookie-red-icon-open.png */; };
+		000000000000000000000A27 /* pencilbox-cookie-red-icon-closed.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A28 /* pencilbox-cookie-red-icon-closed.png */; };
+		000000000000000000000A29 /* pencilbox-cookie-blue-icon-open.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A2A /* pencilbox-cookie-blue-icon-open.png */; };
+		000000000000000000000A2B /* pencilbox-cookie-blue-icon-closed.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A2C /* pencilbox-cookie-blue-icon-closed.png */; };
+		000000000000000000000A2D /* pencilbox-cookie-green-icon-open.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A2E /* pencilbox-cookie-green-icon-open.png */; };
+		000000000000000000000A2F /* pencilbox-cookie-green-icon-closed.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A30 /* pencilbox-cookie-green-icon-closed.png */; };
 		000000000000000000000505 /* pencilbox-lid-tall.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000504 /* pencilbox-lid-tall.jpg */; };
 		00000000000000000000016F /* pencilbox-lollipop-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000016E /* pencilbox-lollipop-shadow.png */; };
 		000000000000000000000171 /* pencilbox-lollipop.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000170 /* pencilbox-lollipop.png */; };
@@ -277,14 +292,12 @@
 		000000000000000000000203 /* pencilbox-canvas-lid.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000202 /* pencilbox-canvas-lid.jpg */; };
 		00000000000000000000051D /* pencilbox-canvas-lid-tall.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000051C /* pencilbox-canvas-lid-tall.jpg */; };
 		000000000000000000000205 /* pencilbox-canvas-open-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000204 /* pencilbox-canvas-open-mask.png */; };
-		00000000000000000000051B /* pencilbox-canvas-open-tall-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000051A /* pencilbox-canvas-open-tall-mask.png */; };
 		000000000000000000000207 /* pencilbox-canvas-open-rack-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000206 /* pencilbox-canvas-open-rack-mask.png */; };
 		000000000000000000000209 /* pencilbox-canvas-open-rack-up-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000208 /* pencilbox-canvas-open-rack-up-mask.png */; };
 		00000000000000000000020B /* pencilbox-canvas-open-rack-up.png in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000020A /* pencilbox-canvas-open-rack-up.png */; };
 		00000000000000000000020D /* pencilbox-canvas-open-rack.png in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000020C /* pencilbox-canvas-open-rack.png */; };
 		00000000000000000000020F /* pencilbox-canvas-open-straps.png in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000020E /* pencilbox-canvas-open-straps.png */; };
 		000000000000000000000211 /* pencilbox-canvas-open.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000210 /* pencilbox-canvas-open.jpg */; };
-		000000000000000000000519 /* pencilbox-canvas-open-tall.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000518 /* pencilbox-canvas-open-tall.jpg */; };
 		000000000000000000000213 /* pencilbox-canvas-tray-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000212 /* pencilbox-canvas-tray-mask.png */; };
 		000000000000000000000215 /* pencilbox-canvas-tray.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000214 /* pencilbox-canvas-tray.jpg */; };
 		000000000000000000000217 /* pencilbox-icon-closed-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000216 /* pencilbox-icon-closed-mask.png */; };
@@ -293,7 +306,6 @@
 		00000000000000000000021D /* pencilbox-lid-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000021C /* pencilbox-lid-mask.png */; };
 		000000000000000000000507 /* pencilbox-lid-tall-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000506 /* pencilbox-lid-tall-mask.png */; };
 		00000000000000000000021F /* pencilbox-open-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000021E /* pencilbox-open-mask.png */; };
-		000000000000000000000503 /* pencilbox-open-tall-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000502 /* pencilbox-open-tall-mask.png */; };
 		000000000000000000000221 /* pencilbox-open-rack-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000220 /* pencilbox-open-rack-mask.png */; };
 		000000000000000000000223 /* pencilbox-open-rack-up-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000222 /* pencilbox-open-rack-up-mask.png */; };
 		000000000000000000000225 /* pencilbox-plastic-across-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000224 /* pencilbox-plastic-across-mask.png */; };
@@ -314,14 +326,12 @@
 		000000000000000000000241 /* pencilbox-plastic-lid.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000240 /* pencilbox-plastic-lid.jpg */; };
 		00000000000000000000050D /* pencilbox-plastic-lid-tall.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000050C /* pencilbox-plastic-lid-tall.jpg */; };
 		000000000000000000000243 /* pencilbox-plastic-open-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000242 /* pencilbox-plastic-open-mask.png */; };
-		00000000000000000000050B /* pencilbox-plastic-open-tall-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000050A /* pencilbox-plastic-open-tall-mask.png */; };
 		000000000000000000000245 /* pencilbox-plastic-open-rack-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000244 /* pencilbox-plastic-open-rack-mask.png */; };
 		000000000000000000000247 /* pencilbox-plastic-open-rack-up-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000246 /* pencilbox-plastic-open-rack-up-mask.png */; };
 		000000000000000000000249 /* pencilbox-plastic-open-rack-up.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000248 /* pencilbox-plastic-open-rack-up.png */; };
 		00000000000000000000024B /* pencilbox-plastic-open-rack.png in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000024A /* pencilbox-plastic-open-rack.png */; };
 		00000000000000000000024D /* pencilbox-plastic-open-straps.png in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000024C /* pencilbox-plastic-open-straps.png */; };
 		00000000000000000000024F /* pencilbox-plastic-open.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000024E /* pencilbox-plastic-open.jpg */; };
-		000000000000000000000509 /* pencilbox-plastic-open-tall.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000508 /* pencilbox-plastic-open-tall.jpg */; };
 		000000000000000000000251 /* pencilbox-plastic-tray-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000250 /* pencilbox-plastic-tray-mask.png */; };
 		000000000000000000000253 /* pencilbox-plastic-tray.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000252 /* pencilbox-plastic-tray.jpg */; };
 		000000000000000000000255 /* pencilbox-tray-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000254 /* pencilbox-tray-mask.png */; };
@@ -343,14 +353,12 @@
 		000000000000000000000273 /* pencilbox-wood-lid.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000272 /* pencilbox-wood-lid.jpg */; };
 		000000000000000000000515 /* pencilbox-wood-lid-tall.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000514 /* pencilbox-wood-lid-tall.jpg */; };
 		000000000000000000000275 /* pencilbox-wood-open-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000274 /* pencilbox-wood-open-mask.png */; };
-		000000000000000000000513 /* pencilbox-wood-open-tall-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000512 /* pencilbox-wood-open-tall-mask.png */; };
 		000000000000000000000277 /* pencilbox-wood-open-rack-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000276 /* pencilbox-wood-open-rack-mask.png */; };
 		000000000000000000000279 /* pencilbox-wood-open-rack-up-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000278 /* pencilbox-wood-open-rack-up-mask.png */; };
 		00000000000000000000027B /* pencilbox-wood-open-rack-up.png in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000027A /* pencilbox-wood-open-rack-up.png */; };
 		00000000000000000000027D /* pencilbox-wood-open-rack.png in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000027C /* pencilbox-wood-open-rack.png */; };
 		00000000000000000000027F /* pencilbox-wood-open-straps.png in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000027E /* pencilbox-wood-open-straps.png */; };
 		000000000000000000000281 /* pencilbox-wood-open.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000280 /* pencilbox-wood-open.jpg */; };
-		000000000000000000000511 /* pencilbox-wood-open-tall.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000510 /* pencilbox-wood-open-tall.jpg */; };
 		000000000000000000000283 /* pencilbox-wood-tray-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000282 /* pencilbox-wood-tray-mask.png */; };
 		000000000000000000000285 /* pencilbox-wood-tray.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000284 /* pencilbox-wood-tray.jpg */; };
 		0000000000000000000001D3 /* pencilbox-across.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000001D2 /* pencilbox-across.jpg */; };
@@ -361,7 +369,30 @@
 		0000000000000000000001DD /* pencilbox-across-rack-up.png in Resources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000001DC /* pencilbox-across-rack-up.png */; };
 		0000000000000000000001DF /* pencilbox-open-button.png in Resources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000001DE /* pencilbox-open-button.png */; };
 		0000000000000000000001CF /* pencilbox-open.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000001CE /* pencilbox-open.jpg */; };
-		000000000000000000000501 /* pencilbox-open-tall.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000500 /* pencilbox-open-tall.jpg */; };
+		000000000000000000000601 /* pencilbox-phone.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000600 /* pencilbox-phone.jpg */; };
+		000000000000000000000603 /* pencilbox-phone-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000602 /* pencilbox-phone-mask.png */; };
+		000000000000000000000605 /* pencilbox-phone-rack.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000604 /* pencilbox-phone-rack.png */; };
+		000000000000000000000607 /* pencilbox-phone-rack-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000606 /* pencilbox-phone-rack-mask.png */; };
+		000000000000000000000609 /* pencilbox-phone-rack-up.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000608 /* pencilbox-phone-rack-up.png */; };
+		00000000000000000000060B /* pencilbox-phone-rack-up-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000060A /* pencilbox-phone-rack-up-mask.png */; };
+		00000000000000000000060D /* pencilbox-plastic-phone.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000060C /* pencilbox-plastic-phone.jpg */; };
+		00000000000000000000060F /* pencilbox-plastic-phone-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000060E /* pencilbox-plastic-phone-mask.png */; };
+		000000000000000000000611 /* pencilbox-plastic-phone-rack.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000610 /* pencilbox-plastic-phone-rack.png */; };
+		000000000000000000000613 /* pencilbox-plastic-phone-rack-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000612 /* pencilbox-plastic-phone-rack-mask.png */; };
+		000000000000000000000615 /* pencilbox-plastic-phone-rack-up.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000614 /* pencilbox-plastic-phone-rack-up.png */; };
+		000000000000000000000617 /* pencilbox-plastic-phone-rack-up-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000616 /* pencilbox-plastic-phone-rack-up-mask.png */; };
+		000000000000000000000619 /* pencilbox-wood-phone.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000618 /* pencilbox-wood-phone.jpg */; };
+		00000000000000000000061B /* pencilbox-wood-phone-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000061A /* pencilbox-wood-phone-mask.png */; };
+		00000000000000000000061D /* pencilbox-wood-phone-rack.png in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000061C /* pencilbox-wood-phone-rack.png */; };
+		00000000000000000000061F /* pencilbox-wood-phone-rack-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000061E /* pencilbox-wood-phone-rack-mask.png */; };
+		000000000000000000000621 /* pencilbox-wood-phone-rack-up.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000620 /* pencilbox-wood-phone-rack-up.png */; };
+		000000000000000000000623 /* pencilbox-wood-phone-rack-up-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000622 /* pencilbox-wood-phone-rack-up-mask.png */; };
+		000000000000000000000625 /* pencilbox-canvas-phone.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000624 /* pencilbox-canvas-phone.jpg */; };
+		000000000000000000000627 /* pencilbox-canvas-phone-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000626 /* pencilbox-canvas-phone-mask.png */; };
+		000000000000000000000629 /* pencilbox-canvas-phone-rack.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000628 /* pencilbox-canvas-phone-rack.png */; };
+		00000000000000000000062B /* pencilbox-canvas-phone-rack-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000062A /* pencilbox-canvas-phone-rack-mask.png */; };
+		00000000000000000000062D /* pencilbox-canvas-phone-rack-up.png in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000062C /* pencilbox-canvas-phone-rack-up.png */; };
+		00000000000000000000062F /* pencilbox-canvas-phone-rack-up-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000062E /* pencilbox-canvas-phone-rack-up-mask.png */; };
 		0000000000000000000001D1 /* pencilbox-open-straps.png in Resources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000001D0 /* pencilbox-open-straps.png */; };
 		0000000000000000000001C3 /* frame-camp-night.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000001C2 /* frame-camp-night.jpg */; };
 		0000000000000000000001C5 /* frame-camp-dusk.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000001C4 /* frame-camp-dusk.jpg */; };
@@ -409,6 +440,8 @@
 		0000000000000000000000D9 /* GameControllerInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000007B /* GameControllerInput.swift */; };
 		0000000000000000000000F0 /* Haptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000000E0 /* Haptics.swift */; };
 		0000000000000000000000F1 /* ControllerMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000000E1 /* ControllerMode.swift */; };
+		000000000000000000000A12 /* PadLayouts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A11 /* PadLayouts.swift */; };
+		000000000000000000000A14 /* PadPlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A13 /* PadPlay.swift */; };
 		0000000000000000000000F2 /* HomeMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000000E2 /* HomeMenu.swift */; };
 		0000000000000000000000F3 /* SystemMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000000E3 /* SystemMenu.swift */; };
 		0000000000000000000000F4 /* HomeMenuScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000000E4 /* HomeMenuScreens.swift */; };
@@ -462,6 +495,21 @@
 		000000000000000000000168 /* pencilbox-letter-o.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-letter-o.png"; sourceTree = "<group>"; };
 		00000000000000000000016A /* pencilbox-lid-inside.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-lid-inside.jpg"; sourceTree = "<group>"; };
 		00000000000000000000016C /* pencilbox-lid.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-lid.jpg"; sourceTree = "<group>"; };
+		000000000000000000000631 /* pencilbox-desk-wood.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-desk-wood.jpg"; sourceTree = "<group>"; };
+		000000000000000000000A16 /* pencilbox-cookie-open.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-cookie-open.jpg"; sourceTree = "<group>"; };
+		000000000000000000000A18 /* pencilbox-cookie-red-lid.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-cookie-red-lid.jpg"; sourceTree = "<group>"; };
+		000000000000000000000A1A /* pencilbox-cookie-blue-lid.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-cookie-blue-lid.jpg"; sourceTree = "<group>"; };
+		000000000000000000000A1C /* pencilbox-cookie-green-lid.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-cookie-green-lid.jpg"; sourceTree = "<group>"; };
+		000000000000000000000A1E /* pencilbox-cookie-lid-inside.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-cookie-lid-inside.jpg"; sourceTree = "<group>"; };
+		000000000000000000000A20 /* pencilbox-cookie-tray.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-cookie-tray.jpg"; sourceTree = "<group>"; };
+		000000000000000000000A22 /* pencilbox-cookie-strap-band.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-cookie-strap-band.png"; sourceTree = "<group>"; };
+		000000000000000000000A24 /* pencilbox-cookie-strap-end.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-cookie-strap-end.png"; sourceTree = "<group>"; };
+		000000000000000000000A26 /* pencilbox-cookie-red-icon-open.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-cookie-red-icon-open.png"; sourceTree = "<group>"; };
+		000000000000000000000A28 /* pencilbox-cookie-red-icon-closed.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-cookie-red-icon-closed.png"; sourceTree = "<group>"; };
+		000000000000000000000A2A /* pencilbox-cookie-blue-icon-open.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-cookie-blue-icon-open.png"; sourceTree = "<group>"; };
+		000000000000000000000A2C /* pencilbox-cookie-blue-icon-closed.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-cookie-blue-icon-closed.png"; sourceTree = "<group>"; };
+		000000000000000000000A2E /* pencilbox-cookie-green-icon-open.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-cookie-green-icon-open.png"; sourceTree = "<group>"; };
+		000000000000000000000A30 /* pencilbox-cookie-green-icon-closed.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-cookie-green-icon-closed.png"; sourceTree = "<group>"; };
 		000000000000000000000504 /* pencilbox-lid-tall.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-lid-tall.jpg"; sourceTree = "<group>"; };
 		00000000000000000000016E /* pencilbox-lollipop-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-lollipop-shadow.png"; sourceTree = "<group>"; };
 		000000000000000000000170 /* pencilbox-lollipop.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-lollipop.png"; sourceTree = "<group>"; };
@@ -711,14 +759,12 @@
 		000000000000000000000202 /* pencilbox-canvas-lid.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-canvas-lid.jpg"; sourceTree = "<group>"; };
 		00000000000000000000051C /* pencilbox-canvas-lid-tall.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-canvas-lid-tall.jpg"; sourceTree = "<group>"; };
 		000000000000000000000204 /* pencilbox-canvas-open-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-canvas-open-mask.png"; sourceTree = "<group>"; };
-		00000000000000000000051A /* pencilbox-canvas-open-tall-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-canvas-open-tall-mask.png"; sourceTree = "<group>"; };
 		000000000000000000000206 /* pencilbox-canvas-open-rack-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-canvas-open-rack-mask.png"; sourceTree = "<group>"; };
 		000000000000000000000208 /* pencilbox-canvas-open-rack-up-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-canvas-open-rack-up-mask.png"; sourceTree = "<group>"; };
 		00000000000000000000020A /* pencilbox-canvas-open-rack-up.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-canvas-open-rack-up.png"; sourceTree = "<group>"; };
 		00000000000000000000020C /* pencilbox-canvas-open-rack.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-canvas-open-rack.png"; sourceTree = "<group>"; };
 		00000000000000000000020E /* pencilbox-canvas-open-straps.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-canvas-open-straps.png"; sourceTree = "<group>"; };
 		000000000000000000000210 /* pencilbox-canvas-open.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-canvas-open.jpg"; sourceTree = "<group>"; };
-		000000000000000000000518 /* pencilbox-canvas-open-tall.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-canvas-open-tall.jpg"; sourceTree = "<group>"; };
 		000000000000000000000212 /* pencilbox-canvas-tray-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-canvas-tray-mask.png"; sourceTree = "<group>"; };
 		000000000000000000000214 /* pencilbox-canvas-tray.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-canvas-tray.jpg"; sourceTree = "<group>"; };
 		000000000000000000000216 /* pencilbox-icon-closed-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-icon-closed-mask.png"; sourceTree = "<group>"; };
@@ -727,7 +773,6 @@
 		00000000000000000000021C /* pencilbox-lid-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-lid-mask.png"; sourceTree = "<group>"; };
 		000000000000000000000506 /* pencilbox-lid-tall-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-lid-tall-mask.png"; sourceTree = "<group>"; };
 		00000000000000000000021E /* pencilbox-open-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-open-mask.png"; sourceTree = "<group>"; };
-		000000000000000000000502 /* pencilbox-open-tall-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-open-tall-mask.png"; sourceTree = "<group>"; };
 		000000000000000000000220 /* pencilbox-open-rack-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-open-rack-mask.png"; sourceTree = "<group>"; };
 		000000000000000000000222 /* pencilbox-open-rack-up-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-open-rack-up-mask.png"; sourceTree = "<group>"; };
 		000000000000000000000224 /* pencilbox-plastic-across-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-plastic-across-mask.png"; sourceTree = "<group>"; };
@@ -748,14 +793,12 @@
 		000000000000000000000240 /* pencilbox-plastic-lid.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-plastic-lid.jpg"; sourceTree = "<group>"; };
 		00000000000000000000050C /* pencilbox-plastic-lid-tall.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-plastic-lid-tall.jpg"; sourceTree = "<group>"; };
 		000000000000000000000242 /* pencilbox-plastic-open-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-plastic-open-mask.png"; sourceTree = "<group>"; };
-		00000000000000000000050A /* pencilbox-plastic-open-tall-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-plastic-open-tall-mask.png"; sourceTree = "<group>"; };
 		000000000000000000000244 /* pencilbox-plastic-open-rack-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-plastic-open-rack-mask.png"; sourceTree = "<group>"; };
 		000000000000000000000246 /* pencilbox-plastic-open-rack-up-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-plastic-open-rack-up-mask.png"; sourceTree = "<group>"; };
 		000000000000000000000248 /* pencilbox-plastic-open-rack-up.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-plastic-open-rack-up.png"; sourceTree = "<group>"; };
 		00000000000000000000024A /* pencilbox-plastic-open-rack.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-plastic-open-rack.png"; sourceTree = "<group>"; };
 		00000000000000000000024C /* pencilbox-plastic-open-straps.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-plastic-open-straps.png"; sourceTree = "<group>"; };
 		00000000000000000000024E /* pencilbox-plastic-open.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-plastic-open.jpg"; sourceTree = "<group>"; };
-		000000000000000000000508 /* pencilbox-plastic-open-tall.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-plastic-open-tall.jpg"; sourceTree = "<group>"; };
 		000000000000000000000250 /* pencilbox-plastic-tray-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-plastic-tray-mask.png"; sourceTree = "<group>"; };
 		000000000000000000000252 /* pencilbox-plastic-tray.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-plastic-tray.jpg"; sourceTree = "<group>"; };
 		000000000000000000000254 /* pencilbox-tray-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-tray-mask.png"; sourceTree = "<group>"; };
@@ -777,14 +820,12 @@
 		000000000000000000000272 /* pencilbox-wood-lid.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-wood-lid.jpg"; sourceTree = "<group>"; };
 		000000000000000000000514 /* pencilbox-wood-lid-tall.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-wood-lid-tall.jpg"; sourceTree = "<group>"; };
 		000000000000000000000274 /* pencilbox-wood-open-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-wood-open-mask.png"; sourceTree = "<group>"; };
-		000000000000000000000512 /* pencilbox-wood-open-tall-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-wood-open-tall-mask.png"; sourceTree = "<group>"; };
 		000000000000000000000276 /* pencilbox-wood-open-rack-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-wood-open-rack-mask.png"; sourceTree = "<group>"; };
 		000000000000000000000278 /* pencilbox-wood-open-rack-up-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-wood-open-rack-up-mask.png"; sourceTree = "<group>"; };
 		00000000000000000000027A /* pencilbox-wood-open-rack-up.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-wood-open-rack-up.png"; sourceTree = "<group>"; };
 		00000000000000000000027C /* pencilbox-wood-open-rack.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-wood-open-rack.png"; sourceTree = "<group>"; };
 		00000000000000000000027E /* pencilbox-wood-open-straps.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-wood-open-straps.png"; sourceTree = "<group>"; };
 		000000000000000000000280 /* pencilbox-wood-open.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-wood-open.jpg"; sourceTree = "<group>"; };
-		000000000000000000000510 /* pencilbox-wood-open-tall.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-wood-open-tall.jpg"; sourceTree = "<group>"; };
 		000000000000000000000282 /* pencilbox-wood-tray-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-wood-tray-mask.png"; sourceTree = "<group>"; };
 		000000000000000000000284 /* pencilbox-wood-tray.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-wood-tray.jpg"; sourceTree = "<group>"; };
 		0000000000000000000001D2 /* pencilbox-across.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-across.jpg"; sourceTree = "<group>"; };
@@ -795,7 +836,30 @@
 		0000000000000000000001DC /* pencilbox-across-rack-up.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-across-rack-up.png"; sourceTree = "<group>"; };
 		0000000000000000000001DE /* pencilbox-open-button.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-open-button.png"; sourceTree = "<group>"; };
 		0000000000000000000001CE /* pencilbox-open.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-open.jpg"; sourceTree = "<group>"; };
-		000000000000000000000500 /* pencilbox-open-tall.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-open-tall.jpg"; sourceTree = "<group>"; };
+		000000000000000000000600 /* pencilbox-phone.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-phone.jpg"; sourceTree = "<group>"; };
+		000000000000000000000602 /* pencilbox-phone-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-phone-mask.png"; sourceTree = "<group>"; };
+		000000000000000000000604 /* pencilbox-phone-rack.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-phone-rack.png"; sourceTree = "<group>"; };
+		000000000000000000000606 /* pencilbox-phone-rack-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-phone-rack-mask.png"; sourceTree = "<group>"; };
+		000000000000000000000608 /* pencilbox-phone-rack-up.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-phone-rack-up.png"; sourceTree = "<group>"; };
+		00000000000000000000060A /* pencilbox-phone-rack-up-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-phone-rack-up-mask.png"; sourceTree = "<group>"; };
+		00000000000000000000060C /* pencilbox-plastic-phone.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-plastic-phone.jpg"; sourceTree = "<group>"; };
+		00000000000000000000060E /* pencilbox-plastic-phone-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-plastic-phone-mask.png"; sourceTree = "<group>"; };
+		000000000000000000000610 /* pencilbox-plastic-phone-rack.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-plastic-phone-rack.png"; sourceTree = "<group>"; };
+		000000000000000000000612 /* pencilbox-plastic-phone-rack-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-plastic-phone-rack-mask.png"; sourceTree = "<group>"; };
+		000000000000000000000614 /* pencilbox-plastic-phone-rack-up.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-plastic-phone-rack-up.png"; sourceTree = "<group>"; };
+		000000000000000000000616 /* pencilbox-plastic-phone-rack-up-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-plastic-phone-rack-up-mask.png"; sourceTree = "<group>"; };
+		000000000000000000000618 /* pencilbox-wood-phone.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-wood-phone.jpg"; sourceTree = "<group>"; };
+		00000000000000000000061A /* pencilbox-wood-phone-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-wood-phone-mask.png"; sourceTree = "<group>"; };
+		00000000000000000000061C /* pencilbox-wood-phone-rack.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-wood-phone-rack.png"; sourceTree = "<group>"; };
+		00000000000000000000061E /* pencilbox-wood-phone-rack-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-wood-phone-rack-mask.png"; sourceTree = "<group>"; };
+		000000000000000000000620 /* pencilbox-wood-phone-rack-up.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-wood-phone-rack-up.png"; sourceTree = "<group>"; };
+		000000000000000000000622 /* pencilbox-wood-phone-rack-up-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-wood-phone-rack-up-mask.png"; sourceTree = "<group>"; };
+		000000000000000000000624 /* pencilbox-canvas-phone.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "pencilbox-canvas-phone.jpg"; sourceTree = "<group>"; };
+		000000000000000000000626 /* pencilbox-canvas-phone-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-canvas-phone-mask.png"; sourceTree = "<group>"; };
+		000000000000000000000628 /* pencilbox-canvas-phone-rack.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-canvas-phone-rack.png"; sourceTree = "<group>"; };
+		00000000000000000000062A /* pencilbox-canvas-phone-rack-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-canvas-phone-rack-mask.png"; sourceTree = "<group>"; };
+		00000000000000000000062C /* pencilbox-canvas-phone-rack-up.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-canvas-phone-rack-up.png"; sourceTree = "<group>"; };
+		00000000000000000000062E /* pencilbox-canvas-phone-rack-up-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-canvas-phone-rack-up-mask.png"; sourceTree = "<group>"; };
 		0000000000000000000001D0 /* pencilbox-open-straps.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-open-straps.png"; sourceTree = "<group>"; };
 		0000000000000000000001C2 /* frame-camp-night.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "frame-camp-night.jpg"; sourceTree = "<group>"; };
 		0000000000000000000001C4 /* frame-camp-dusk.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "frame-camp-dusk.jpg"; sourceTree = "<group>"; };
@@ -839,6 +903,8 @@
 		00000000000000000000007B /* GameControllerInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameControllerInput.swift; sourceTree = "<group>"; };
 		0000000000000000000000E0 /* Haptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Haptics.swift; sourceTree = "<group>"; };
 		0000000000000000000000E1 /* ControllerMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ControllerMode.swift; sourceTree = "<group>"; };
+		000000000000000000000A11 /* PadLayouts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadLayouts.swift; sourceTree = "<group>"; };
+		000000000000000000000A13 /* PadPlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadPlay.swift; sourceTree = "<group>"; };
 		0000000000000000000000E2 /* HomeMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeMenu.swift; sourceTree = "<group>"; };
 		0000000000000000000000E3 /* SystemMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemMenu.swift; sourceTree = "<group>"; };
 		0000000000000000000000E4 /* HomeMenuScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeMenuScreens.swift; sourceTree = "<group>"; };
@@ -985,6 +1051,21 @@
 				000000000000000000000168 /* pencilbox-letter-o.png */,
 				00000000000000000000016A /* pencilbox-lid-inside.jpg */,
 				00000000000000000000016C /* pencilbox-lid.jpg */,
+				000000000000000000000631 /* pencilbox-desk-wood.jpg */,
+				000000000000000000000A16 /* pencilbox-cookie-open.jpg */,
+				000000000000000000000A18 /* pencilbox-cookie-red-lid.jpg */,
+				000000000000000000000A1A /* pencilbox-cookie-blue-lid.jpg */,
+				000000000000000000000A1C /* pencilbox-cookie-green-lid.jpg */,
+				000000000000000000000A1E /* pencilbox-cookie-lid-inside.jpg */,
+				000000000000000000000A20 /* pencilbox-cookie-tray.jpg */,
+				000000000000000000000A22 /* pencilbox-cookie-strap-band.png */,
+				000000000000000000000A24 /* pencilbox-cookie-strap-end.png */,
+				000000000000000000000A26 /* pencilbox-cookie-red-icon-open.png */,
+				000000000000000000000A28 /* pencilbox-cookie-red-icon-closed.png */,
+				000000000000000000000A2A /* pencilbox-cookie-blue-icon-open.png */,
+				000000000000000000000A2C /* pencilbox-cookie-blue-icon-closed.png */,
+				000000000000000000000A2E /* pencilbox-cookie-green-icon-open.png */,
+				000000000000000000000A30 /* pencilbox-cookie-green-icon-closed.png */,
 				000000000000000000000504 /* pencilbox-lid-tall.jpg */,
 				00000000000000000000016E /* pencilbox-lollipop-shadow.png */,
 				000000000000000000000170 /* pencilbox-lollipop.png */,
@@ -1234,14 +1315,12 @@
 				000000000000000000000202 /* pencilbox-canvas-lid.jpg */,
 				00000000000000000000051C /* pencilbox-canvas-lid-tall.jpg */,
 				000000000000000000000204 /* pencilbox-canvas-open-mask.png */,
-				00000000000000000000051A /* pencilbox-canvas-open-tall-mask.png */,
 				000000000000000000000206 /* pencilbox-canvas-open-rack-mask.png */,
 				000000000000000000000208 /* pencilbox-canvas-open-rack-up-mask.png */,
 				00000000000000000000020A /* pencilbox-canvas-open-rack-up.png */,
 				00000000000000000000020C /* pencilbox-canvas-open-rack.png */,
 				00000000000000000000020E /* pencilbox-canvas-open-straps.png */,
 				000000000000000000000210 /* pencilbox-canvas-open.jpg */,
-				000000000000000000000518 /* pencilbox-canvas-open-tall.jpg */,
 				000000000000000000000212 /* pencilbox-canvas-tray-mask.png */,
 				000000000000000000000214 /* pencilbox-canvas-tray.jpg */,
 				000000000000000000000216 /* pencilbox-icon-closed-mask.png */,
@@ -1250,7 +1329,6 @@
 				00000000000000000000021C /* pencilbox-lid-mask.png */,
 				000000000000000000000506 /* pencilbox-lid-tall-mask.png */,
 				00000000000000000000021E /* pencilbox-open-mask.png */,
-				000000000000000000000502 /* pencilbox-open-tall-mask.png */,
 				000000000000000000000220 /* pencilbox-open-rack-mask.png */,
 				000000000000000000000222 /* pencilbox-open-rack-up-mask.png */,
 				000000000000000000000224 /* pencilbox-plastic-across-mask.png */,
@@ -1271,14 +1349,12 @@
 				000000000000000000000240 /* pencilbox-plastic-lid.jpg */,
 				00000000000000000000050C /* pencilbox-plastic-lid-tall.jpg */,
 				000000000000000000000242 /* pencilbox-plastic-open-mask.png */,
-				00000000000000000000050A /* pencilbox-plastic-open-tall-mask.png */,
 				000000000000000000000244 /* pencilbox-plastic-open-rack-mask.png */,
 				000000000000000000000246 /* pencilbox-plastic-open-rack-up-mask.png */,
 				000000000000000000000248 /* pencilbox-plastic-open-rack-up.png */,
 				00000000000000000000024A /* pencilbox-plastic-open-rack.png */,
 				00000000000000000000024C /* pencilbox-plastic-open-straps.png */,
 				00000000000000000000024E /* pencilbox-plastic-open.jpg */,
-				000000000000000000000508 /* pencilbox-plastic-open-tall.jpg */,
 				000000000000000000000250 /* pencilbox-plastic-tray-mask.png */,
 				000000000000000000000252 /* pencilbox-plastic-tray.jpg */,
 				000000000000000000000254 /* pencilbox-tray-mask.png */,
@@ -1300,14 +1376,12 @@
 				000000000000000000000272 /* pencilbox-wood-lid.jpg */,
 				000000000000000000000514 /* pencilbox-wood-lid-tall.jpg */,
 				000000000000000000000274 /* pencilbox-wood-open-mask.png */,
-				000000000000000000000512 /* pencilbox-wood-open-tall-mask.png */,
 				000000000000000000000276 /* pencilbox-wood-open-rack-mask.png */,
 				000000000000000000000278 /* pencilbox-wood-open-rack-up-mask.png */,
 				00000000000000000000027A /* pencilbox-wood-open-rack-up.png */,
 				00000000000000000000027C /* pencilbox-wood-open-rack.png */,
 				00000000000000000000027E /* pencilbox-wood-open-straps.png */,
 				000000000000000000000280 /* pencilbox-wood-open.jpg */,
-				000000000000000000000510 /* pencilbox-wood-open-tall.jpg */,
 				000000000000000000000282 /* pencilbox-wood-tray-mask.png */,
 				000000000000000000000284 /* pencilbox-wood-tray.jpg */,
 				0000000000000000000001D2 /* pencilbox-across.jpg */,
@@ -1318,7 +1392,30 @@
 				0000000000000000000001DC /* pencilbox-across-rack-up.png */,
 				0000000000000000000001DE /* pencilbox-open-button.png */,
 				0000000000000000000001CE /* pencilbox-open.jpg */,
-				000000000000000000000500 /* pencilbox-open-tall.jpg */,
+				000000000000000000000600 /* pencilbox-phone.jpg */,
+				000000000000000000000602 /* pencilbox-phone-mask.png */,
+				000000000000000000000604 /* pencilbox-phone-rack.png */,
+				000000000000000000000606 /* pencilbox-phone-rack-mask.png */,
+				000000000000000000000608 /* pencilbox-phone-rack-up.png */,
+				00000000000000000000060A /* pencilbox-phone-rack-up-mask.png */,
+				00000000000000000000060C /* pencilbox-plastic-phone.jpg */,
+				00000000000000000000060E /* pencilbox-plastic-phone-mask.png */,
+				000000000000000000000610 /* pencilbox-plastic-phone-rack.png */,
+				000000000000000000000612 /* pencilbox-plastic-phone-rack-mask.png */,
+				000000000000000000000614 /* pencilbox-plastic-phone-rack-up.png */,
+				000000000000000000000616 /* pencilbox-plastic-phone-rack-up-mask.png */,
+				000000000000000000000618 /* pencilbox-wood-phone.jpg */,
+				00000000000000000000061A /* pencilbox-wood-phone-mask.png */,
+				00000000000000000000061C /* pencilbox-wood-phone-rack.png */,
+				00000000000000000000061E /* pencilbox-wood-phone-rack-mask.png */,
+				000000000000000000000620 /* pencilbox-wood-phone-rack-up.png */,
+				000000000000000000000622 /* pencilbox-wood-phone-rack-up-mask.png */,
+				000000000000000000000624 /* pencilbox-canvas-phone.jpg */,
+				000000000000000000000626 /* pencilbox-canvas-phone-mask.png */,
+				000000000000000000000628 /* pencilbox-canvas-phone-rack.png */,
+				00000000000000000000062A /* pencilbox-canvas-phone-rack-mask.png */,
+				00000000000000000000062C /* pencilbox-canvas-phone-rack-up.png */,
+				00000000000000000000062E /* pencilbox-canvas-phone-rack-up-mask.png */,
 				0000000000000000000001D0 /* pencilbox-open-straps.png */,
 				0000000000000000000001C2 /* frame-camp-night.jpg */,
 				0000000000000000000001C4 /* frame-camp-dusk.jpg */,
@@ -1330,6 +1427,8 @@
 				000000000000000000000130 /* PictureFrameTram.swift */,
 				00000000000000000000013C /* PictureFrameAirship.swift */,
 				0000000000000000000000E1 /* ControllerMode.swift */,
+				000000000000000000000A11 /* PadLayouts.swift */,
+				000000000000000000000A13 /* PadPlay.swift */,
 				0000000000000000000000E0 /* Haptics.swift */,
 				000000000000000000000079 /* Core */,
 			);
@@ -1440,6 +1539,21 @@
 				000000000000000000000169 /* pencilbox-letter-o.png in Resources */,
 				00000000000000000000016B /* pencilbox-lid-inside.jpg in Resources */,
 				00000000000000000000016D /* pencilbox-lid.jpg in Resources */,
+				000000000000000000000630 /* pencilbox-desk-wood.jpg in Resources */,
+				000000000000000000000A15 /* pencilbox-cookie-open.jpg in Resources */,
+				000000000000000000000A17 /* pencilbox-cookie-red-lid.jpg in Resources */,
+				000000000000000000000A19 /* pencilbox-cookie-blue-lid.jpg in Resources */,
+				000000000000000000000A1B /* pencilbox-cookie-green-lid.jpg in Resources */,
+				000000000000000000000A1D /* pencilbox-cookie-lid-inside.jpg in Resources */,
+				000000000000000000000A1F /* pencilbox-cookie-tray.jpg in Resources */,
+				000000000000000000000A21 /* pencilbox-cookie-strap-band.png in Resources */,
+				000000000000000000000A23 /* pencilbox-cookie-strap-end.png in Resources */,
+				000000000000000000000A25 /* pencilbox-cookie-red-icon-open.png in Resources */,
+				000000000000000000000A27 /* pencilbox-cookie-red-icon-closed.png in Resources */,
+				000000000000000000000A29 /* pencilbox-cookie-blue-icon-open.png in Resources */,
+				000000000000000000000A2B /* pencilbox-cookie-blue-icon-closed.png in Resources */,
+				000000000000000000000A2D /* pencilbox-cookie-green-icon-open.png in Resources */,
+				000000000000000000000A2F /* pencilbox-cookie-green-icon-closed.png in Resources */,
 				000000000000000000000505 /* pencilbox-lid-tall.jpg in Resources */,
 				00000000000000000000016F /* pencilbox-lollipop-shadow.png in Resources */,
 				000000000000000000000171 /* pencilbox-lollipop.png in Resources */,
@@ -1689,14 +1803,12 @@
 				000000000000000000000203 /* pencilbox-canvas-lid.jpg in Resources */,
 				00000000000000000000051D /* pencilbox-canvas-lid-tall.jpg in Resources */,
 				000000000000000000000205 /* pencilbox-canvas-open-mask.png in Resources */,
-				00000000000000000000051B /* pencilbox-canvas-open-tall-mask.png in Resources */,
 				000000000000000000000207 /* pencilbox-canvas-open-rack-mask.png in Resources */,
 				000000000000000000000209 /* pencilbox-canvas-open-rack-up-mask.png in Resources */,
 				00000000000000000000020B /* pencilbox-canvas-open-rack-up.png in Resources */,
 				00000000000000000000020D /* pencilbox-canvas-open-rack.png in Resources */,
 				00000000000000000000020F /* pencilbox-canvas-open-straps.png in Resources */,
 				000000000000000000000211 /* pencilbox-canvas-open.jpg in Resources */,
-				000000000000000000000519 /* pencilbox-canvas-open-tall.jpg in Resources */,
 				000000000000000000000213 /* pencilbox-canvas-tray-mask.png in Resources */,
 				000000000000000000000215 /* pencilbox-canvas-tray.jpg in Resources */,
 				000000000000000000000217 /* pencilbox-icon-closed-mask.png in Resources */,
@@ -1705,7 +1817,6 @@
 				00000000000000000000021D /* pencilbox-lid-mask.png in Resources */,
 				000000000000000000000507 /* pencilbox-lid-tall-mask.png in Resources */,
 				00000000000000000000021F /* pencilbox-open-mask.png in Resources */,
-				000000000000000000000503 /* pencilbox-open-tall-mask.png in Resources */,
 				000000000000000000000221 /* pencilbox-open-rack-mask.png in Resources */,
 				000000000000000000000223 /* pencilbox-open-rack-up-mask.png in Resources */,
 				000000000000000000000225 /* pencilbox-plastic-across-mask.png in Resources */,
@@ -1726,14 +1837,12 @@
 				000000000000000000000241 /* pencilbox-plastic-lid.jpg in Resources */,
 				00000000000000000000050D /* pencilbox-plastic-lid-tall.jpg in Resources */,
 				000000000000000000000243 /* pencilbox-plastic-open-mask.png in Resources */,
-				00000000000000000000050B /* pencilbox-plastic-open-tall-mask.png in Resources */,
 				000000000000000000000245 /* pencilbox-plastic-open-rack-mask.png in Resources */,
 				000000000000000000000247 /* pencilbox-plastic-open-rack-up-mask.png in Resources */,
 				000000000000000000000249 /* pencilbox-plastic-open-rack-up.png in Resources */,
 				00000000000000000000024B /* pencilbox-plastic-open-rack.png in Resources */,
 				00000000000000000000024D /* pencilbox-plastic-open-straps.png in Resources */,
 				00000000000000000000024F /* pencilbox-plastic-open.jpg in Resources */,
-				000000000000000000000509 /* pencilbox-plastic-open-tall.jpg in Resources */,
 				000000000000000000000251 /* pencilbox-plastic-tray-mask.png in Resources */,
 				000000000000000000000253 /* pencilbox-plastic-tray.jpg in Resources */,
 				000000000000000000000255 /* pencilbox-tray-mask.png in Resources */,
@@ -1755,14 +1864,12 @@
 				000000000000000000000273 /* pencilbox-wood-lid.jpg in Resources */,
 				000000000000000000000515 /* pencilbox-wood-lid-tall.jpg in Resources */,
 				000000000000000000000275 /* pencilbox-wood-open-mask.png in Resources */,
-				000000000000000000000513 /* pencilbox-wood-open-tall-mask.png in Resources */,
 				000000000000000000000277 /* pencilbox-wood-open-rack-mask.png in Resources */,
 				000000000000000000000279 /* pencilbox-wood-open-rack-up-mask.png in Resources */,
 				00000000000000000000027B /* pencilbox-wood-open-rack-up.png in Resources */,
 				00000000000000000000027D /* pencilbox-wood-open-rack.png in Resources */,
 				00000000000000000000027F /* pencilbox-wood-open-straps.png in Resources */,
 				000000000000000000000281 /* pencilbox-wood-open.jpg in Resources */,
-				000000000000000000000511 /* pencilbox-wood-open-tall.jpg in Resources */,
 				000000000000000000000283 /* pencilbox-wood-tray-mask.png in Resources */,
 				000000000000000000000285 /* pencilbox-wood-tray.jpg in Resources */,
 				0000000000000000000001D3 /* pencilbox-across.jpg in Resources */,
@@ -1773,7 +1880,30 @@
 				0000000000000000000001DD /* pencilbox-across-rack-up.png in Resources */,
 				0000000000000000000001DF /* pencilbox-open-button.png in Resources */,
 				0000000000000000000001CF /* pencilbox-open.jpg in Resources */,
-				000000000000000000000501 /* pencilbox-open-tall.jpg in Resources */,
+				000000000000000000000601 /* pencilbox-phone.jpg in Resources */,
+				000000000000000000000603 /* pencilbox-phone-mask.png in Resources */,
+				000000000000000000000605 /* pencilbox-phone-rack.png in Resources */,
+				000000000000000000000607 /* pencilbox-phone-rack-mask.png in Resources */,
+				000000000000000000000609 /* pencilbox-phone-rack-up.png in Resources */,
+				00000000000000000000060B /* pencilbox-phone-rack-up-mask.png in Resources */,
+				00000000000000000000060D /* pencilbox-plastic-phone.jpg in Resources */,
+				00000000000000000000060F /* pencilbox-plastic-phone-mask.png in Resources */,
+				000000000000000000000611 /* pencilbox-plastic-phone-rack.png in Resources */,
+				000000000000000000000613 /* pencilbox-plastic-phone-rack-mask.png in Resources */,
+				000000000000000000000615 /* pencilbox-plastic-phone-rack-up.png in Resources */,
+				000000000000000000000617 /* pencilbox-plastic-phone-rack-up-mask.png in Resources */,
+				000000000000000000000619 /* pencilbox-wood-phone.jpg in Resources */,
+				00000000000000000000061B /* pencilbox-wood-phone-mask.png in Resources */,
+				00000000000000000000061D /* pencilbox-wood-phone-rack.png in Resources */,
+				00000000000000000000061F /* pencilbox-wood-phone-rack-mask.png in Resources */,
+				000000000000000000000621 /* pencilbox-wood-phone-rack-up.png in Resources */,
+				000000000000000000000623 /* pencilbox-wood-phone-rack-up-mask.png in Resources */,
+				000000000000000000000625 /* pencilbox-canvas-phone.jpg in Resources */,
+				000000000000000000000627 /* pencilbox-canvas-phone-mask.png in Resources */,
+				000000000000000000000629 /* pencilbox-canvas-phone-rack.png in Resources */,
+				00000000000000000000062B /* pencilbox-canvas-phone-rack-mask.png in Resources */,
+				00000000000000000000062D /* pencilbox-canvas-phone-rack-up.png in Resources */,
+				00000000000000000000062F /* pencilbox-canvas-phone-rack-up-mask.png in Resources */,
 				0000000000000000000001D1 /* pencilbox-open-straps.png in Resources */,
 				0000000000000000000001C3 /* frame-camp-night.jpg in Resources */,
 				0000000000000000000001C5 /* frame-camp-dusk.jpg in Resources */,
@@ -1868,6 +1998,8 @@
 				000000000000000000000131 /* PictureFrameTram.swift in Sources */,
 				00000000000000000000013D /* PictureFrameAirship.swift in Sources */,
 				0000000000000000000000F1 /* ControllerMode.swift in Sources */,
+				000000000000000000000A12 /* PadLayouts.swift in Sources */,
+				000000000000000000000A14 /* PadPlay.swift in Sources */,
 				0000000000000000000000F0 /* Haptics.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1995,7 +2127,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};
@@ -2032,7 +2164,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};
@@ -2112,7 +2244,7 @@
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) FOLDARC_DUO_SDK FOLDARC_CORE";
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = DuoSDK;
 		};
@@ -2192,7 +2324,7 @@
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) FOLDARC_DUO_SDK FOLDARC_CORE";
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = "Release-DuoSDK";
 		};

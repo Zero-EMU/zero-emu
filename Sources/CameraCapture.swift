@@ -133,7 +133,7 @@ enum CameraLens: String, CaseIterable, Identifiable, Sendable {
     var blurb: String {
         switch self {
         case .normal: return String(localized: "普通地拍")
-        case .sparkle: return String(localized: "对着 iPhone 吹气（或者按住掌机的 MIC），画面里飘出星星、爱心、音符和泡泡")
+        case .sparkle: return PadLayoutGate.says(String(localized: "对着 iPad 吹气（或者按住掌机的 MIC），画面里飘出星星、爱心、音符和泡泡"), else: String(localized: "对着 iPhone 吹气（或者按住掌机的 MIC），画面里飘出星星、爱心、音符和泡泡"))
         case .merge: return String(localized: "外侧相机拍对面的人，内侧相机拍自己，两张脸合成一张")
         case .dream: return String(localized: "柔光、泛白，像在梦里")
         case .lowLight: return String(localized: "暗的地方用：画面亮一些，颗粒更粗，动的东西会拖影")
@@ -1945,7 +1945,7 @@ final class CameraFeed: NSObject, @unchecked Sendable {
             let device = Self.device(for: side) ?? Self.device(for: side.other)
             guard let device else {
                 self.lock.lock(); self.swapping = false; self.lock.unlock()
-                self.onEvent?(.failed(String(localized: "这台 iPhone 上没有找到摄像头")))
+                self.onEvent?(.failed(PadLayoutGate.says(String(localized: "这台 iPad 上没有找到摄像头"), else: String(localized: "这台 iPhone 上没有找到摄像头"))))
                 return
             }
             session.beginConfiguration()
@@ -2208,7 +2208,7 @@ final class CameraFeed: NSObject, @unchecked Sendable {
         switch reason {
         case .videoDeviceInUseByAnotherClient?: return String(localized: "摄像头正被别的 App 使用")
         case .videoDeviceNotAvailableWithMultipleForegroundApps?: return String(localized: "同时开着别的 App 时不能用相机")
-        case .videoDeviceNotAvailableDueToSystemPressure?: return String(localized: "iPhone 太热了，相机先停一下")
+        case .videoDeviceNotAvailableDueToSystemPressure?: return PadLayoutGate.says(String(localized: "iPad 太热了，相机先停一下"), else: String(localized: "iPhone 太热了，相机先停一下"))
         case .videoDeviceNotAvailableInBackground?: return String(localized: "Zero EMU 不在前台时不能用相机")
         default: return String(localized: "相机暂时不能用")
         }
@@ -2508,7 +2508,7 @@ extension CameraFeed: AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAud
             // (The session queue's `input` is not read here: its copy.)
             lock.lock(); let device = currentDevice; lock.unlock()
             let lit = device.map { $0.iso < $0.activeFormat.maxISO * 0.6 && $0.exposureTargetOffset > -2 } ?? false
-            message = lit ? String(localized: "摄像头没有送来画面\n（iPhone 自带的相机也黑的话，重启 iPhone 再试）") : String(localized: "画面一片黑：镜头被挡住了，或者太暗")
+            message = lit ? PadLayoutGate.says(String(localized: "摄像头没有送来画面\n（iPad 自带的相机也黑的话，重启 iPad 再试）"), else: String(localized: "摄像头没有送来画面\n（iPhone 自带的相机也黑的话，重启 iPhone 再试）")) : String(localized: "画面一片黑：镜头被挡住了，或者太暗")
         }
         guard message != blankShown else { return }
         blankShown = message

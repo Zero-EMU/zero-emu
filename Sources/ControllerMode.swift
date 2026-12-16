@@ -66,6 +66,8 @@ struct ControllerModeView: View {
     var big: BigScreens? = nil
     /// (For the whole numbers of pixels 放大 draws the screens at.)
     @Environment(\.displayScale) private var displayScale
+    /// An iPad's arrangements cross-fade as a window passes what one needs; not with 减弱动态效果.
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The 放大 host's (ScreenZoomHost): handed on only to the layouts that
     /// have a 放大 (coverPlay, phonePlay, duoBig), so a touch on the upper
     /// screen of any other brings up no key.
@@ -94,41 +96,68 @@ struct ControllerModeView: View {
         GeometryReader { safeProxy in
             GeometryReader { proxy in
                 let size = proxy.size
-                let insets = previewInsets ?? safeProxy.safeAreaInsets
+                let safe = previewInsets ?? safeProxy.safeAreaInsets
+                // An iPad's window with the room (PadLayouts.swift); nil everywhere else.
+                let ipad = showsImmersive ? nil : PadLayoutGate.playLayout(size: size, insets: safe, previewFold: previewFold,
+                                                                            proxy: proxy, displayScale: Double(displayScale))
+                // (On an iPad the window's controls take its top leading corner: the layouts drawn
+                // before start under them. Anywhere else the safe area as it is.)
+                let insets = PadLayoutGate.underWindowControls(safe, proxy: proxy)
+                // 掌机模式 upright: the phone's console (on an iPad only where it fits).
+                let phoneUp = console && size.height > size.width * 1.1 && PadLayoutGate.phoneConsoleFits(size: size, insets: insets)
+                // (Which of them is drawn on an iPad: the change fades, 0.2 s; nil on a phone.)
+                let arrangement: PadArrangement? = PadLayoutGate.allowed ? (ipad != nil ? .tablet : (phoneUp ? .phone : .other)) : nil
+                // 12-05: each way of laying the controller is its own AnyView.
+                // As one view type, all of them together made the longest type
+                // name the Swift runtime resolves (about 4 KB, its parts nested
+                // deep), and resolving it took most of a phone's 1 MB main-thread
+                // stack; now only the type of the one that is drawn is resolved,
+                // when it is drawn. The same views, in the same places.
                 ZStack {
                     if showsImmersive {
-                        immersiveLayout(size: size, insets: insets, fold: DeviceFoldRegions.read(proxy)?.division ?? previewFold)
+                        AnyView(immersiveLayout(size: size, insets: insets, fold: DeviceFoldRegions.read(proxy)?.division ?? previewFold))
                     } else {
                         FullScreenShellSurface(finish: finish)
                     }
                     if showsImmersive {
                         EmptyView()
                     } else if big == .duoHand, let fold = previewFold ?? DeviceFoldRegions.read(proxy)?.division, fold.width > fold.height {
-                        duoBig(DuoBigLayout.calculate(size: size, fold: fold, top: insets.top, bottom: insets.bottom,
-                                                      leading: insets.leading, trailing: insets.trailing, displayScale: displayScale))
-                    } else if console, size.height > size.width * 1.1 {
-                        phonePlay(size: size, insets: insets)
+                        AnyView(duoBig(DuoBigLayout.calculate(size: size, fold: fold, top: insets.top, bottom: insets.bottom,
+                                                              leading: insets.leading, trailing: insets.trailing, displayScale: displayScale)))
+                    } else if console, let ipad {
+                        // 掌机模式 on an iPad: the console laid out for its window.
+                        AnyView(iPadConsole(ipad))
+                    } else if phoneUp {
+                        AnyView(phonePlay(size: size, insets: insets))
                     } else if let name = pads.padName, previewSkin == nil {
-                        padLayout(size: size, insets: insets, name: name, fold: previewFold ?? DeviceFoldRegions.read(proxy)?.division)
+                        AnyView(padLayout(size: size, insets: insets, name: name, fold: previewFold ?? DeviceFoldRegions.read(proxy)?.division))
                     } else if cover {
-                        coverPlay(size: size, insets: insets, cameras: DeviceFoldRegions.occlusions(proxy))
+                        AnyView(coverPlay(size: size, insets: insets, cameras: DeviceFoldRegions.occlusions(proxy)))
                     } else if size.width > size.height * 1.1 {
-                        across(size: size, insets: insets, fold: previewFold ?? DeviceFoldRegions.read(proxy)?.division)
+                        AnyView(across(size: size, insets: insets, fold: previewFold ?? DeviceFoldRegions.read(proxy)?.division, ipad: ipad))
                     } else {
                         switch skin(.upright) {
-                        case .classic: portrait(size: size, insets: insets)
-                        case .handheld: handheldPortrait(size: size, insets: insets)
-                        case .soft: softPortrait(size: size, insets: insets).environment(\.controlLook, .soft(finish))
+                        case .classic: AnyView(portrait(size: size, insets: insets))
+                        case .handheld: AnyView(handheldPortrait(size: size, insets: insets))
+                        case .soft: AnyView(softPortrait(size: size, insets: insets).environment(\.controlLook, .soft(finish)))
                         }
                     }
                 }
                 .environment(\.screenZoomReveal, nil)
                 .environment(\.screenZoomControl, nil)
                 .frame(width: size.width, height: size.height)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: arrangement)
                 // Which way the controller is laid, for VoiceOver and the UI
                 // tests (11-07: the style button that said it is gone).
                 .overlay(alignment: .topLeading) {
-                    if console, !showsImmersive, size.height > size.width * 1.1 {
+                    if console, !showsImmersive, let ipad {
+                        // (The iPad's console: its own mark, and which way it is laid.)
+                        Color.clear.frame(width: 2, height: 2)
+                            .accessibilityElement()
+                            .accessibilityLabel("掌机模式")
+                            .accessibilityValue(ipad.wide ? ControllerSkin.Place.across.title : ControllerSkin.Place.upright.title)
+                            .accessibilityIdentifier("ipad-console")
+                    } else if phoneUp, !showsImmersive {
                         // (掌机模式's own mark: not 手柄模式's, which says how the controller is laid.)
                         Color.clear.frame(width: 2, height: 2)
                             .accessibilityElement()
@@ -169,14 +198,22 @@ struct ControllerModeView: View {
         // left, START/SELECT/HOME in the middle, C Stick and A B X Y right.
         let width = usable.width - 28
         let left = width * 0.34, right = width * 0.40, middle = width - left - right
-        let key = min(70, right / 3.05)
-        let cross = min(156, left)
+        // (On an iPad the keys as the iPad's console has them, A B X Y 64 and the cross 148: thumbs'
+        // sizes, the rest of the room to the screens, which are then at whole pixels: screens(width:).)
+        let tablet = PadLayoutGate.allowed
+        let keyCap: CGFloat = tablet ? CGFloat(PadPlayLayout.keySize) : 70
+        let crossCap: CGFloat = tablet ? 148 : 156
+        let key = min(keyCap, right / 3.05)
+        let cross = min(crossCap, left)
         let pad = min(132, left * 0.9)
         let controls = 40 + 10 + max(pad + 14 + cross, 40 + 8 + key * 3.05, 190)
         // The screens take the rest (top 5:3, bottom 4:3 at 0.8 of its width:
         // 1.2 × width high in all); controls sit at the bottom, under the thumbs.
         // 32 points each side keep room for the 3D slider beside the top screen.
-        let screenWidth = max(160, min(usable.width - 88, (usable.height - controls - 36) / 1.2))
+        // (On an iPad, the frames' own heights: PadScreens.stackedWidth.)
+        let screenWidth: Double = tablet
+            ? max(160, PadScreens.stackedWidth(room: CGSize(width: usable.width - 88, height: usable.height - controls - 36)))
+            : Double(max(160, min(usable.width - 88, (usable.height - controls - 36) / 1.2)))
         return VStack(spacing: 10) {
             screens(width: screenWidth)
             Spacer(minLength: 0)
@@ -251,10 +288,11 @@ struct ControllerModeView: View {
                     .scaleEffect(0.82).position(x: p.depth.midX, y: p.depth.midY)
             }
             Group {
-                ShoulderControl(key: .l, haptics: haptics, press: session.press, width: p.l.width, height: p.l.height).position(x: p.l.midX, y: p.l.midY)
-                ShoulderControl(key: .zl, haptics: haptics, press: session.press, width: p.zl.width, height: p.zl.height).position(x: p.zl.midX, y: p.zl.midY)
-                ShoulderControl(key: .zr, haptics: haptics, press: session.press, width: p.zr.width, height: p.zr.height).position(x: p.zr.midX, y: p.zr.midY)
-                ShoulderControl(key: .r, haptics: haptics, press: session.press, width: p.r.width, height: p.r.height).position(x: p.r.midX, y: p.r.midY)
+                // (Each takes a touch 44 points tall: 2 of the 8 points of shell above it and 2 of the 8 below.)
+                ShoulderControl(key: .l, haptics: haptics, press: session.press, width: p.l.width, height: p.l.height, touchHeight: 44).position(x: p.l.midX, y: p.l.midY)
+                ShoulderControl(key: .zl, haptics: haptics, press: session.press, width: p.zl.width, height: p.zl.height, touchHeight: 44).position(x: p.zl.midX, y: p.zl.midY)
+                ShoulderControl(key: .zr, haptics: haptics, press: session.press, width: p.zr.width, height: p.zr.height, touchHeight: 44).position(x: p.zr.midX, y: p.zr.midY)
+                ShoulderControl(key: .r, haptics: haptics, press: session.press, width: p.r.width, height: p.r.height, touchHeight: 44).position(x: p.r.midX, y: p.r.midY)
                 ConsoleName(style: style, ink: finish.ink)
                     .frame(width: p.logo.width, height: p.logo.height)
                     .position(x: p.logo.midX, y: p.logo.midY)
@@ -284,9 +322,15 @@ struct ControllerModeView: View {
     /// 经典 held across: the screens in the middle, the keys either side —
     /// level and even where the display is high enough (AcrossPlayLayout:
     /// the iPhone Duo, 11-07), else as before (a phone on its side).
-    @ViewBuilder private func landscape(size: CGSize, insets: EdgeInsets) -> some View {
-        let level = AcrossPlayLayout.calculate(size: size, top: insets.top, bottom: insets.bottom, leading: insets.leading, trailing: insets.trailing)
-        if level.fits { levelLandscape(level) } else { compactLandscape(size: size, insets: insets) }
+    /// An iPad's window with the room: the iPad's console (PadPlayLayout) in its place.
+    @ViewBuilder private func landscape(size: CGSize, insets: EdgeInsets, ipad: PadPlayLayout? = nil) -> some View {
+        // (Each its own AnyView, as the layouts in body.)
+        if let ipad, ipad.wide {
+            AnyView(iPadConsole(ipad))
+        } else {
+            let level = AcrossPlayLayout.calculate(size: size, top: insets.top, bottom: insets.bottom, leading: insets.leading, trailing: insets.trailing)
+            if level.fits { AnyView(levelLandscape(level)) } else { AnyView(compactLandscape(size: size, insets: insets)) }
+        }
     }
 
     private func levelLandscape(_ a: AcrossPlayLayout) -> some View {
@@ -353,15 +397,16 @@ struct ControllerModeView: View {
     /// Held across, in the style chosen for it: on the iPhone Duo half folded
     /// (the crease down the middle), a screen on each page (BookPlayLayout) —
     /// TV模式 too.
-    @ViewBuilder private func across(size: CGSize, insets: EdgeInsets, fold: CGRect?) -> some View {
+    @ViewBuilder private func across(size: CGSize, insets: EdgeInsets, fold: CGRect?, ipad: PadPlayLayout? = nil) -> some View {
+        // (Each its own AnyView, as the layouts in body.)
         if let fold, fold.height > fold.width, previewBook || halfFolded {
             let style = skin(.across)
-            bookLayout(size: size, insets: insets, fold: fold, sizes: style == .classic ? .classic : .gamepad, soft: style == .soft)
+            AnyView(bookLayout(size: size, insets: insets, fold: fold, sizes: style == .classic ? .classic : .gamepad, soft: style == .soft))
         } else {
             switch skin(.across) {
-            case .classic: landscape(size: size, insets: insets)
-            case .handheld: gamepad(size: size, insets: insets, soft: false)
-            case .soft: gamepad(size: size, insets: insets, soft: true).environment(\.controlLook, .soft(finish))
+            case .classic: AnyView(landscape(size: size, insets: insets, ipad: ipad))
+            case .handheld: AnyView(gamepad(size: size, insets: insets, soft: false))
+            case .soft: AnyView(gamepad(size: size, insets: insets, soft: true).environment(\.controlLook, .soft(finish)))
             }
         }
     }
@@ -721,8 +766,12 @@ struct ControllerModeView: View {
         let safe = CGRect(x: insets.leading, y: insets.top,
                           width: max(0, size.width - insets.leading - insets.trailing), height: max(0, size.height - insets.top - insets.bottom))
         let halves = ImmersiveLayout.halves(of: safe, fold: fold)
-        let upper = ImmersiveLayout.fit(aspect: 5.0 / 3.0, in: halves.first, toward: halves.across ? .trailing : .bottom)
-        let lower = ImmersiveLayout.fit(aspect: 4.0 / 3.0, in: halves.second, toward: halves.across ? .leading : .top)
+        let fitUpper = ImmersiveLayout.fit(aspect: 5.0 / 3.0, in: halves.first, toward: halves.across ? .trailing : .bottom)
+        let fitLower = ImmersiveLayout.fit(aspect: 4.0 / 3.0, in: halves.second, toward: halves.across ? .leading : .top)
+        // (On an iPad at whole pixels, each against the edge toward the other; elsewhere as fitted.)
+        let snap = PadLayoutGate.allowed, scale = Double(displayScale)
+        let upper = snap ? PadScreens.bare(fitUpper, native: CGSize(width: 400, height: 240), alongX: halves.across, edge: 1, displayScale: scale) : fitUpper
+        let lower = snap ? PadScreens.bare(fitLower, native: CGSize(width: 320, height: 240), alongX: halves.across, edge: 0, displayScale: scale) : fitLower
         return ZStack(alignment: .topLeading) {
             Color.black
                 .contentShape(Rectangle())
@@ -780,10 +829,11 @@ struct ControllerModeView: View {
     /// display allows, HOME and POWER under them, the controller named; on
     /// a Duo held across and half folded, a screen on each page.
     @ViewBuilder private func padLayout(size: CGSize, insets: EdgeInsets, name: String, fold: CGRect?) -> some View {
+        // (Each its own AnyView, as the layouts in body.)
         if let fold, fold.height > fold.width, size.width > size.height * 1.1, halfFolded || previewBook {
-            padBook(size: size, insets: insets, name: name, fold: fold)
+            AnyView(padBook(size: size, insets: insets, name: name, fold: fold))
         } else {
-            padStack(size: size, insets: insets, name: name)
+            AnyView(padStack(size: size, insets: insets, name: name))
         }
     }
     private static let padBarHeight = 58.0
@@ -792,7 +842,10 @@ struct ControllerModeView: View {
         let bar = Self.padBarHeight
         // The screens: 5:3 over 4:3 at 0.8 of its width, 1.2 × width high,
         // 32 points each side for the sliders beside the upper one.
-        let screenWidth = max(160, min(usable.width - 88, (usable.height - bar - 40) / 1.2))
+        // (On an iPad, the frames' own heights and the stack's gaps and margins: PadScreens.stackedWidth.)
+        let screenWidth: Double = PadLayoutGate.allowed
+            ? max(160, PadScreens.stackedWidth(room: CGSize(width: usable.width - 88, height: usable.height - bar - 50)))
+            : Double(max(160, min(usable.width - 88, (usable.height - bar - 40) / 1.2)))
         return VStack(spacing: 12) {
             Spacer(minLength: 0)
             screens(width: screenWidth)
@@ -920,8 +973,9 @@ struct ControllerModeView: View {
     @ViewBuilder private func phonePlay(size: CGSize, insets: EdgeInsets) -> some View {
         let usual = PhoneConsoleLayout.calculate(size: size, top: insets.top, bottom: insets.bottom)
         let large = PhoneBigLayout.calculate(size: size, top: insets.top, bottom: insets.bottom, displayScale: displayScale)
+        // (放大 and the console as drawn: each its own AnyView, as the layouts in body.)
         Group {
-            if big == .phone, large.fits { phoneBig(large) } else { phoneConsole(usual) }
+            if big == .phone, large.fits { AnyView(phoneBig(large)) } else { AnyView(phoneConsole(usual)) }
         }
         .environment(\.screenZoomReveal, large.fits ? zoomReveal : nil)
         .overlay(alignment: .topLeading) {
@@ -1006,9 +1060,14 @@ struct ControllerModeView: View {
     // MARK: Parts
 
     private func screens(width: Double) -> some View {
-        VStack(spacing: 8) {
+        // On an iPad the pictures at whole pixels (PadScreens.stacked), the frames giving them their
+        // shapes; on a phone as before.
+        let pad = PadLayoutGate.allowed ? PadScreens.stacked(width: width, displayScale: Double(displayScale)) : nil
+        let upper = pad?.upper ?? CGSize(width: width, height: width * 0.6)
+        let lower = pad?.lower ?? CGSize(width: width * 0.8, height: width * 0.6)
+        return VStack(spacing: 8) {
             ZStack(alignment: .trailing) {
-                upperScreen(width: width)
+                upperScreen(width: upper.width, height: upper.height)
             }
             .overlay(alignment: .trailing) {
                 // The 3D slider sits beside the top screen, as on the console.
@@ -1020,14 +1079,18 @@ struct ControllerModeView: View {
                 VolumeSlider(ink: finish.ink, haptics: haptics)
                     .scaleEffect(0.82).offset(x: -34)
             }
-            lowerScreen(width: width * 0.8)
+            lowerScreen(width: lower.width, height: lower.height)
         }
-        .preference(key: LowerScreenWidthKey.self, value: width * 0.8)
+        .preference(key: LowerScreenWidthKey.self, value: lower.width)
     }
 
-    /// The upper screen, `width` wide (5:3); `bare` (沉浸模式): no frame.
-    private func upperScreen(width: Double, bare: Bool = false) -> some View {
-        lcd(bare: bare) {
+    /// The upper screen, `width` wide (5:3); `bare` (沉浸模式): no frame. `height`: an iPad's layouts
+    /// give the frame's own, so that the picture in it is 5:3 at whole pixels (nil: 0.6 × `width`).
+    /// (12-05: an AnyView, as the touch screen, so that what the screens
+    /// show — the game, the TV, the demo — is not part of every layout's
+    /// type.)
+    private func upperScreen(width: Double, height: Double? = nil, bare: Bool = false) -> AnyView {
+        AnyView(lcd(bare: bare) {
             Group {
                 if let overlay = screenOverlay { overlay.top }
                 else if tv, let display = tvOutput.display {
@@ -1051,12 +1114,16 @@ struct ControllerModeView: View {
         }
         // 12-02: a touch on it brings up the 放大 key where there is one.
         .modifier(ScreenZoomRevealTap())
-        .frame(width: width, height: width * 0.6)
+        .frame(width: width, height: height ?? width * 0.6)
+        #if DEBUG
+        .overlay(alignment: .topLeading) { DebugSizeMark(id: "debug-upper-lcd", size: CGSize(width: width, height: height ?? width * 0.6)) }
+        #endif
+        )
     }
 
-    /// The touch screen, `width` wide (4:3); `bare` (沉浸模式): no frame.
-    private func lowerScreen(width: Double, bare: Bool = false) -> some View {
-        lcd(bare: bare) {
+    /// The touch screen, `width` wide (4:3); `bare` (沉浸模式): no frame. `height` as the upper's.
+    private func lowerScreen(width: Double, height: Double? = nil, bare: Bool = false) -> AnyView {
+        AnyView(lcd(bare: bare) {
             Group {
                 if let overlay = screenOverlay { overlay.bottom }
                 else if let core = session.core { CoreTouchScreen(session: core).disabled(session.paused) }
@@ -1067,7 +1134,7 @@ struct ControllerModeView: View {
             // The stylus in the hand: its tip where the screen is touched (round 23).
             .modifier(StylusTrace(scale: width / ConsoleMetrics.lowerLCD.width))
         }
-        .frame(width: width, height: width * 0.75)
+        .frame(width: width, height: height ?? width * 0.75))
     }
 
     /// The LCD's frame round `content`, or (沉浸模式) the picture alone.
@@ -1084,8 +1151,9 @@ struct ControllerModeView: View {
         }
     }
 
+    /// 66 × 40 as drawn; a touch 44 points tall (the rows round it leave the room: 10 or 12 points to the next).
     private func shoulder(_ key: PadButton) -> some View {
-        ShoulderControl(key: key, haptics: haptics, press: session.press, width: 66, height: 40)
+        ShoulderControl(key: key, haptics: haptics, press: session.press, width: 66, height: 40, touchHeight: 44)
     }
 
     private func circlePad(_ size: Double) -> some View {
@@ -1200,6 +1268,93 @@ struct ControllerModeView: View {
         Label(style.isDrawn ? String(localized: "PAUSED") : "PAUSED", systemImage: "pause.fill").font(.system(size: 12, weight: .bold, design: .monospaced))
             .foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 8)
             .background(.black.opacity(0.7), in: Capsule())
+    }
+}
+
+// MARK: - An iPad's window (PadLayouts.swift)
+
+extension ControllerModeView {
+    /// The console laid out for an iPad's window (PadPlayLayout): the two screens as large as
+    /// whole pixels allow, a line for the hinge between them (the shell's barrel in the first
+    /// drawing), the keys in a column either side, or either side of the touch screen upright. No
+    /// sliders, name or lights: the iPad is the console's body (its own volume keys; the 3D depth
+    /// is in HOME). Its screens are large (1.25 to 2.5 times the console's own), so HOME, its
+    /// pages and the programs are drawn in them, as on the folding console — not over the whole
+    /// window, where the phone's layouts for them were drawn for a phone; and there is no 放大
+    /// (PadConsoleKey): the screens are already as large as they go.
+    private func iPadConsole(_ p: PadPlayLayout) -> some View {
+        ZStack(alignment: .topLeading) {
+            iPadScreens(p)
+            iPadLeftKeys(p)
+            iPadRightKeys(p)
+        }
+        .frame(width: p.size.width, height: p.size.height)
+        .preference(key: LowerScreenWidthKey.self, value: p.lowerFrame.width)
+        .preference(key: PhoneConsoleScreensKey.self, value: false)
+        .preference(key: PadConsoleKey.self, value: true)
+    }
+
+    /// The two screens and the line between them: each drawn at its frame (the picture with
+    /// LCDFrame's rim round it), so the picture is the layout's, at whole pixels.
+    private func iPadScreens(_ p: PadPlayLayout) -> some View {
+        let upper = p.upperFrame, lower = p.lowerFrame
+        return Group {
+            iPadHinge(p)
+            upperScreen(width: upper.width, height: upper.height).position(x: upper.midX, y: upper.midY)
+            lowerScreen(width: lower.width, height: lower.height).position(x: lower.midX, y: lower.midY)
+        }
+    }
+
+    /// Where the console folds: a line in a look, the shell's barrel in the first drawing.
+    private func iPadHinge(_ p: PadPlayLayout) -> some View {
+        Group {
+            if style.isDrawn {
+                StyleFoldLine(style: style)
+            } else {
+                HingeBarrel(finish: outer ?? finish)
+            }
+        }
+        .frame(width: p.hinge.width, height: p.hinge.height)
+        .position(x: p.hinge.midX, y: p.hinge.midY)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// L ZL, the Circle Pad and the cross.
+    private func iPadLeftKeys(_ p: PadPlayLayout) -> some View {
+        Group {
+            ShoulderControl(key: .l, haptics: haptics, press: session.press, width: p.l.width, height: p.l.height)
+                .position(x: p.l.midX, y: p.l.midY)
+            ShoulderControl(key: .zl, haptics: haptics, press: session.press, width: p.zl.width, height: p.zl.height)
+                .position(x: p.zl.midX, y: p.zl.midY)
+            circlePad(p.pad.width).position(x: p.pad.midX, y: p.pad.midY)
+            DirectionPad(changed: session.setDirections, haptics: haptics)
+                .frame(width: p.cross.width, height: p.cross.height)
+                .position(x: p.cross.midX, y: p.cross.midY)
+        }
+    }
+
+    /// ZR R, A B X Y with the C Stick, SELECT and START, the microphone, HOME and POWER. (START
+    /// and SELECT take a touch 8 points past what they draw, POWER 5 and the microphone 7, as the
+    /// layout leaves the room: PadPlayLayout.touchTargets.)
+    private func iPadRightKeys(_ p: PadPlayLayout) -> some View {
+        Group {
+            ShoulderControl(key: .zr, haptics: haptics, press: session.press, width: p.zr.width, height: p.zr.height)
+                .position(x: p.zr.midX, y: p.zr.midY)
+            ShoulderControl(key: .r, haptics: haptics, press: session.press, width: p.r.width, height: p.r.height)
+                .position(x: p.r.midX, y: p.r.midY)
+            abxy(key: p.key).position(x: p.abxy.midX, y: p.abxy.midY)
+            // (The C Stick as large as the layout has it, over A B X Y's empty corner: `cStick` is the phone's 40 points.)
+            AnalogPad(isCStick: true, haptics: haptics, demo: session.core == nil, changed: session.setCamera)
+                .frame(width: p.cStick.width, height: p.cStick.height)
+                .position(x: p.cStick.midX, y: p.cStick.midY)
+            selectKey(width: p.select.width).position(x: p.select.midX, y: p.select.midY)
+            startKey(width: p.start.width).position(x: p.start.midX, y: p.start.midY)
+            MicHole(ink: finish.ink, haptics: haptics, blowing: session.micBlowing) { session.setMicBlowing($0) }
+                .position(x: p.mic.midX, y: p.mic.midY)
+            homeKey(width: p.home.width).position(x: p.home.midX, y: p.home.midY)
+            powerButton.position(x: p.power.midX, y: p.power.midY)
+        }
     }
 }
 

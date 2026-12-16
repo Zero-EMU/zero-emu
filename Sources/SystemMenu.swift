@@ -259,11 +259,15 @@ struct MenuStatusStrip: View {
     /// end in past it. The clock stays in the middle.
     static func clearance(cameras: [CGRect], width: Double, height: Double, s: Double) -> (leading: Double, trailing: Double) {
         var leading = 0.0, trailing = 0.0
-        for camera in cameras where camera.minY < height && camera.maxY > 0 && camera.maxX > 0 && camera.minX < width {
+        // (A camera is a small patch: a region across half the strip or more is not one. An iPad reports one
+        // along its window's top, and its end pushed in past the other made the strip wider than the screen:
+        // a program's upper screen came out wider than the LCD, both sides cut.)
+        for camera in cameras where camera.minY < height && camera.maxY > 0 && camera.maxX > 0 && camera.minX < width && camera.width < width / 2 {
             if camera.midX > width / 2 { trailing = max(trailing, width - camera.minX + 6 - 10 * s) }
             else { leading = max(leading, camera.maxX + 6 - 10 * s) }
         }
-        return (leading, trailing)
+        // Each end in by a third of the strip at most: the clock stays in the middle, clear of both.
+        return (min(leading, width / 3), min(trailing, width / 3))
     }
     var body: some View {
         let drawn = style.isDrawn
@@ -285,7 +289,9 @@ struct MenuStatusStrip: View {
             }
             .padding(.leading, clearance.leading).padding(.trailing, clearance.trailing)
             TimelineView(.everyMinute) { context in
-                Text(context.date, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
+                // 24 hours, as HOME's clock: in a region that reads 12 hours it showed a 12-hour time with no
+                // AM / PM. (Made a string first: Text(_:format:) puts the environment's locale back over the style's.)
+                Text(context.date.formatted(.dateTime.locale(UILanguage.locale).hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)))
                     .font(.system(size: AppMetrics.text(10, s, whole: whole), weight: .semibold, design: .monospaced))
                     .foregroundStyle(drawn ? palette.ink : .white.opacity(0.92))
             }
