@@ -490,6 +490,16 @@ struct CardShelfView: View {
                   late * 1000, hypot(value.translation.width, value.translation.height))
             #endif
             holdAfterPress(at: value.startLocation, already: late)
+        } else if mode == nil, pressTimer != nil, let down = touchDown, value.time.timeIntervalSince(down) >= Self.pressTime {
+            // A move stamped after the press time, heard before the hold's
+            // timer: the main thread was busy, and the timer waits behind
+            // the events already heard. The hold was first: the card is
+            // lifted here, and this move is the lifted card's. A move or a
+            // let-go stamped before the press time finds nothing lifted, as
+            // before: a flick, a tap.
+            pressTimer?.cancel()
+            pressTimer = nil
+            liftHeld(at: value.startLocation)
         }
         if holdUnchecked, case .lift(let index) = mode {
             // The hold's timer fired before this, the finger's first move,
@@ -501,8 +511,9 @@ struct CardShelfView: View {
             let early = touchDown.map { value.time.timeIntervalSince($0) < Self.pressTime } ?? false
             let t = value.translation
             // (11-11: any way but toward the console — a finger heard of
-            // late is lifted at once now, and one already going off the
-            // shelf's far edge was no hold either: no card deleted by it.)
+            // late is lifted by a task with no wait, and one already going
+            // off the shelf's far edge was no hold either: no card deleted
+            // by it.)
             if early, hypot(t.width, t.height) >= 10, !isTowardConsole(t) {
                 NSLog("[shelf] not held after all: the finger was already moving")
                 _ = onLift(index, CGPoint(x: -1000, y: -1000), .ended)
@@ -601,42 +612,58 @@ struct CardShelfView: View {
     /// to the middle.
     private func holdAfterPress(at location: CGPoint, already: Double = 0) {
         pressTimer?.cancel()
+        pressTimer = nil
         let wait = max(0, Self.pressTime - already)
+        // (12-17, the iPad simulator busy as the finger came down: heard of
+        // 973 ms late, the hold's task came only after the finger's first
+        // move, which found no card lifted and began a flick: a press held
+        // on the middle card that lifted nothing. A move stamped after the
+        // press time now lifts first (touchChanged); the task is for a
+        // finger that stays where it is. Nothing is lifted in the event that
+        // tells of the finger: a tap or a flick heard of as late has its
+        // let-go or its move waiting behind that event, and would be taken
+        // for a hold.)
         pressTimer = Task { @MainActor in
             if wait > 0 { try? await Task.sleep(for: .milliseconds(Int(wait * 1000))) }
             guard !Task.isCancelled else { return }
-            // (11-11, the iPhone Duo held across: a press held on the middle
-            // card came to nothing twice in six runs, with nothing in the
-            // log. Why a held press lifts nothing is said from here on.)
-            guard touchDown != nil, mode == nil, !shelf.pinching, shelf.handIndex == nil else {
-                NSLog("[shelf] a press held at (%.0f, %.0f), nothing lifted: the finger %@, mode %@, pinching %d, in the hand %ld",
-                      location.x, location.y, touchDown == nil ? "up" : "down", String(describing: mode), shelf.pinching ? 1 : 0, shelf.handIndex ?? -1)
-                return
-            }
-            guard let index = card(at: location) else {
-                let places = livePlaces
-                let middle = places.first { $0.index == centre }.map { Self.bounds($0.quad) }
-                NSLog("[shelf] a press held at (%.0f, %.0f): no card there (%ld cards placed; the middle one at %@)",
-                      location.x, location.y, places.count, middle.map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height))" } ?? "none")
-                return
-            }
-            pressUsed = true
-            guard index == centre else {
-                ConsoleHaptics.shared.play(.stickTouch, .press)
-                onTap(index)
-                return
-            }
-            guard onLift(index, location, .began) else {
-                NSLog("[shelf] a press held on the middle card: the library did not lift it")
-                return
-            }
-            mode = .lift(index: index)
-            holdUnchecked = true
-            refusedThisLift = false
-            liftedEdge = heldFarEdge(finger: location)
-            withAnimation(.easeOut(duration: 0.25)) { finger = location }
-            NSLog("[shelf] a card held: lifted")
+            pressTimer = nil
+            liftHeld(at: location)
         }
+    }
+    /// The press at `location` held for the press time: the middle card
+    /// lifted, another card brought to the middle, or why not, logged.
+    private func liftHeld(at location: CGPoint) {
+        // (11-11, the iPhone Duo held across: a press held on the middle
+        // card came to nothing twice in six runs, with nothing in the
+        // log. Why a held press lifts nothing is said from here on.)
+        guard touchDown != nil, mode == nil, !shelf.pinching, shelf.handIndex == nil else {
+            NSLog("[shelf] a press held at (%.0f, %.0f), nothing lifted: the finger %@, mode %@, pinching %d, in the hand %ld",
+                  location.x, location.y, touchDown == nil ? "up" : "down", String(describing: mode), shelf.pinching ? 1 : 0, shelf.handIndex ?? -1)
+            return
+        }
+        guard let index = card(at: location) else {
+            let places = livePlaces
+            let middle = places.first { $0.index == centre }.map { Self.bounds($0.quad) }
+            NSLog("[shelf] a press held at (%.0f, %.0f): no card there (%ld cards placed; the middle one at %@)",
+                  location.x, location.y, places.count, middle.map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height))" } ?? "none")
+            return
+        }
+        pressUsed = true
+        guard index == centre else {
+            ConsoleHaptics.shared.play(.stickTouch, .press)
+            onTap(index)
+            return
+        }
+        guard onLift(index, location, .began) else {
+            NSLog("[shelf] a press held on the middle card: the library did not lift it")
+            return
+        }
+        mode = .lift(index: index)
+        holdUnchecked = true
+        refusedThisLift = false
+        liftedEdge = heldFarEdge(finger: location)
+        withAnimation(.easeOut(duration: 0.25)) { finger = location }
+        NSLog("[shelf] a card held: lifted")
     }
     private func show(_ text: String) {
         withAnimation(.easeOut(duration: 0.15)) { note = text }
@@ -1063,14 +1090,23 @@ struct DeleteLayers: View {
     /// How far the card's blocks move (1: as on the shelf; 主题's small
     /// preview: its card's size to the shelf's).
     var motion: Double = 1
+    /// 主题's preview: the thing as it lies with no card near, drawn under
+    /// the one at work, layer by layer. Once the one at work has done and
+    /// is going, this one is what is left, and the picture is not empty
+    /// until the next card comes. `lyingShown`: how much of it shows.
+    var lying: CardShelfView.DeleteMoment? = nil
+    var lyingShown: Double = 1
 
     var body: some View {
         let split = style.layers.contains(.over)
         ZStack(alignment: .topLeading) {
+            if let lying, style.layers.contains(.under) { prop(.under, lying).opacity(lyingShown) }
             if let moment, style.layers.contains(.under) { prop(.under, moment) }
             if let crumble { face(crumble, split ? .loose : .all) }
+            if let lying, split { prop(.over, lying).opacity(lyingShown) }
             if let moment, split { prop(.over, moment) }
             if let crumble, split { face(crumble, .whole) }
+            if let lying, style.layers.contains(.top) { prop(.top, lying).opacity(lyingShown) }
             if let moment, style.layers.contains(.top) { prop(.top, moment) }
         }
         .frame(width: geometry.optics.viewSize.width, height: geometry.optics.viewSize.height, alignment: .topLeading)
@@ -2076,10 +2112,16 @@ struct PixelCardView: View {
 
 // MARK: - 主题's preview of a way to delete (11-11)
 
-/// A card deleted the chosen way, small, over and over: lifted toward the
+/// A card deleted the chosen way, small, over and over: brought down to the
 /// shelf's edge, over it, let go, gone — the shelf's own layers
 /// (DeleteLayers) at a small shelf's size, the hand played by a clock.
-/// `still` (a render): this far into the loop.
+/// `still` (a render): this far into the loop. 12-10: the shelf's floor is
+/// two thirds of the way down the picture (the shelf's own is four fifths
+/// down its frame, and what a card goes into lies under the floor: here it
+/// stood on the picture's bottom edge, and a card over the edge went out
+/// under it); the card comes in from above the picture; and what it goes
+/// into stays in the picture between two cards, as it lies with none near
+/// (the picture was empty for a second or two of every round).
 struct DeleteStyleDemo: View {
     var style: DeleteStyle
     var theme: LibraryLook
@@ -2087,13 +2129,15 @@ struct DeleteStyleDemo: View {
     var scale: CGFloat
     var still: Double? = nil
 
-    /// The loop: toward the edge, over it, held there, let go, a rest.
-    private var approach: Double { 0.9 }
+    /// The loop: down to the edge, over it, held there, let go, a rest.
+    private var approach: Double { 1.0 }
     private var over: Double { 0.9 }
     private var held: Double { 0.45 }
     private var gone: Double { max(0.9, style.burstTime + 0.25) + 0.3 }
-    private var rest: Double { 0.55 }
+    private var rest: Double { 0.5 }
     private var loop: Double { approach + over + held + gone + rest }
+    /// How much of the picture's height the shelf's floor is lifted by.
+    static let lift = 0.14
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 30)) { timeline in
@@ -2104,40 +2148,68 @@ struct DeleteStyleDemo: View {
         .accessibilityHidden(true)
     }
     private func scene(at t: Double) -> some View {
-        let geometry = ShelfGeometry(frame: CGRect(origin: .zero, size: size), s: scale, viewSize: size)
+        let geometry = ShelfGeometry(frame: CGRect(x: 0, y: -size.height * CGFloat(Self.lift), width: size.width, height: size.height), s: scale, viewSize: size)
         let o = geometry.optics
         let width = o.cardWidth * 1.12, height = width * CGFloat(CardDimensions.aspect)
         let edge = o.floorY + 22 * scale, reach = 50 * Double(scale)
         // Where the hand is in its round.
-        var near = 0.0, past = 0.0
+        var foot = edge
+        var near = 1.0, past = 0.0
         var burst: Double? = nil
         var shown = true
         if t < approach {
+            // From above the picture down to the edge; the thing wakes as
+            // the card comes within its range of the edge, as on the shelf.
             let k = t / approach
-            near = k * k * (3 - 2 * k)
+            // (Its shadow too is above the picture then: 18 points of it.)
+            let from = -(4 * scale + 18)
+            foot = from + (edge - from) * CGFloat(k * k * (3 - 2 * k))
+            near = min(1, max(0, 1 - Double(edge - foot) / (style.nearRange * Double(scale))))
         } else if t < approach + over {
-            near = 1
             past = (t - approach) / over * 1.05
         } else if t < approach + over + held {
-            near = 1; past = 1.05
+            past = 1.05
         } else if t < approach + over + held + gone {
-            near = 1; past = 1.05
+            past = 1.05
             burst = t - approach - over - held
         } else {
             shown = false
         }
-        let foot = edge - CGFloat((1 - near) * style.nearRange) * scale + CGFloat(past * reach)
+        foot += CGFloat(past * reach)
         let rect = CGRect(x: geometry.flow.midX - width / 2, y: foot - height, width: width, height: height)
         let card = GameCardInfo(title: String(localized: "示例游戏"), subtitle: "Homebrew", icon: nil, isDemo: false)
-        let moment = CardShelfView.DeleteMoment(near: near, progress: min(1, past), card: rect, burst: burst == nil ? nil : Date(), previewBurst: burst)
         let crumble = CardShelfView.Crumble(index: 0, card: card, rect: rect, progress: past, burst: burst == nil ? nil : Date())
-        // The bin's well goes at the burst, as on the shelf.
-        let prop = shown && !(style == .bin && burst != nil)
+        // What the card goes into: at work while a card is there; as it
+        // lies with none near once it has done, and between two cards.
+        let asItLies = CardShelfView.DeleteMoment(near: 0, progress: 0, card: rect)
+        var moment = asItLies
+        var lying: CardShelfView.DeleteMoment? = nil
+        var lyingShown = 1.0
+        if style == .bin {
+            // The well has no end of its own (on the shelf it goes with the
+            // card): the blocks off, its light goes out and its lid comes
+            // down.
+            if let burst {
+                moment = CardShelfView.DeleteMoment(near: burst < 0.3 ? 1 : max(0, 1 - (burst - 0.3) / 0.4), progress: burst < 0.3 ? 1 : 0, card: rect)
+            } else if shown {
+                moment = CardShelfView.DeleteMoment(near: near, progress: min(1, past), card: rect)
+            }
+        } else if shown {
+            moment = CardShelfView.DeleteMoment(near: near, progress: min(1, past), card: rect, burst: burst == nil ? nil : Date(), previewBurst: burst)
+            if let burst, burst >= style.burstTime {
+                // (What is in the floor has shut by then, and is as it
+                // lies; the eraser and the scissors went off with the card,
+                // and come back.)
+                lying = asItLies
+                lyingShown = style.lowersCard ? 1 : min(1, (burst - style.burstTime) / 0.3)
+            }
+        }
         return ZStack(alignment: .topLeading) {
             LinearGradient(colors: [theme.paper, theme.paperDeep], startPoint: .top, endPoint: .bottom)
             ShelfBackdrop(geometry: geometry, theme: theme, shown: true)
-            DeleteLayers(style: style, geometry: geometry, theme: theme, moment: prop ? moment : nil, crumble: shown ? crumble : nil, previewBurst: burst,
-                         lowering: style.lowersCard ? min(0.55, max(0.3, 2 * reach / Double(max(1, height)))) : 0, motion: Double(width / 283))
+            DeleteLayers(style: style, geometry: geometry, theme: theme, moment: moment, crumble: shown ? crumble : nil, previewBurst: burst,
+                         lowering: style.lowersCard ? min(0.55, max(0.3, 2 * reach / Double(max(1, height)))) : 0, motion: Double(width / 283),
+                         lying: lying, lyingShown: lyingShown)
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
     }

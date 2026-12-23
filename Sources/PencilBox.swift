@@ -82,6 +82,34 @@ import AppKit
         if let found { boxCache[file] = found }
         return found
     }
+    /// (12-22) Pictures that will be shown in a moment, made ready to be drawn while nothing waits for them (one read from
+    /// its file is only taken apart as it is first drawn, on the main thread).
+    static func makeReady(_ files: [String], look: PencilBoxLook) {
+        #if os(iOS)
+        let id = look.id
+        let wanted = Set(files).compactMap { file in picture(file, look: look).map { (file, $0) } }.filter { ready[$0.0] != ObjectIdentifier($0.1) }
+        guard !wanted.isEmpty else { return }
+        Task.detached(priority: .userInitiated) {
+            for (file, picture) in wanted {
+                guard let made = picture.preparingForDisplay() else { continue }
+                await MainActor.run {
+                    // (still the one that is kept)
+                    if PencilBoxStyle.boxFiles.contains(file) {
+                        guard boxCacheLook == id, boxCache[file] === picture else { return }
+                        boxCache[file] = made
+                    } else {
+                        guard cache[file] === picture else { return }
+                        cache[file] = made
+                    }
+                    ready[file] = ObjectIdentifier(made)
+                }
+            }
+        }
+        #endif
+    }
+    #if os(iOS)
+    private static var ready: [String: ObjectIdentifier] = [:]
+    #endif
     /// A box picture `height` pixels high in `look`, for a preview (kept, a few dozen).
     static func preview(_ file: String, look: PencilBoxLook, height: Double) -> Picture? {
         let key = "\(file)|\(look.id)|\(Int(height))"
@@ -203,12 +231,16 @@ import AppKit
     /// picture had printed, PencilTimetable.printed).
     @Published private(set) var timetable: [String]?
     func lessons(in style: PencilBoxStyle) -> [String] { timetable ?? PencilTimetable.printed(style) }
-    func setTimetable(_ cells: [String]) {
+    /// (12-18) Nil: written down, or nothing to change; else why not — the timetable then as it was, here as on
+    /// disk (what was written stays in its sheet, and its draft).
+    @discardableResult func setTimetable(_ cells: [String]) -> Error? {
         let whole = PencilTimetable.whole(cells)
-        guard whole != timetable else { return }
+        guard whole != timetable else { return nil }
+        let before = timetable
         timetable = whole
         NSLog("[pencil] the timetable written: %d of its boxes have something in them", whole.filter { !$0.isEmpty }.count)
-        save()
+        if let failure = save() { timetable = before; return failure }
+        return nil
     }
     private static let unopened: [PencilBoxStyle: [PencilShaving]] =
         Dictionary(uniqueKeysWithValues: PencilBoxStyle.allCases.map { ($0, PencilSharpening.firstShavings()) })
@@ -232,7 +264,7 @@ import AppKit
     private(set) var lastArrived: FrameScene?
     /// A debug build's `--foldarc-pencil-fresh`: the box as a new one has
     /// it, and nothing it gains is kept (the tests').
-    static let fresh: Bool = {
+    nonisolated static let fresh: Bool = {
         #if DEBUG
         return ProcessInfo.processInfo.arguments.contains("--foldarc-pencil-fresh")
         #else
@@ -274,8 +306,9 @@ import AppKit
                                magnet: thing == nil ? .red : nil, grid: thing == nil ? false : nil)
         }
     }
-    private func save() {
-        guard !Self.fresh else { return }
+    /// (12-18) Nil: the box is on disk as it is now (a debug build's fresh box writes nothing); else why it is not.
+    @discardableResult private func save() -> Error? {
+        guard !Self.fresh else { return nil }
         do {
             try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
             let data = try JSONEncoder().encode(Kept(lid: lid, tray: tray, lengths: Dictionary(uniqueKeysWithValues: lengths.map { ($0.key.rawValue, $0.value) }),
@@ -285,8 +318,10 @@ import AppKit
                                                      freshPostcards: freshPostcards.isEmpty ? nil : FrameScene.allCases.filter(freshPostcards.contains),
                                                      timetable: timetable))
             try data.write(to: Self.file, options: .atomic)
+            return nil
         } catch {
             NSLog("[pencil] could not keep the box: %@", error.localizedDescription)
+            return error
         }
     }
 
@@ -304,9 +339,11 @@ import AppKit
     // MARK: Onto the lid and off it
 
     private var topZ: Int { (lid.map(\.z).max() ?? 0) + 1 }
-    /// (Round 34, an iPad: none under the box lying on the desk.)
+    /// (Round 34, an iPad: none under the box lying on the desk. 12-16: in a look's own box, the ice tray or the egg
+    /// carton, none in the band at the lid's foot where its keys may lie: IceLidLayout.keyBand.)
     private func spot() -> (Double, Double) {
-        PencilLayout.freeSpot(among: lid.map { ($0.x, $0.y) }, avoiding: PadLayoutGate.allowed ? PencilDesk.keptClear : nil)
+        PencilLayout.freeSpot(among: lid.map { ($0.x, $0.y) },
+                              avoiding: PadLayoutGate.allowed ? PencilDesk.keptClear : (BoxKind.shown == .pencilBox ? nil : IceLidLayout.keyBand))
     }
     /// One of the box's things onto the lid, where there is room.
     func stick(_ thing: PencilThing) {
@@ -314,6 +351,16 @@ import AppKit
         let (x, y) = spot()
         lid.append(PencilPiece(id: UUID(), kind: .thing, thing: thing, x: x, y: y, angle: Double.random(in: -0.08...0.08), scale: 1, z: topZ))
         NSLog("[pencil] %@ onto the lid", thing.rawValue)
+        save()
+    }
+    /// (12-22) The same, where a finger let go of it (parts of the lid's width and height, as `move` keeps them).
+    func stick(_ thing: PencilThing, x: Double, y: Double, tallY: Double?, angle: Double) {
+        guard has(thing), !onLid(thing) else { return }
+        let at = PencilLayout.clamp(x, y)
+        var piece = PencilPiece(id: UUID(), kind: .thing, thing: thing, x: at.0, y: at.1, angle: PencilLayout.snapped(angle), scale: 1, z: topZ)
+        piece.tallY = tallY
+        lid.append(piece)
+        NSLog("[pencil] %@ onto the lid, where a finger let go of it", thing.rawValue)
         save()
     }
     /// A photo or a note from the tray onto the lid.
@@ -441,9 +488,12 @@ import AppKit
         }
         save()
     }
-    func move(_ id: UUID, x: Double, y: Double) {
+    /// (12-22: `tallY`, where it was put down in a band of a phone's taller lid, PencilLidPlacement.tallSpot; nil, moved
+    /// anywhere else)
+    func move(_ id: UUID, x: Double, y: Double, tallY: Double? = nil) {
         guard let index = lid.firstIndex(where: { $0.id == id }) else { return }
         (lid[index].x, lid[index].y) = PencilLayout.clamp(x, y)
+        lid[index].tallY = tallY
         save()
     }
     func set(_ id: UUID, angle: Double, scale: Double) {
@@ -497,6 +547,11 @@ import AppKit
     func hasPostcard(_ scene: FrameScene) -> Bool { PencilPostcards.had(lid + tray).contains(scene) }
     /// A scenery looked at a while (画框): its postcard comes into the box, into the postcards' slot — once.
     @discardableResult func sendPostcard(_ scene: FrameScene) -> Bool {
+        #if DEBUG
+        // (`--foldarc-no-postcards`: a run that looks at sceneries only to try them sends none: the box kept on
+        // the device is not a trial's to fill)
+        if ProcessInfo.processInfo.arguments.contains("--foldarc-no-postcards") { return false }
+        #endif
         guard !hasPostcard(scene) else { return false }
         tray.insert(PencilPiece(id: UUID(), kind: .postcard, x: 0.5, y: 0.5, angle: 0, scale: 1, z: 0, magnet: .yellow, scene: scene), at: 0)
         freshPostcards.insert(scene)
@@ -522,16 +577,17 @@ import AppKit
 
     // MARK: A postcard made one's own (11-16)
 
-    private func changeCard(_ id: UUID, _ change: (inout PencilPiece) -> Void) {
+    /// (12-18: nil — written down, or no such postcard; else why the box could not be)
+    @discardableResult private func changeCard(_ id: UUID, _ change: (inout PencilPiece) -> Void) -> Error? {
         if let index = lid.firstIndex(where: { $0.id == id && $0.kind == .postcard }) {
             change(&lid[index])
         } else if let index = tray.firstIndex(where: { $0.id == id && $0.kind == .postcard }) {
             change(&tray[index])
         } else {
-            return
+            return nil
         }
         revision += 1
-        save()
+        return save()
     }
     private func forgetCardPicture(_ name: String) {
         #if os(iOS)
@@ -540,10 +596,20 @@ import AppKit
         if !Self.fresh { try? FileManager.default.removeItem(at: Self.folder.appendingPathComponent(name)) }
     }
     /// What is written on a postcard's back: the words along its lines (what they hold), its postcode's digits.
-    func write(card id: UUID, words: String, postcode: String) {
+    /// (12-18) Nil: written down; else why not — its back then as it was, here as on disk (what was typed stays in
+    /// its sheet, and its draft: a back left changed here only, the sheet opened again took it for kept and let its
+    /// draft go).
+    @discardableResult func write(card id: UUID, words: String, postcode: String) -> Error? {
         let words = PencilCard.held(words), postcode = PencilCard.digits(postcode)
-        changeCard(id) { $0.words = words.isEmpty ? nil : words; $0.postcode = postcode.isEmpty ? nil : postcode }
+        let before = piece(id)
+        let failure = changeCard(id) { $0.words = words.isEmpty ? nil : words; $0.postcode = postcode.isEmpty ? nil : postcode }
+        if failure != nil, let before {
+            if let index = lid.firstIndex(where: { $0.id == id }) { lid[index].words = before.words; lid[index].postcode = before.postcode }
+            if let index = tray.firstIndex(where: { $0.id == id }) { tray[index].words = before.words; tray[index].postcode = before.postcode }
+            revision += 1
+        }
         NSLog("[pencil] a postcard's back written on: %d characters, %d digits", words.count, postcode.count)
+        return failure
     }
     /// Another scenery's stamp on a postcard's back (nil: its own scenery's again).
     func setStamp(_ id: UUID, scene: FrameScene?) {
@@ -757,6 +823,24 @@ import AppKit
         save()
         return id
     }
+    /// 12-18: a note written here (写便条's 完成) onto the lid, only once it is on disk — its file, then the box. Nil:
+    /// it is; else why not, and nothing has gone onto the lid (the sheet it was written in stays up with it, and
+    /// its draft).
+    func keepNewNote(_ note: PencilNote) -> Error? {
+        let id = UUID()
+        if let failure = writeNote(id, note) { return failure }
+        notes[id] = note
+        let (x, y) = spot()
+        lid.append(PencilPiece(id: id, kind: .note, x: x, y: y, angle: Double.random(in: -0.06...0.06), scale: 1, z: topZ, magnet: .red, grid: note.grid))
+        if let failure = save() {
+            lid.removeAll { $0.id == id }
+            notes[id] = nil
+            if !Self.fresh { try? FileManager.default.removeItem(at: Self.folder.appendingPathComponent("note-\(id.uuidString).json")) }
+            return failure
+        }
+        NSLog("[pencil] a note onto the lid")
+        return nil
+    }
     func note(_ id: UUID) -> PencilNote? {
         if let note = notes[id] { return note }
         guard let data = try? Data(contentsOf: Self.folder.appendingPathComponent("note-\(id.uuidString).json")),
@@ -766,18 +850,29 @@ import AppKit
         notes[id] = note
         return note
     }
-    func update(_ id: UUID, note: PencilNote) {
+    /// (12-18) Nil: the note's file and the box written down; else why not — a note whose file could not be
+    /// written is here as it was, as on disk (what was written stays in its sheet, and its draft).
+    @discardableResult func update(_ id: UUID, note: PencilNote) -> Error? {
+        if let failure = writeNote(id, note) { return failure }
         notes[id] = note
-        writeNote(id, note)
         if let index = lid.firstIndex(where: { $0.id == id }) { lid[index].grid = note.grid }
         if let index = tray.firstIndex(where: { $0.id == id }) { tray[index].grid = note.grid }
         revision += 1
-        save()
+        return save()
     }
-    private func writeNote(_ id: UUID, _ note: PencilNote) {
-        guard !Self.fresh, let data = try? JSONEncoder().encode(note) else { return }
-        try? FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
-        try? data.write(to: Self.folder.appendingPathComponent("note-\(id.uuidString).json"), options: .atomic)
+    /// (12-18) Nil: the note's file is written (a debug build's fresh box writes none); else why it is not (it was
+    /// written with `try?`: a note not written down was taken for kept).
+    @discardableResult private func writeNote(_ id: UUID, _ note: PencilNote) -> Error? {
+        guard !Self.fresh else { return nil }
+        do {
+            let data = try JSONEncoder().encode(note)
+            try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+            try data.write(to: Self.folder.appendingPathComponent("note-\(id.uuidString).json"), options: .atomic)
+            return nil
+        } catch {
+            NSLog("[pencil] could not keep a note: %@", error.localizedDescription)
+            return error
+        }
     }
     #if os(iOS)
     private var photos: [UUID: UIImage] = [:]
@@ -941,6 +1036,17 @@ enum PencilPicked {
         refresh()
         writeLater()
     }
+    /// 12-18: a sheet's 完成 (a note's, a postcard's back, the timetable's) — what it holds written into the box first
+    /// (`write`: nil, written down; else why not), its draft gone only then. Not written down, the draft stays and
+    /// so does the sheet, with what is written on it: what it is to say comes back (nil: written, the sheet can go).
+    func finish(_ target: Target, write: () -> Error?) -> String? {
+        if let failure = write() {
+            NSLog("[pencil] %@ not written down, its draft stays: %@", target.key, failure.localizedDescription)
+            return String(localized: "没能保存：\(failure.localizedDescription)")
+        }
+        drop(target)
+        return nil
+    }
     /// A note or a postcard gone from the box: what was being written on it too.
     func forget(_ id: UUID) {
         drop(.note(id))
@@ -1103,27 +1209,32 @@ struct PencilThingFace: View {
     var thing: PencilThing
     var k: Double
     var played: Date?
+    /// The box it is drawn for (the ice tray's things have pictures and plays of their own).
+    @Environment(\.boxKind) private var box
 
     var body: some View {
-        if let play = thing.play {
+        let art = thing.art(in: box)
+        if let play = thing.play(in: box) {
             if let played {
                 TimelineView(.animation) { context in
-                    drawn(play, play.placed(at: context.date.timeIntervalSince(played)))
+                    let t = context.date.timeIntervalSince(played)
+                    drawn(play, play.placed(at: t), at: t)
                 }
             } else {
-                drawn(play, .still)
+                drawn(play, .still, at: nil)
             }
         } else {
-            PencilImages.image(thing.art.file).resizable()
-                .frame(width: thing.art.size.width * k, height: thing.art.size.height * k)
+            PencilImages.image(art.file).resizable()
+                .frame(width: art.size.width * k, height: art.size.height * k)
         }
     }
 
-    private func drawn(_ play: PencilPlay, _ pose: PencilPose) -> some View {
-        let size = thing.art.size, w = size.width * k, h = size.height * k
+    private func drawn(_ play: PencilPlay, _ pose: PencilPose, at t: Double?) -> some View {
+        let art = thing.art(in: box)
+        let size = art.size, w = size.width * k, h = size.height * k
         return ZStack {
             if play.layers.isEmpty {
-                PencilImages.image(thing.art.file).resizable()
+                PencilImages.image(art.file).resizable()
             } else {
                 ForEach(play.layers, id: \.file) { layer in
                     let moved = PencilImages.image(layer.file).resizable()
@@ -1136,9 +1247,32 @@ struct PencilThingFace: View {
                     }
                 }
             }
+            if box == .iceTray, thing == .musicBox, let t { IceSnowfall(t: t, k: k).frame(width: w, height: h) }
         }
         .frame(width: w, height: h)
         .modifier(PencilPosed(pose: pose.whole, pivot: play.pivot, size: size, k: k))
+    }
+}
+
+/// 雪花水晶球's snow (the ice tray's snow globe, touched): whirled up by the shake, settling again inside the glass
+/// (IceSnowGlobe), drawn over its picture and turned with it.
+struct IceSnowfall: View {
+    var t: Double
+    var k: Double
+    var body: some View {
+        Canvas { context, _ in
+            var glass = context
+            let m = IceSnowGlobe.middle, r = IceSnowGlobe.radius
+            glass.clip(to: Path(ellipseIn: CGRect(x: (m.x - r) * k, y: (m.y - r) * k, width: 2 * r * k, height: 2 * r * k)))
+            for index in 0..<IceSnowGlobe.flakes {
+                guard let flake = IceSnowGlobe.flake(index, at: t) else { continue }
+                let side = flake.size * k
+                glass.fill(Path(ellipseIn: CGRect(x: flake.point.x * k - side / 2, y: flake.point.y * k - side / 2, width: side, height: side)),
+                           with: .color(.white.opacity(0.92 * flake.alpha)))
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -1159,9 +1293,11 @@ struct PencilPieceView: View {
     /// 11-17: when one of the box's things was touched (it plays: PencilPlay); nil, at rest.
     var played: Date? = nil
     @ObservedObject private var store = PencilBoxStore.shared
+    /// The box it is drawn for (the ice tray's things have pictures and plays of their own).
+    @Environment(\.boxKind) private var box
 
     var body: some View {
-        let art = piece.art, k = u * scale
+        let art = piece.art(in: box), k = u * scale
         ZStack {
             switch layer {
             case .shadow: shadows(art: art, k: k)
@@ -1209,13 +1345,13 @@ struct PencilPieceView: View {
         case .shaving:
             PencilImages.image(art.file).resizable()
         case .thing:
-            if let thing = piece.thing, thing.play != nil {
+            if let thing = piece.thing, thing.play(in: box) != nil {
                 PencilThingFace(thing: thing, k: k, played: played)
             } else {
                 PencilImages.image(art.file).resizable()
             }
             if piece.thing == .calendar { PencilCalendarPage(k: k) }
-            if piece.thing == .ginkgoLeaf {
+            if piece.thing == .ginkgoLeaf, box == .pencilBox {
                 PencilImages.image(PencilArt.tape.file).resizable()
                     .frame(width: PencilArt.tape.size.width * k, height: PencilArt.tape.size.height * k)
                     .rotationEffect(.radians(PencilArt.leafTapeTurn))

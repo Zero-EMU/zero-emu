@@ -797,12 +797,15 @@ struct CoverDeckLayout: Equatable {
                 // the way and as near its place as it can be (a phone held
                 // upside down: the overlay comes in from the left, over the
                 // lower corner of a 4:3 picture); else under the top chips.
+                // (12-17) Held across it stays at the edge beside 拍照: under
+                // the top chips. Stepped along the lower edge it went to the
+                // far side of the overlay on a 6.9-inch phone held hinge up.
                 let lo = Double(picture.minX) + 2, hi = Double(picture.maxX) - 2
                 let edge = CGRect(x: lo, y: Double(zoomBar.minY), width: max(0, hi - lo), height: target)
                 let inEdge = blockers.filter { $0.intersects(edge) }.map { (Double($0.minX) - 6)...(Double($0.maxX) + 6) }
                 // (`free` reads a column's top and bottom: here the edge's left and right.)
                 let along = CGRect(x: 0, y: lo, width: 0, height: max(0, hi - lo))
-                if let left = place(run, near: Double(zoomBar.midX), in: free(along, inEdge)) {
+                if !landscape, let left = place(run, near: Double(zoomBar.midX), in: free(along, inEdge)) {
                     zoomBar.origin.x = left
                 } else {
                     zoomBar.origin.y = Double(picture.minY) + band
@@ -911,7 +914,8 @@ struct CoverTentLayout: Equatable {
 /// laid out after the console's own lower half — the shoulder keys at the
 /// top corners beside the touch screen, START and SELECT small at the
 /// side, the thumbs' controls in a band at the foot: the Circle Pad and the
-/// cross for the left thumb, A B X Y for the right, HOME between them.
+/// cross for the left thumb, A B X Y for the right, HOME between them, POWER
+/// in the band's lower right corner, under A (12-16).
 /// The two screens take the rest, as large as fits (5:3 over 4:3, 6 points
 /// apart). Only the camera itself is kept clear (the region the system
 /// reserves for it, or the hardware's estimate): the cover's safe area runs
@@ -933,6 +937,30 @@ struct CoverPlayLayout: Equatable {
     var pad: Double
     /// The screens' scale against the console's own (400 × 240, 320 × 240).
     var scale: Double { upper.width / 400 }
+    /// Where the cross ends and A B X Y begins in the band (ControllerMode's coverDrawn lays them so: the Circle Pad
+    /// and the cross from the left, A B X Y from the right).
+    var crossRight: Double { Double(band.minX) + pad + 4 + cross }
+    var clusterLeft: Double { Double(band.maxX) - key * 3.05 }
+    /// One of A B X Y's keys, `dx` and `dy` (-1, 0 or 1) from the cluster's middle, as ControllerMode's abxy lays them.
+    func face(_ dx: Double, _ dy: Double) -> CGRect {
+        let gap = key * 1.02, x = clusterLeft + key * 3.05 / 2, y = Double(band.midY)
+        return CGRect(x: x + dx * gap - key / 2, y: y + dy * gap - key / 2, width: key, height: key)
+    }
+    /// HOME (56 high) between the cross and A B X Y, as wide as the room there allows (44 to 90), where it stood
+    /// when POWER was under it: its middle 19 over the band's.
+    var home: CGRect {
+        let width = min(90, max(44, clusterLeft - crossRight - 4))
+        return CGRect(x: (crossRight + clusterLeft) / 2 - width / 2, y: Double(band.midY) - 47, width: width, height: 56)
+    }
+    /// 12-16: POWER (its place 48 × 34, touched 5 over and 5 under it) in the band's lower right corner, under A. Right
+    /// under HOME it was where a thumb going for HOME to pause found it, and POWER saves and goes back to the library;
+    /// under A it is off that way and off B, where the thumb rests (the inner display has it in its lower right too).
+    /// Its middle under A's, or as far right as keeps it 2 points clear of B; its foot on the band's: clear of the home
+    /// indicator (the camera is at the top).
+    var power: CGRect {
+        let a = face(1, 0), b = face(0, 1)
+        return CGRect(x: max(Double(a.midX) - 24, Double(b.maxX) + 2), y: Double(band.maxY) - 34, width: 48, height: 34)
+    }
 
     static let margin = 10.0
     /// 手柄样式 大按键: A B X Y this much larger (HOME narrower, so
@@ -1460,9 +1488,11 @@ enum BigScreens: String, CaseIterable {
 /// A B X Y 37 against the display's edge; the eyes are on the upper screen,
 /// the touch screen wants room for the thumbs); L ZL down its left side, R
 /// ZR down its right; the Circle Pad over the cross under L ZL, the C Stick
-/// over A B X Y under R ZR; SELECT, HOME and START along the foot, the
-/// microphone and POWER in its corners. No sliders (the upper screen takes
-/// the whole width): they are in HOME.
+/// over A B X Y under R ZR; START over SELECT under A B X Y, as the console
+/// drawn has them (12-16: they were along the foot either side of HOME, and
+/// changed places as 放大 came on); HOME along the foot, the microphone in its
+/// left corner, POWER under A. No sliders (the upper screen takes the whole
+/// width): they are in HOME.
 struct DuoBigLayout: Equatable {
     var size: CGSize
     var fold: CGRect
@@ -1547,16 +1577,20 @@ struct DuoBigLayout: Equatable {
         let abxy = CGRect(x: clusterX, y: max(stickTop + 50, Double(pad.midY + cross.midY) / 2 - cluster / 2), width: cluster, height: cluster)
         let cStick = CGRect(x: abxy.minX, y: stickTop, width: 40, height: 40)
         // The foot, along the display's foot (the columns reach lower than
-        // the touch screen): SELECT under the touch screen's left, START under
-        // its right, HOME between; the microphone and POWER in the corners.
+        // the touch screen): HOME in the middle, the microphone in the left
+        // corner, POWER under A (12-16). START over SELECT under A B X Y, as the
+        // console drawn has them (12-16: not along the foot either side of HOME):
+        // B's foot 8 over START (START's touch reaches up to it), SELECT's touch
+        // 8 under SELECT, both 2 points clear of POWER.
         let footMid = foot - footRow / 2
-        let select = CGRect(x: Double(lower.minX) + Double(lower.width) * 0.15 - 40, y: footMid - 18, width: 80, height: 36)
-        let start = CGRect(x: Double(lower.maxX) - Double(lower.width) * 0.15 - 40, y: footMid - 18, width: 80, height: 36)
         let home = CGRect(x: (left + right) / 2 - 45, y: footMid - 28, width: 90, height: 56)
         let mic = CGRect(x: Double(leftColumn.midX) - 32, y: footMid - 15, width: 64, height: 30)
-        let power = CGRect(x: Double(rightColumn.midX) - 24, y: footMid - 17, width: 48, height: 34)
+        let power = CGRect(x: Double(abxy.midX) + key * 1.02 - 24, y: footMid - 17, width: 48, height: 34)
+        let start = CGRect(x: Double(power.minX) - 2 - 80, y: Double(abxy.maxY) + 8, width: 80, height: 36)
+        let select = CGRect(x: Double(start.minX), y: Double(start.maxY), width: 80, height: 36)
         let screensFit = u >= 1 && d >= 1 && key >= 30
-        let columnsFit = Double(leftColumn.width) >= 80 && Double(cross.maxY) + 4 <= Double(mic.minY) && Double(abxy.maxY) + 4 <= Double(power.minY)
+        let stackFits = Double(start.minX) >= Double(rightColumn.minX) - 0.01 && Double(select.maxY) + 8 <= foot + 0.01
+        let columnsFit = Double(leftColumn.width) >= 80 && Double(cross.maxY) + 4 <= Double(mic.minY) && Double(abxy.maxY) + 4 <= Double(power.minY) && stackFits
         let footFits = Double(home.maxY) <= foot + 0.01 && Double(mic.minX) >= left && Double(power.maxX) <= right
         let fits = screensFit && columnsFit && footFits
         return Self(size: size, fold: fold, upper: upper, lower: lower, l: l, zl: zl, r: r, zr: zr, pad: pad, cross: cross,

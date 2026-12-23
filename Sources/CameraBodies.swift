@@ -2025,6 +2025,444 @@ struct CameraShellIcon: View {
     }
 }
 
+// MARK: - The library's 相机 key, by machine (round 34, the next version)
+
+/// The machine a body's back is (CameraShellSkin), drawn small for the library's 相机 key: what stands on the shelf
+/// is the machine the camera is now — the digital camera, the flip phone and the player in the colour chosen on
+/// their backs, a film camera with its film's two colours in a band, an instant camera's print in its body's. Each
+/// is drawn in a box of 60 by 48, standing on the line 44 down, lit from above, with no maker's shape or mark. (A
+/// body with no back of its own keeps CameraShellIcon.)
+struct CameraMachineIcon: View {
+    var skin: CameraShellSkin
+    /// The body's own two colours.
+    var light: Color
+    var dark: Color
+    /// The colour chosen on the machine's back, by its name (none: the one it comes in).
+    var tint = ""
+    /// The box a machine is drawn in.
+    static let box = CGSize(width: 60, height: 48)
+    /// How far down the box a machine's top is: what is drawn of it lies between this and the line it stands on.
+    static func top(_ skin: CameraShellSkin) -> Double {
+        switch skin {
+        case .digital: return 11.5
+        case .film: return 7
+        case .instant: return 1.4
+        case .phone: return 2.6
+        case .toy: return 9
+        case .computer: return 3
+        case .soda: return 2
+        case .booth: return 2.6
+        case .vcd: return 3
+        case .mp4: return 3
+        case .bike: return 4
+        case .cake: return 9
+        case .register: return 2.4
+        }
+    }
+    /// The line every machine stands on.
+    static let foot = 43.5
+    var body: some View {
+        Canvas { context, size in
+            MachinePen(g: context, u: Double(size.width) / Double(Self.box.width)).draw(skin, light: light, dark: dark, tint: tint)
+        }
+    }
+}
+
+/// The pen the machines are drawn with: every length in the box's units (`u` points each).
+private struct MachinePen {
+    let g: GraphicsContext
+    let u: Double
+
+    /// A colour by its parts, to be made lighter or deeper.
+    struct Tone {
+        var r: Double
+        var g: Double
+        var b: Double
+        init(_ r: Double, _ g: Double, _ b: Double) {
+            self.r = r
+            self.g = g
+            self.b = b
+        }
+        init(_ tone: ShellTone) { self.init(tone.r, tone.g, tone.b) }
+        func times(_ k: Double) -> Tone { Tone(min(1, r * k), min(1, g * k), min(1, b * k)) }
+        var color: Color { Color(red: r, green: g, blue: b) }
+    }
+
+    static let ink = Color(white: 0.102).opacity(0.62)
+    static let silver = Tone(0.88, 0.88, 0.88), steel = Tone(0.56, 0.56, 0.56)
+    static let flash = Tone(0.98, 0.96, 0.86), finder = Tone(0.16, 0.2, 0.26), red = Tone(0.83, 0.23, 0.18)
+    static let green = Tone(0.3, 0.85, 0.45), lamp = Tone(0.95, 0.3, 0.25)
+
+    // MARK: The strokes
+
+    func rr(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ r: Double) -> Path {
+        Path(roundedRect: CGRect(x: x * u, y: y * u, width: w * u, height: h * u), cornerRadius: min(r, w / 2, h / 2) * u)
+    }
+    func outline(_ path: Path, _ w: Double = 0.9) {
+        g.stroke(path, with: .color(Self.ink), lineWidth: max(0.35, w * u))
+    }
+    /// A part lit from above: `top` down to `bottom` (a little deeper where none is given), a line round it.
+    func slab(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ r: Double, _ top: Tone, _ bottom: Tone? = nil) {
+        let path = rr(x, y, w, h, r)
+        g.fill(path, with: .linearGradient(Gradient(colors: [top.color, (bottom ?? top.times(0.84)).color]),
+                                           startPoint: CGPoint(x: 0, y: y * u), endPoint: CGPoint(x: 0, y: (y + h) * u)))
+        outline(path)
+    }
+    func patch(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ r: Double, _ color: Color) {
+        g.fill(rr(x, y, w, h, r), with: .color(color))
+    }
+    /// A patch with a line round it.
+    func plate(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ r: Double, _ color: Color, _ line: Double) {
+        let path = rr(x, y, w, h, r)
+        g.fill(path, with: .color(color))
+        outline(path, line)
+    }
+    /// A window: a screen, a flash, a finder.
+    func win(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ fill: Color) { plate(x, y, w, h, 0.6, fill, 0.6) }
+    func disc(_ cx: Double, _ cy: Double, _ r: Double) -> Path {
+        Path(ellipseIn: CGRect(x: (cx - r) * u, y: (cy - r) * u, width: 2 * r * u, height: 2 * r * u))
+    }
+    func dot(_ cx: Double, _ cy: Double, _ r: Double, _ color: Color, lined: Bool = false) {
+        let path = disc(cx, cy, r)
+        g.fill(path, with: .color(color))
+        if lined { outline(path, 0.5) }
+    }
+    /// A lens: its ring, the dark of its barrel, the glass, a light on it.
+    func lens(_ cx: Double, _ cy: Double, _ r: Double, _ ring: Tone) {
+        let dark = Color(white: 0.102)
+        let path = disc(cx, cy, r)
+        g.fill(path, with: .linearGradient(Gradient(colors: [ring.color, dark]),
+                                           startPoint: CGPoint(x: (cx - r) * u, y: (cy - r) * u), endPoint: CGPoint(x: (cx + r) * u, y: (cy + r) * u)))
+        outline(path, 0.5)
+        dot(cx, cy, r * 0.72, dark)
+        g.fill(disc(cx, cy, r * 0.48), with: .radialGradient(Gradient(colors: [Color(red: 0.341, green: 0.416, blue: 0.6), Color(red: 0.051, green: 0.059, blue: 0.102)]),
+                                                              center: CGPoint(x: cx * u, y: cy * u), startRadius: 0, endRadius: r * 0.5 * u))
+        dot(cx - r * 0.23, cy - r * 0.25, r * 0.11, Color.white.opacity(0.85))
+    }
+    func line(_ points: [(Double, Double)], _ w: Double, _ color: Color) {
+        guard let first = points.first else { return }
+        var path = Path()
+        path.move(to: CGPoint(x: first.0 * u, y: first.1 * u))
+        for point in points.dropFirst() { path.addLine(to: CGPoint(x: point.0 * u, y: point.1 * u)) }
+        g.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: w * u, lineCap: .round, lineJoin: .round))
+    }
+    /// A band lit from the left: `a` across to `b`.
+    func hband(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ r: Double, _ a: Color, _ b: Color) {
+        g.fill(rr(x, y, w, h, r), with: .linearGradient(Gradient(colors: [a, b]), startPoint: CGPoint(x: x * u, y: 0), endPoint: CGPoint(x: (x + w) * u, y: 0)))
+    }
+
+    // MARK: The machines
+
+    func draw(_ skin: CameraShellSkin, light: Color, dark: Color, tint: String) {
+        switch skin {
+        case .digital: digital(DigiPaint.named(tint))
+        case .film: film(light, dark)
+        case .instant: instant(light, dark)
+        case .phone: phone(ClamPaint.named(tint))
+        case .toy: toy()
+        case .computer: computer()
+        case .soda: soda()
+        case .booth: booth()
+        case .vcd: vcd()
+        case .mp4: player(Mp4Paint.named(tint))
+        case .bike: bike()
+        case .cake: cake()
+        case .register: register()
+        }
+    }
+
+    /// 数码卡片机: in the colour chosen on its back.
+    private func digital(_ paint: DigiPaint) {
+        let body = Tone(paint.body)
+        slab(13, 11.5, 9, 4, 1, Self.silver, Self.steel)
+        slab(6, 14, 48, 29, 4.2, body.times(1.06), body.times(0.86))
+        patch(7, 15.5, 7, 26, 3, Color(white: 0.102).opacity(0.18))
+        lens(37, 29, 9.2, Self.silver)
+        win(17, 18, 9, 5, Self.flash.color)
+        win(17, 26, 4.5, 4, Self.finder.color)
+        dot(24.2, 28, 0.9, Color(red: 1.0, green: 0.698, blue: 0.18))
+    }
+
+    /// 胶片机: dark all over, two silver dials on its top, the film's two colours in a band across it.
+    private func film(_ light: Color, _ dark: Color) {
+        slab(23, 7, 14, 8, 2.4, Tone(0.25, 0.25, 0.26), Tone(0.16, 0.16, 0.17))
+        slab(9, 9.4, 7, 3.8, 1.2, Self.silver, Self.steel)
+        slab(44, 9.4, 7, 3.8, 1.2, Self.silver, Self.steel)
+        slab(5, 12.6, 50, 6.4, 2.2, Tone(0.27, 0.27, 0.28), Tone(0.17, 0.17, 0.18))
+        dot(18.6, 15.8, 0.85, Self.lamp.color)
+        dot(21.2, 15.8, 0.85, Self.green.color)
+        slab(5, 18, 50, 25, 3, Tone(0.2, 0.2, 0.21), Tone(0.08, 0.08, 0.09))
+        hband(8, 20.6, 44, 2.4, 0.6, light, dark)
+        patch(7, 25, 6, 15.5, 2.4, Color(white: 0.227))
+        lens(30, 31.6, 9.6, Self.silver)
+        win(42, 25.4, 7, 4.2, Self.finder.color)
+    }
+
+    /// 即显相机: cream, a print coming out of its top in the body's two colours.
+    private func instant(_ light: Color, _ dark: Color) {
+        let cream = Tone(0.93, 0.90, 0.83)
+        plate(19, 1.4, 22, 10, 0.6, Color(shellRGB: 0xFBFAF6), 0.6)
+        hband(21, 3.2, 18, 6.8, 0.3, light, dark)
+        slab(10, 8, 40, 35, 6, cream, cream.times(0.9))
+        patch(17, 8.4, 26, 1.5, 0.5, Color(white: 0.165))
+        patch(11, 31, 38, 11, 4.5, Color(white: 0.102).opacity(0.1))
+        lens(29, 22, 9.4, Tone(0.62, 0.58, 0.52))
+        win(14, 12, 6.5, 4.6, Self.flash.color)
+        win(41, 12, 5.5, 4.2, Self.finder.color)
+        dot(44, 35.5, 2.8, Color(red: 0.96, green: 0.52, blue: 0.47), lined: true)
+    }
+
+    /// 翻盖手机, shut: its hinge on top, the small screen, the lens and the light beside it.
+    private func phone(_ paint: ClamPaint) {
+        let plastic = Tone(paint.plastic)
+        slab(22.5, 2.6, 15, 4.6, 2, Tone(0.97, 0.97, 0.98), Tone(0.62, 0.64, 0.68))
+        slab(21, 5.6, 18, 37.4, 3.6, plastic, plastic.times(0.84))
+        win(24, 9.6, 12, 13.4, Color(shellRGB: 0x1D2230))
+        hband(25.2, 10.8, 9.6, 11, 0.6, Color(red: 0.42, green: 0.55, blue: 0.78), Color(red: 0.2, green: 0.26, blue: 0.42))
+        patch(26, 12, 5, 1.3, 0.4, Color(red: 0.784, green: 0.902, blue: 1.0).opacity(0.55))
+        if paint.metal {
+            let ring = disc(30, 28.4, 3.6)
+            g.fill(ring, with: .color(Color(red: 0.922, green: 0.933, blue: 0.949).opacity(0.95)))
+            outline(ring, 0.4)
+        }
+        lens(30, 28.4, 2.6, Self.silver)
+        // (the light beside the lens: on a dark body the one that shows on it)
+        dot(35.2, 28.4, 0.8, paint.dark ? paint.glow : paint.accent)
+        patch(21.6, 38.6, 16.8, 1.2, 0.4, Color(white: 0.102).opacity(0.22))
+    }
+
+    /// 玩具相机: blue, its lens in a ridged yellow ring, the red button on its top.
+    private func toy() {
+        let blue = Tone(0.22, 0.69, 0.894), yellow = Tone(0.98, 0.80, 0.20)
+        slab(24, 9, 12, 6.5, 1.8, Tone(0.12, 0.42, 0.66), Tone(0.08, 0.3, 0.5))
+        win(26.5, 10.6, 7, 2.6, Color(shellRGB: 0x16243A))
+        dot(45, 12.4, 2.6, Self.red.color, lined: true)
+        slab(7, 14, 46, 29, 7, blue, blue.times(0.8))
+        slab(11, 17, 11, 4.6, 1.6, yellow, yellow.times(0.86))
+        let ring = disc(30, 29.5, 11.2)
+        g.fill(ring, with: .color(yellow.color))
+        outline(ring, 0.6)
+        let ridge = Color(red: 0.78, green: 0.58, blue: 0.08)
+        for k in 0..<30 {
+            let a = Double(k) / 30 * 2 * Double.pi
+            line([(30 + cos(a) * 9.9, 29.5 + sin(a) * 9.9), (30 + cos(a) * 11, 29.5 + sin(a) * 11)], 0.55, ridge)
+        }
+        lens(30, 29.5, 8, Tone(1, 1, 1))
+    }
+
+    /// 复古电脑 (微机课): the cream monitor and its keyboard.
+    private func computer() {
+        let plastic = Tone(0.878, 0.847, 0.776), deep = Tone(0.784, 0.749, 0.675)
+        slab(13, 3, 34, 29, 3, plastic, deep)
+        win(17.5, 6.6, 25, 19.5, Color(shellRGB: 0x141612))
+        let glow = Color(red: 0.471, green: 1.0, blue: 0.627)
+        patch(20, 9.6, 12, 1.4, 0.3, glow.opacity(0.75))
+        patch(20, 13.1, 17, 1.4, 0.3, glow.opacity(0.55))
+        patch(20, 16.6, 9, 1.4, 0.3, glow.opacity(0.55))
+        patch(34.5, 28, 8, 1.3, 0.5, Color(white: 0.102).opacity(0.45))
+        dot(17.6, 28.6, 0.75, Self.green.color)
+        slab(25, 31.5, 10, 3.5, 0.8, deep)
+        slab(7, 35, 46, 8.5, 1.6, deep, Tone(0.69, 0.655, 0.58))
+        for row in 0..<2 {
+            for column in 0..<10 {
+                patch(9.5 + Double(column) * 4.1, 36.6 + Double(row) * 3.2, 3.2, 2.2, 0.4, plastic.color)
+            }
+        }
+    }
+
+    /// 汽水冰柜 (小卖部): the sign and its snowflake, the bottles behind the glass, the handle.
+    private func soda() {
+        let mint = Tone(0.620, 0.855, 0.769)
+        slab(15, 2, 30, 41, 3.2, mint, mint.times(0.86))
+        slab(17.5, 3.8, 25, 5.6, 1.6, Tone(0.99, 0.995, 0.995), Tone(0.86, 0.89, 0.89))
+        let flake = Color(red: 0.25, green: 0.52, blue: 0.85)
+        for k in 0..<3 {
+            let a = Double(k) * Double.pi / 3
+            line([(30 - cos(a) * 1.9, 6.6 - sin(a) * 1.9), (30 + cos(a) * 1.9, 6.6 + sin(a) * 1.9)], 0.6, flake)
+        }
+        win(18.5, 11.5, 21, 25.5, Color(red: 0.839, green: 0.933, blue: 0.965).opacity(0.96))
+        let bottles = [Tone(0.95, 0.55, 0.2), Tone(0.9, 0.95, 0.97), Tone(0.22, 0.55, 0.34), Tone(0.76, 0.68, 0.92), Tone(0.46, 0.28, 0.18), Tone(0.98, 0.8, 0.25)]
+        for shelf in 0..<3 {
+            for place in 0..<4 {
+                let x = 20 + Double(place) * 4.75, y = 12.6 + Double(shelf) * 8
+                let bottle = bottles[(place + shelf * 2) % bottles.count]
+                patch(x + 0.9, y, 1.4, 2, 0.3, bottle.times(0.92).color)
+                patch(x, y + 1.7, 3.2, 4.4, 0.9, bottle.color)
+                // (a pale bottle: a line round it, to be seen against the glass)
+                if bottle.r > 0.85, bottle.b > 0.9 { outline(rr(x, y + 1.7, 3.2, 4.4, 0.9), 0.3) }
+            }
+            patch(19, 19.4 + Double(shelf) * 8, 19.9, 0.7, 0.2, Color(white: 0.102).opacity(0.32))
+        }
+        slab(41, 13, 2.2, 19, 1.1, Tone(0.97, 0.97, 0.98), Tone(0.6, 0.62, 0.66))
+        patch(18, 38.4, 24, 3, 0.6, Color(red: 0.17, green: 0.22, blue: 0.22))
+        for k in 0..<4 { patch(19.2, 38.9 + Double(k) * 0.62, 21.6, 0.25, 0, Color.white.opacity(0.28)) }
+    }
+
+    /// 大头贴机: the sign and its bulbs, the screen, the striped curtain and its gold tie.
+    private func booth() {
+        let body = Tone(1.0, 0.698, 0.831), sign = Tone(0.93, 0.25, 0.62), gold = Tone(0.95, 0.78, 0.30)
+        slab(9, 5, 42, 38, 3, body, body.times(0.86))
+        slab(10.5, 2.6, 39, 8.6, 2.4, sign, sign.times(0.84))
+        for k in 0..<8 { dot(13.6 + Double(k) * 4.68, 6.9, 1.05, Color(red: 1.0, green: 0.93, blue: 0.62), lined: true) }
+        win(13, 15, 15.5, 11, Color(red: 0.227, green: 0.659, blue: 1.0))
+        dot(17.8, 20.4, 2.1, Color.white.opacity(0.85))
+        dot(23.6, 20.4, 2.1, Color.white.opacity(0.85))
+        patch(13, 29, 15.5, 2.2, 0.8, Color(red: 0.471, green: 0.078, blue: 0.314).opacity(0.3))
+        for k in 0..<5 {
+            patch(31 + Double(k) * 3.5, 14, 3.5, 27, 0, k % 2 == 1 ? Color(red: 1.0, green: 0.925, blue: 0.957) : Color(red: 1.0, green: 0.502, blue: 0.729))
+        }
+        outline(rr(31, 14, 17.5, 27, 0.4), 0.6)
+        patch(31, 26.6, 17.5, 1.8, 0.4, gold.color)
+        dot(33, 27.5, 1.5, gold.times(0.92).color, lined: true)
+    }
+
+    /// VCD 机: the silver television, its grille, the player under it.
+    private func vcd() {
+        slab(8, 3, 44, 29, 3.4, Tone(0.88, 0.89, 0.9), Tone(0.66, 0.67, 0.69))
+        win(11.5, 6.5, 27, 20.5, Color(shellRGB: 0x0F1418))
+        patch(13, 8, 24, 17.5, 3, Color(red: 0.494, green: 0.965, blue: 0.867).opacity(0.16))
+        for k in 0..<5 { patch(41.4 + Double(k) * 1.95, 8, 1.0, 17, 0.4, Color(white: 0.102).opacity(0.42)) }
+        dot(46, 28.6, 0.8, Self.green.color)
+        slab(10, 33.5, 40, 9.5, 1.8, Tone(0.95, 0.9, 0.76), Tone(0.8, 0.73, 0.56))
+        patch(13, 36.6, 13, 1.6, 0.4, Color(white: 0.102).opacity(0.6))
+        win(30, 35.5, 14.5, 4.6, Color(shellRGB: 0x071512))
+        patch(31.4, 36.8, 7, 2, 0.3, Color(red: 0.427, green: 1.0, blue: 0.8))
+        dot(46.8, 36.4, 0.7, Self.lamp.color)
+        dot(46.8, 39.4, 0.7, Self.green.color)
+    }
+
+    /// MP4 播放器 (00后梦核): in the colour chosen on its back.
+    private func player(_ paint: Mp4Paint) {
+        let body = Tone(paint.body), key = Tone(paint.key), glow = Tone(paint.glow)
+        slab(42.2, 10, 2.6, 6.4, 1.2, key, body.times(0.84))
+        slab(17, 3, 26, 40, 5.5, body, body.times(0.88))
+        win(20.5, 6.5, 19, 15, Color(shellRGB: 0x24233A))
+        hband(21.8, 7.8, 16.4, 12.4, 1.1, Color(red: 1.0, green: 0.86, blue: 0.92), glow.times(1.05).color)
+        plate(24.2, 28.7, 11.6, 4.8, 1.8, key.color, 0.5)
+        plate(27.6, 25.2, 4.8, 11.8, 1.8, key.color, 0.5)
+        patch(24.7, 29.2, 10.6, 3.8, 1.5, key.color)
+        dot(30, 31.1, 2.1, Tone(paint.ok).color, lined: true)
+        dot(21.6, 39.2, 1.6, key.color, lined: true)
+        dot(38.4, 39.2, 1.6, key.color, lined: true)
+    }
+
+    /// 自行车车把 (放学路上): the bar with its grips, the bell and the pinwheel, the gauge, the wire basket and its
+    /// plate.
+    private func bike() {
+        let paint = Tone(0.588, 0.827, 0.737)
+        let wire = Color(shellRGB: 0x8F959D), mesh = Color(shellRGB: 0x9AA0A8)
+        patch(28.4, 38, 3.2, 6.2, 1.6, Color(shellRGB: 0x2B2B2E))
+        line([(30, 17), (30, 40)], 3.4, paint.times(0.74).color)
+        line([(30, 17), (30, 40)], 2.2, paint.color)
+        // the pinwheel on its stick
+        line([(12.5, 16.4), (12.5, 8.4)], 0.7, wire)
+        let blades = [Color(red: 0.98, green: 0.8, blue: 0.2), Color(red: 0.25, green: 0.6, blue: 0.95), Color(red: 0.93, green: 0.33, blue: 0.3), Color(red: 0.3, green: 0.75, blue: 0.45)]
+        for k in 0..<4 {
+            let a = Double(k) * Double.pi / 2 + 0.4
+            var blade = Path()
+            blade.move(to: CGPoint(x: 12.5 * u, y: 7.4 * u))
+            blade.addLine(to: CGPoint(x: (12.5 + cos(a) * 3.4) * u, y: (7.4 + sin(a) * 3.4) * u))
+            blade.addLine(to: CGPoint(x: (12.5 + cos(a + 0.9) * 2.4) * u, y: (7.4 + sin(a + 0.9) * 2.4) * u))
+            blade.closeSubpath()
+            g.fill(blade, with: .color(blades[k]))
+        }
+        dot(12.5, 7.4, 0.6, Color.white)
+        // the bar and its grips
+        let bar: [(Double, Double)] = [(8, 13), (14, 17.2), (46, 17.2), (52, 13)]
+        line(bar, 3.2, wire)
+        line(bar, 1.8, Color(shellRGB: 0xE2E5E9))
+        let grip = Color(red: 0.722, green: 0.502, blue: 0.322)
+        line([(5, 11.2), (10.2, 14.8)], 4.6, grip)
+        line([(49.8, 14.8), (55, 11.2)], 4.6, grip)
+        // the bell: a dome on the bar
+        var bell = Path()
+        bell.move(to: CGPoint(x: 41.4 * u, y: 15.8 * u))
+        for step in 1...24 {
+            let a = Double.pi + Double(step) / 24 * Double.pi
+            bell.addLine(to: CGPoint(x: (44.4 + cos(a) * 3) * u, y: (15.8 + sin(a) * 3) * u))
+        }
+        bell.closeSubpath()
+        g.fill(bell, with: .color(Color(shellRGB: 0xDFE3E8)))
+        outline(bell, 0.5)
+        dot(44.4, 12.6, 0.6, Color(shellRGB: 0xB9BEC5))
+        // the basket: its wires, its rim, its plate
+        let basket = rr(15.5, 20.2, 29, 18.6, 1.8)
+        g.fill(basket, with: .color(paint.times(1.12).color.opacity(0.55)))
+        var inside = g
+        inside.clip(to: basket)
+        for k in 1..<8 {
+            var wirePath = Path()
+            wirePath.move(to: CGPoint(x: (15.5 + Double(k) * 3.625) * u, y: 20.2 * u))
+            wirePath.addLine(to: CGPoint(x: (15.5 + Double(k) * 3.625) * u, y: 38.8 * u))
+            inside.stroke(wirePath, with: .color(mesh), style: StrokeStyle(lineWidth: 0.45 * u, lineCap: .round))
+        }
+        for k in 1..<4 {
+            var wirePath = Path()
+            wirePath.move(to: CGPoint(x: 15.5 * u, y: (20.2 + Double(k) * 4.65) * u))
+            wirePath.addLine(to: CGPoint(x: 44.5 * u, y: (20.2 + Double(k) * 4.65) * u))
+            inside.stroke(wirePath, with: .color(mesh), style: StrokeStyle(lineWidth: 0.45 * u, lineCap: .round))
+        }
+        g.stroke(basket, with: .color(wire), lineWidth: 1.0 * u)
+        line([(15.2, 20.4), (44.8, 20.4)], 1.3, Color(shellRGB: 0xC9CDD3))
+        slab(22.5, 27, 15, 6, 1, Tone(0.2, 0.43, 0.34), Tone(0.12, 0.3, 0.24))
+        g.stroke(rr(23.6, 28.1, 12.8, 3.8, 0.6), with: .color(Color(red: 0.941, green: 0.98, blue: 0.961).opacity(0.8)), lineWidth: 0.4 * u)
+        // the gauge in the middle of the bar
+        let dial = disc(30, 12.6, 4.5)
+        g.fill(dial, with: .color(Color(shellRGB: 0xF7F6F1)))
+        g.stroke(dial, with: .color(Color(shellRGB: 0x7D838B)), lineWidth: 1.1 * u)
+        for k in 0..<5 {
+            let a = Double.pi * (0.85 + Double(k) * 0.325)
+            line([(30 + cos(a) * 2.9, 12.6 + sin(a) * 2.9), (30 + cos(a) * 3.7, 12.6 + sin(a) * 3.7)], 0.4, Color(white: 0.333))
+        }
+        line([(30, 12.6), (30 + cos(-0.6) * 3.2, 12.6 + sin(-0.6) * 3.2)], 0.6, Color(red: 0.86, green: 0.24, blue: 0.2))
+        dot(30, 12.6, 0.7, Color(white: 0.267))
+    }
+
+    /// 生日蛋糕盒: the striped box, the cake in its window, the ribbon and its bow.
+    private func cake() {
+        let board = Tone(0.992, 0.957, 0.914), ribbon = Tone(0.933, 0.478, 0.267)
+        slab(8, 9, 44, 34, 2.4, board, board.times(0.92))
+        for k in 0..<7 { patch(9.4 + Double(k) * 6.1, 9.6, 3, 32.8, 0.2, Color(red: 0.980, green: 0.882, blue: 0.871)) }
+        win(12.5, 20, 27, 19.5, Color(red: 0.910, green: 0.949, blue: 0.980).opacity(0.96))
+        patch(15, 31, 22, 7, 1.6, Color(red: 0.965, green: 0.659, blue: 0.737))
+        patch(15, 31, 22, 1.8, 0.8, Color(shellRGB: 0xFFF1E0))
+        patch(18.5, 26.4, 15, 5, 1.4, Color(red: 0.98, green: 0.78, blue: 0.84))
+        patch(18.5, 26.4, 15, 1.5, 0.7, Color(shellRGB: 0xFFF6EA))
+        for x in [21.5, 26, 30.5] {
+            patch(x - 0.6, 22.4, 1.2, 4.2, 0.3, Color(shellRGB: 0xF6C35A))
+            dot(x, 21.6, 0.9, Color(red: 1.0, green: 0.6, blue: 0.23))
+        }
+        patch(42.6, 9.4, 3.4, 33.2, 0.4, ribbon.color)
+        patch(8.6, 14.6, 42.8, 3.2, 0.4, ribbon.color)
+        for (cx, turn) in [(40.4, 0.5), (48.2, -0.5)] {
+            let loop = Path(ellipseIn: CGRect(x: -3.7 * u, y: -2.2 * u, width: 7.4 * u, height: 4.4 * u))
+                .applying(CGAffineTransform(translationX: cx * u, y: 12.4 * u).rotated(by: turn))
+            g.fill(loop, with: .color(ribbon.times(1.05).color))
+            outline(loop, 0.4)
+        }
+        dot(44.3, 15.6, 1.7, ribbon.times(0.86).color, lined: true)
+    }
+
+    /// 收银机 (小票): the slip, the green display, the coloured keys, the red key, the drawer.
+    private func register() {
+        let till = Tone(0.839, 0.827, 0.796)
+        plate(35, 2.4, 10.5, 11.5, 0.4, Self.flash.color, 0.5)
+        patch(37, 5.4, 6.5, 1.1, 0, Color(white: 0.102).opacity(0.45))
+        patch(37, 8, 5, 1.1, 0, Color(white: 0.102).opacity(0.45))
+        slab(8, 12, 44, 23.4, 3, till, till.times(0.86))
+        patch(33, 13.2, 13, 1.7, 0.4, Color(white: 0.102))
+        win(11.5, 15.2, 18.5, 7.6, Color(shellRGB: 0x0B1F19))
+        patch(13.3, 17.1, 10.5, 3.3, 0.4, Color(red: 0.427, green: 1.0, blue: 0.8))
+        let keys = [Color(red: 0.97, green: 0.8, blue: 0.3), Color(red: 0.56, green: 0.74, blue: 0.93), Color(red: 0.55, green: 0.8, blue: 0.55),
+                    Color(red: 0.94, green: 0.52, blue: 0.47), Color(red: 0.73, green: 0.64, blue: 0.92)]
+        for (index, key) in keys.enumerated() { patch(11.5 + Double(index) * 4.3, 25.2, 3.6, 3.1, 0.5, key) }
+        for index in 0..<5 { patch(11.5 + Double(index) * 4.3, 29.5, 3.6, 3.1, 0.5, Color(red: 0.961, green: 0.953, blue: 0.925).opacity(0.98)) }
+        plate(35.5, 24.8, 12.5, 8, 1.2, Self.red.color, 0.5)
+        slab(5, 35, 50, 8, 1.6, Tone(0.37, 0.38, 0.41), Tone(0.18, 0.19, 0.21))
+        patch(24, 37.6, 12, 2.6, 0.6, Color(shellRGB: 0xF4F2EA))
+    }
+}
+
 /// The body menu's samples: one picture from the camera as every body makes
 /// it, small (the upper screen's part of it at half its size), each handed
 /// back as it is made.

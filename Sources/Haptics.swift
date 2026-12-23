@@ -349,6 +349,10 @@ enum ConsoleSound: String, CaseIterable, Sendable {
     /// let fall; ink going from side to side in its bottle; an abacus's beads.
     case marbles, phoneRing, tinFrog, topSpin, ballBounce, shuttleKick, pinwheel, ropeSwing, tinRattle, scribble
     case corkPop, enamelClang, sodaFizz, tinLid, pageFlip, inkGlug, beads
+    /// Round 34, 冰格's own things (PencilPlay.ice; the moments are IcePlayTimes's): ice knocking on ice (the little
+    /// ice tray, the haws' sugar, the lantern, the frozen ink, the thermometer); packed snow (the snowball landing,
+    /// the snowman rocking); skates along the ice and back.
+    case iceClink, snowCrunch, skateGlide
     /// 11-19, the camera's bodies on the cover, each key sounding as that
     /// kind of machine's does: a metal button's click, a rubber key's dull
     /// knock, a slide switch arriving, one notch of a dial; a keypad
@@ -666,7 +670,7 @@ enum ConsoleSoundSynth {
                     Note(start: 0, length: 0.08, from: 150, to: 95, level: 0.22),
                     Note(start: 0.075, length: 0.05, from: 310, to: 270, level: 0.03, wave: .triangle)]
         case .marbles, .phoneRing, .tinFrog, .topSpin, .ballBounce, .shuttleKick, .pinwheel, .ropeSwing, .tinRattle, .scribble,
-             .corkPop, .enamelClang, .sodaFizz, .tinLid, .pageFlip, .inkGlug, .beads:
+             .corkPop, .enamelClang, .sodaFizz, .tinLid, .pageFlip, .inkGlug, .beads, .iceClink, .snowCrunch, .skateGlide:
             return playNotes(for: sound)
         }
     }
@@ -875,6 +879,31 @@ enum ConsoleSoundSynth {
                 notes.append(tone(at, 0.02, pitch, pitch * 0.93, 0.09 - 0.005 * Float(index), .triangle))
                 notes.append(tone(at, 0.03, pitch * 0.5, pitch * 0.5, 0.03))
             }
+        case .iceClink:
+            // ice on ice: bright short knocks, each with a glassy ring that dies at once
+            for (index, at) in IcePlayTimes.clinks.enumerated() {
+                let pitch = 3100 + 420 * Double((index * 3) % 5)
+                let level: Float = 0.11 - 0.012 * Float(index)
+                notes.append(hiss(at, 0.003, level * 0.8))
+                notes.append(tone(at, 0.05, pitch, pitch * 0.99, level))
+                notes.append(tone(at, 0.03, pitch * 1.52, pitch * 1.5, level * 0.4))
+            }
+        case .snowCrunch:
+            // packed snow: a soft crunch (grains of noise close together) and a dull thud under it, each time it lands
+            for (index, at) in IcePlayTimes.snowball.enumerated() {
+                let level: Float = index == 0 ? 0.16 : (index == 1 ? 0.2 : 0.12)
+                for grain in 0..<4 { notes.append(hiss(at + Double(grain) * 0.012, 0.01, level * (1 - 0.18 * Float(grain)))) }
+                notes.append(tone(at, 0.07, 150, 95, level))
+            }
+        case .skateGlide:
+            // the blades along the ice and back: a long hiss with a thin whine in it, a scrape at each turn
+            let out = IcePlayTimes.glide.out, back = IcePlayTimes.glide.back
+            notes.append(hiss(0, out, 0.05))
+            notes.append(tone(0, out, 2400, 2700, 0.02))
+            notes.append(hiss(out, 0.02, 0.12))
+            notes.append(hiss(out + 0.02, back - out - 0.02, 0.04))
+            notes.append(tone(out, back - out, 2600, 2300, 0.016))
+            notes.append(hiss(back, 0.025, 0.1))
         default:
             break
         }

@@ -6,9 +6,16 @@
      mach_absolute_time (LibretroCore.mm): frame pacing and timing inside the
      app. Free space (URLResourceKey.volumeAvailableCapacityForImportantUsageKey):
      an import larger than the free space is refused before it is copied,
-     with a message saying so. File timestamps (FileAttributeKey.modificationDate):
-     the date shown for 继续上次 when its note lacks one, read from the resume
-     state in the app's container. The embedded azahar_libretro.framework and MoltenVK.framework carry
+     with a message saying so (E174.1); 12-18: the camera shows it as the
+     pictures its SD card still has room for, 剩余 N 张 (85F4.1). File
+     timestamps (FileAttributeKey.modificationDate, URLResourceKey's
+     contentModificationDateKey and creationDateKey): in the app's containers
+     (C617.1), the date shown for 继续上次 when its note lacks one (the resume
+     state), the camera's pictures in order, and the saves 存档同步 compares,
+     here and in the app's own iCloud container; 12-18: of files the person
+     chose (3B52.1), the size and date of an imported game's original, checked
+     before it is deleted with its card, and of the files in a folder chosen
+     for 存档同步 or 从备份恢复. The embedded azahar_libretro.framework and MoltenVK.framework carry
      their own manifests (Scripts/privacy/). FoldArc collects no data, does
      no tracking and makes no network requests. -->
 <dict>
@@ -42,6 +49,7 @@
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
 				<string>C617.1</string>
+				<string>3B52.1</string>
 			</array>
 		</dict>
 		<dict>
@@ -50,6 +58,7 @@
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
 				<string>E174.1</string>
+				<string>85F4.1</string>
 			</array>
 		</dict>
 	</array>

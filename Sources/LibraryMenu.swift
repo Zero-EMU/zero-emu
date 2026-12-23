@@ -475,8 +475,9 @@ struct LibraryMenuView: View {
         // program (as the handheld's do): it covers the display once the
         // console has come up for it.
         .overlay {
-            // (铅笔盒 always: it opens over the whole display, its hinge on a Duo's fold.)
-            if let app = program.app, let rects = programRects, !rects.fit || app == .tinBox || programWhole {
+            // (铅笔盒 always: it opens over the whole display, its hinge on a Duo's fold. On an iPad 画框 too: the
+            // whole window is the frame.)
+            if let app = program.app, let rects = programRects, !rects.fit || app.coversDisplay || programWhole {
                 programFullScreen(app)
                     .ignoresSafeArea(.keyboard)
                     .transition(.opacity)
@@ -490,8 +491,16 @@ struct LibraryMenuView: View {
         #if os(iOS)
         .onChange(of: appPhase.phase) { _, phase in
             updateCameraAwake()
-            // A cut stands once FoldArc leaves the screen.
-            if phase == .background { finishPendingCut() }
+            // 12-15: a cut waits while FoldArc is not in front (撤销 is the
+            // only way back, for the original in Files too, and the moment
+            // FoldArc left used to take it): its five seconds start again on
+            // coming back. From the first moment FoldArc is not active, not
+            // once it is in the background (on the iPhone Duo the way there
+            // took longer than the five seconds). Ended meanwhile by the
+            // system, the next start finishes it with the original kept
+            // (finishLeftoverCuts).
+            if phase != .active { holdPendingCut() }
+            if phase == .active { resumePendingCut() }
             // A card in the hand as FoldArc leaves the screen goes back where
             // it came from (the finger is gone; the shelf's and the console's
             // gestures end their part too): it is not left in the air with
@@ -565,6 +574,15 @@ struct LibraryMenuView: View {
         }
         .onChange(of: selected) { _, _ in syncCentre(animated: true) }
         .onChange(of: library.games.map(\.id)) { _, _ in syncCentre(animated: true) }
+        // 12-15: a game just imported comes to the middle (it landed beside the demo, often out of sight), unless a
+        // card is in the hand.
+        .onChange(of: library.lastImported) { _, id in
+            guard let id else { return }
+            // (12-17: taken as it is used: the same game imported again — its id is its file's — counts again)
+            library.lastImported = nil
+            guard lifted == nil, let record = library.games.first(where: { $0.id == id }) else { return }
+            selected = record
+        }
         // 金卡带 bought, or gone: its card comes onto the shelf, or leaves it
         // (out of the console too, if it was in).
         .onChange(of: pro.cartridges) { _, _ in syncCentre(animated: true) }
@@ -907,7 +925,7 @@ struct LibraryMenuView: View {
                     .position(settingsCorner(layout))
                     .transition(.opacity)
             }
-            if let app = program.app, let rects = programRects, rects.fit, app != .tinBox, !programWhole {
+            if let app = program.app, let rects = programRects, rects.fit, !app.coversDisplay, !programWhole {
                 programScreens(app, rects: rects)
                     .frame(width: size.width, height: size.height, alignment: .topLeading)
                     .transition(.opacity)
@@ -2049,7 +2067,8 @@ struct LibraryMenuView: View {
     @ViewBuilder private func programFullScreen(_ app: ConsoleApp) -> some View {
         if app == .camera || app == .album { CameraFullScreen(model: program.camera) }
         else if app == .notes { GameNotesFullScreen(model: program.notes) }
-        else if app == .tinBox, let model = program.model { PencilBoxOpen(model: model) }
+        else if app == .tinBox, let model = program.model { BoxOpen(model: model) }
+        else if app == .pictureFrame, PadLayoutGate.allowed, let model = program.model { PadPictureFrame(model: model) }
         else if let model = program.model { ConsoleAppFullScreen(model: model, ctx: programContext) }
     }
     /// What a program on the console works with: the library's software
@@ -2057,7 +2076,9 @@ struct LibraryMenuView: View {
     private var programContext: ConsoleAppContext {
         ConsoleAppContext(games: library.games, remove: { library.remove($0) }, session: program.session,
                           testFiles: [], launchTestFile: { _ in },
-                          phoneLooks: !DeviceShape.hasHinge && PhoneConsoleLayout.suits(CGSize(width: min(viewSize.width, viewSize.height), height: max(viewSize.width, viewSize.height))))
+                          phoneLooks: PadLayoutGate.allowed ? PhoneHandheldLook.pad
+                              : (!DeviceShape.hasHinge && PhoneConsoleLayout.suits(CGSize(width: min(viewSize.width, viewSize.height), height: max(viewSize.width, viewSize.height)))
+                                 ? [PhoneHandheldLook.classic] : []))
     }
     /// 相机 runs only while the library is on screen and FoldArc in the
     /// foreground (passing through inactive — Control Center, a system
@@ -2220,13 +2241,30 @@ struct LibraryMenuView: View {
         }
         selected = next
         withAnimation(.spring(duration: 0.35)) { lastCut = done }
+        startCutTimer(done)
+        return true
+    }
+    /// 撤销's five seconds for `done`; then the cut stands.
+    private func startCutTimer(_ done: LibraryModel.CutGame) {
+        lastCutTask?.cancel()
         lastCutTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(5))
             guard !Task.isCancelled, lastCut == done else { return }
             library.finishCut(done)
             withAnimation(.easeOut(duration: 0.3)) { lastCut = nil }
         }
-        return true
+    }
+    /// FoldArc gone to the background with 撤销 offered: its time stops there.
+    private func holdPendingCut() {
+        if lastCut != nil, lastCutTask != nil { NSLog("[library] 撤销's time held: FoldArc is not in front") }
+        lastCutTask?.cancel()
+        lastCutTask = nil
+    }
+    /// Back in front with 撤销 still offered: five seconds again.
+    private func resumePendingCut() {
+        guard let done = lastCut, lastCutTask == nil else { return }
+        NSLog("[library] 撤销's time again: five seconds")
+        startCutTimer(done)
     }
     /// The card the shelf let go of, by its id (CardShelfView names it as it
     /// bursts): where it stands now, whatever came onto the shelf or went
@@ -2246,11 +2284,21 @@ struct LibraryMenuView: View {
         return String(localized: "自带的演示卡删不掉")
     }
     /// 撤销: the game back in the library, its card in the middle.
+    /// (12-18: not back — the library's message says why — 撤销 stays offered,
+    /// its time not running: another deletion, leaving the library, or
+    /// FoldArc in front again after the background ends it as before.)
     private func undoCut() {
         guard let done = lastCut else { return }
         lastCutTask?.cancel()
         lastCutTask = nil
-        library.undoCut(done)
+        guard library.undoCut(done) else {
+            // (12-19) A 撤销 that failed (its message says why) leaves the cut as it is: the bar goes and nothing
+            // finishes the cut by itself, so its original is never deleted after 撤销 was asked for (the bar kept,
+            // leaving the shelf or the app going to the background finished it). The next launch settles its copy in
+            // Cut/ by the index, as for an app ended within 撤销's seconds.
+            withAnimation(.easeOut(duration: 0.25)) { lastCut = nil }
+            return
+        }
         selected = done.record
         withAnimation(.easeOut(duration: 0.25)) { lastCut = nil }
         ConsoleSounds.shared.play(.back)
@@ -2270,11 +2318,16 @@ struct LibraryMenuView: View {
             let s = layout.s
             HStack(spacing: 12 * s) {
                 Image(systemName: "trash").font(.system(size: 13 * s, weight: .bold))
-                Text(done.record.originBookmark == nil ? "已删除「\(done.record.title)」" : "已删除「\(done.record.title)」和它的原文件").font(.system(size: 13 * s, weight: .semibold)).lineLimit(1)
+                // 12-10: on two lines where one does not hold it (on a Duo's cover 和它的原文件 was cut off).
+                // (12-18: 和它的原文件 only where the deletion takes it: LibraryModel.takesOriginal.)
+                Text(!LibraryModel.takesOriginal(done.record) ? "已删除「\(done.record.title)」" : "已删除「\(done.record.title)」和它的原文件").font(.system(size: 13 * s, weight: .semibold))
+                    .lineLimit(2).multilineTextAlignment(.leading)
                 Button { undoCut() } label: {
                     Text("撤销").font(.system(size: 13 * s, weight: .heavy))
                         .padding(.horizontal, 10 * s).padding(.vertical, 5 * s)
                         .background(Capsule().fill(theme.accent.opacity(0.18)))
+                        // (12-17: the capsule as it is, a finger's room round it: it was 24 to 33 points high)
+                        .contentShape(Rectangle().inset(by: -12))
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("cut-undo")
@@ -2323,9 +2376,11 @@ struct LibraryMenuView: View {
                     Text("还有 \(waiting) 个").font(.system(size: 11 * s, weight: .semibold)).foregroundStyle(theme.inkSoft).lineLimit(1)
                 }
                 Button { library.cancelImport() } label: {
-                    Text("取消").font(.system(size: 13 * s, weight: .heavy))
+                    // (12-15: with more waiting, they go too: said so.)
+                    Text(waiting > 0 ? "全部取消" : "取消").font(.system(size: 13 * s, weight: .heavy))
                         .padding(.horizontal, 10 * s).padding(.vertical, 5 * s)
                         .background(Capsule().fill(theme.accent.opacity(0.18)))
+                        .contentShape(Rectangle().inset(by: -12))
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("import-cancel")
@@ -2335,7 +2390,7 @@ struct LibraryMenuView: View {
             .background(Capsule().fill(.regularMaterial))
             .frame(maxWidth: max(120, flow.width - 24))
             .fixedSize(horizontal: false, vertical: true)
-            .position(x: flow.midX, y: flow.maxY - 22 * s - (lastCut == nil ? 0 : 40 * s))
+            .position(x: flow.midX, y: flow.maxY - 22 * s - (lastCut == nil ? 0 : 46 * s))
             .transition(.opacity.combined(with: .move(edge: .bottom)))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("import-bar")
@@ -2628,7 +2683,8 @@ struct LibraryMenuView: View {
     /// (not 掌机模式 · 经典, the folding console as it lies here), and no
     /// controller is there to change it to 手柄模式 as it connects.
     private var playsOnPhoneConsole: Bool {
-        // (On an iPad 掌机模式 · 经典 is not offered: 掌机模式 is its console, whatever is kept.)
+        // (On an iPad every look of 掌机模式 is one this console is brought up to: its own console's
+        // screens, or the folding console's as drawn, 12-10 — PadLayoutGate.upperScreen says where.)
         guard ScreenLayout.stored == .handheld, PhoneHandheldLook.stored == .large || PadLayoutGate.allowed else { return false }
         let padChanges = UserDefaults.standard.object(forKey: GamepadLayout.autoModeKey) as? Bool ?? true
         return !(padChanges && GameControllerInput.shared.padName != nil)

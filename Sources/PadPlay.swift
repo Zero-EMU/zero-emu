@@ -85,6 +85,14 @@ enum PadLayoutGate {
                             displayScale: Double = 2) -> CGRect? {
         guard allowed, size.width > 0, size.height > 0 else { return nil }
         let avoid = PadWindowControls.region(topLeading: lastCorner).map { [$0] } ?? []
+        // 掌机模式 · 经典 or · 整台 (12-10), in a window not on its side (as the play view tells one, PhoneWindow):
+        // the console as the look draws it (PadDrawnConsole) — 整台 only where the window has its room.
+        let look = PhoneHandheldLook.stored
+        let room = CGSize(width: Double(size.width) - leading - trailing, height: Double(size.height) - top - bottom)
+        if look != .large, Double(room.width) <= Double(room.height) * 1.1, look == .classic || PadWholeConsole.fits(room) {
+            let insets = ViewportInsets(top: max(top, Double(avoid.first?.maxY ?? 0)), leading: leading, bottom: bottom, trailing: trailing)
+            return PadDrawnScreens.upper(size: size, insets: insets, whole: look == .whole)
+        }
         if let layout = PadPlayLayout.choose(size: size, top: top, bottom: bottom, leading: leading, trailing: trailing,
                                              avoid: avoid, displayScale: displayScale) {
             return layout.upper
@@ -96,6 +104,51 @@ enum PadLayoutGate {
         }
         return PadPlayLayout.fallback(size: size, top: top, bottom: bottom, leading: leading, trailing: trailing,
                                       avoid: avoid, displayScale: displayScale)?.upper
+    }
+}
+
+/// 掌机模式 · 经典 and 掌机模式 · 整台 on an iPad (12-10). 经典: the folding console as it is drawn
+/// (DuoConsoleView, its pretend fold half way down) over the whole window, as the iPhone Duo's inner display has
+/// it. 整台: the console whole — lid, hinge and body, as the library's lies flat on its page (HardwareConsole,
+/// its shoulder keys on its hinge) — in the middle of the window, the look's page round it (PadWholeConsole).
+/// Reports PadConsoleKey as the tablet's console does: the library brings its console up to these screens and
+/// back down from them (PadLayoutGate.upperScreen), and no 放大 is asked for over it.
+struct PadDrawnConsole<Content: View, Whole: View>: View {
+    var whole: Bool
+    /// 经典's console, in the size it is given, laid out by these insets: the window's safe area and its
+    /// controls' corner.
+    @ViewBuilder var console: (_ insets: ViewportInsets) -> Content
+    /// 整台's, drawn in the frame it is given.
+    @ViewBuilder var wholeConsole: () -> Whole
+    /// The page 整台 lies on: the look's ground, as the library's (the first drawing: the play view's dark page).
+    @CurrentStyle private var style
+    var body: some View {
+        GeometryReader { safeProxy in
+            GeometryReader { proxy in
+                let safe = PadLayoutGate.underWindowControls(safeProxy.safeAreaInsets, proxy: proxy)
+                let insets = ViewportInsets(top: Double(safe.top), leading: Double(safe.leading),
+                                            bottom: Double(safe.bottom), trailing: Double(safe.trailing))
+                if whole {
+                    let frame = PadWholeConsole.frame(in: proxy.size, insets: insets)
+                    ZStack(alignment: .topLeading) {
+                        if style.isDrawn { LibraryStyleGround(style: style) }
+                        wholeConsole()
+                            .frame(width: frame.width, height: frame.height)
+                            .position(x: frame.midX, y: frame.midY)
+                            .accessibilityElement(children: .contain)
+                            .accessibilityIdentifier("pad-whole-console")
+                    }
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                } else {
+                    console(insets)
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("pad-classic-console")
+                }
+            }
+            .ignoresSafeArea()
+        }
+        .preference(key: PadConsoleKey.self, value: true)
     }
 }
 
@@ -147,10 +200,17 @@ enum PadMenu: String, CaseIterable {
         case .close: return String(localized: "关闭软件…")
         }
     }
-    /// The key (with ⌘; HOME is Esc alone).
+    /// The key (with ⌘; HOME is Esc alone). (12-16: Esc is UIKit's named input, UIKeyCommand.inputEscape: a command
+    /// on the ESC character never matched the key, and Esc never opened HOME on an iPad. GameControllerInput still
+    /// leaves an iPad's Esc to this command alone, so that HOME is not toggled twice.)
     var input: String {
         switch self {
-        case .home: return "\u{1B}"
+        case .home:
+            #if os(iOS)
+            return UIKeyCommand.inputEscape
+            #else
+            return "\u{1B}"
+            #endif
         case .save: return "s"
         case .load: return "l"
         case .close: return "w"

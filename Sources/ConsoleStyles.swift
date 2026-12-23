@@ -157,6 +157,18 @@ extension EnvironmentValues {
     var wrappedValue: AppStyle { lock ?? AppStyle(rawValue: stored) ?? AppStyle.first }
 }
 
+private struct WholeConsoleArtKey: EnvironmentKey {
+    static let defaultValue = false
+}
+extension EnvironmentValues {
+    /// The console is drawn whole, as the library's lies flat on its page (掌机模式 · 整台 on an iPad): 彩铅's
+    /// parts are the model's there — plastic with a line round each (ModelPaint) — not outlines on paper.
+    var wholeConsoleArt: Bool {
+        get { self[WholeConsoleArtKey.self] }
+        set { self[WholeConsoleArtKey.self] = newValue }
+    }
+}
+
 // MARK: - 彩铅
 
 /// An outline as a hand draws one: each corner an arc of its own width and
@@ -278,6 +290,197 @@ struct PencilKeyFace: View {
     }
 }
 
+// MARK: - 彩铅, the console whole (12-10)
+
+/// 彩铅's console drawn whole (掌机模式 · 整台 on an iPad) as the library's console lies flat on its page: the
+/// casing white paper with a line round it, the parts the model's plastic as its studio lights it — the small
+/// keys, the cross and the sticks' rings a warm grey, the sticks' caps a cooler one, A B X Y a coloured pencil's
+/// colour laid on lightly.
+enum ModelPaint {
+    static let part = Color(shellRGB: 0x9B9A96)
+    static let partLit = Color(shellRGB: 0xB7B6B2)
+    static let partHeld = Color(shellRGB: 0x84837F)
+    /// A part's edge, where it rounds over.
+    static let rim = Color(shellRGB: 0xDCDCD9)
+    static let cap = Color(shellRGB: 0x73767B)
+    static let capLit = Color(shellRGB: 0x8C9096)
+    /// The casing's side, where a face rounds over into it.
+    static let band = Color(shellRGB: 0xB7B8B9)
+    static let knob = Color(shellRGB: 0xD1D3D2)
+    /// The rubber feet, the lens, the holes.
+    static let dark = Color(shellRGB: 0x22252C)
+    /// The hinge: a cylinder lit from above.
+    static var barrel: [Gradient.Stop] {
+        [.init(color: Color(shellRGB: 0xF7F7F7), location: 0), .init(color: Color(shellRGB: 0xEDEDED), location: 0.32),
+         .init(color: Color(shellRGB: 0xD4D6D5), location: 0.64), .init(color: Color(shellRGB: 0x9C9C9B), location: 1)]
+    }
+    /// A B X Y's caps.
+    static func key(_ button: PadButton) -> Color {
+        switch button {
+        case .x: return Color(shellRGB: 0x87AFD2)
+        case .y: return Color(shellRGB: 0x8CBB9F)
+        case .a: return Color(shellRGB: 0xD29E93)
+        case .b: return Color(shellRGB: 0xD3C388)
+        default: return part
+        }
+    }
+}
+
+/// A casing's outline on the console drawn whole: its two corners toward the hinge tighter than its outer ones
+/// (the lid's foot; the body's top, which holds the hinge), `inward` points in from its frame.
+struct ModelCasingShape: InsettableShape {
+    var lid: Bool
+    var inward = 0.0
+    static let outer = 42.0
+    func path(in rect: CGRect) -> Path {
+        let far = max(1, Self.outer - inward), near = max(1, (lid ? 27 : 15) - inward)
+        let radii = lid ? RectangleCornerRadii(topLeading: far, bottomLeading: near, bottomTrailing: near, topTrailing: far)
+                        : RectangleCornerRadii(topLeading: near, bottomLeading: far, bottomTrailing: far, topTrailing: near)
+        return Path(roundedRect: rect.insetBy(dx: inward, dy: inward), cornerRadii: radii, style: .continuous)
+    }
+    func inset(by amount: CGFloat) -> ModelCasingShape {
+        ModelCasingShape(lid: lid, inward: inward + Double(amount))
+    }
+}
+
+/// A half of the console drawn whole in 彩铅 (760 × 440): the casing's side a band round the face, which rounds
+/// over into it; a line round the casing and one round the face; on the lid the panel's line and the four rubber
+/// feet.
+struct ModelShell: View {
+    var lid: Bool
+    var body: some View {
+        let casing = ModelCasingShape(lid: lid)
+        let face = ModelCasingShape(lid: lid, inward: 6)
+        ZStack {
+            casing.fill(ModelPaint.band)
+            PaperSheet().clipShape(face)
+            face.stroke(StylePaint.graphite, lineWidth: 1.4)
+            casing.strokeBorder(StylePaint.graphite, lineWidth: 2.2)
+            if lid {
+                ModelCasingShape(lid: true, inward: 13.5).stroke(StylePaint.graphite.opacity(0.85), lineWidth: 1.1)
+                ForEach([46.0, 714.0], id: \.self) { x in
+                    Circle().fill(ModelPaint.dark).frame(width: 13, height: 13).position(x: x, y: 42)
+                    RoundedRectangle(cornerRadius: 3, style: .continuous).fill(ModelPaint.dark).frame(width: 13, height: 13).position(x: x, y: 404)
+                }
+            }
+        }
+        .frame(width: 760, height: 440)
+        .allowsHitTesting(false)
+    }
+}
+
+/// One of A B X Y on the console drawn whole: its cap in its collar, a line round each; held, it goes down.
+struct ModelKeyFace: View {
+    var colour: Color
+    var held = false
+    var body: some View {
+        GeometryReader { proxy in
+            let d = Double(min(proxy.size.width, proxy.size.height))
+            ZStack {
+                Circle().fill(Color.white)
+                Circle().stroke(StylePaint.graphite.opacity(0.75), lineWidth: 1).padding(0.5)
+                ZStack {
+                    Circle().fill(colour)
+                    // (deeper toward its edge: the cap is domed)
+                    Circle().strokeBorder(Color.black.opacity(0.12), lineWidth: d * 0.07)
+                    Circle().fill(Color.black.opacity(held ? 0.16 : 0))
+                    Circle().stroke(StylePaint.graphite, lineWidth: 1)
+                }
+                .padding(d * 0.11)
+                .shadow(color: Color.black.opacity(held ? 0.06 : 0.20), radius: held ? 0.5 : 1.5, x: 0, y: held ? 0.5 : 1.5)
+                .offset(y: held ? 0.8 : 0)
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+    }
+}
+
+/// The Circle Pad's and the C Stick's face on the console drawn whole: a ring of the casing's plastic, the cap in
+/// it (pushed by `offset`), its rings.
+struct ModelStickFace: View {
+    var held: Bool
+    var offset: CGSize
+    var isCStick: Bool
+    var body: some View {
+        GeometryReader { proxy in
+            let d = Double(proxy.size.width)
+            // (the Circle Pad as the model has it: a thin ring, the cap nearly three quarters across)
+            let top = d * (isCStick ? 0.64 : 0.73)
+            ZStack {
+                Circle().fill(isCStick ? ModelPaint.partLit : ModelPaint.part)
+                Circle().stroke(StylePaint.graphite.opacity(0.55), lineWidth: 0.8).padding(0.4)
+                Circle().fill(Color.white).padding(d * (isCStick ? 0.10 : 0.062))
+                ZStack {
+                    Circle().fill(RadialGradient(colors: [ModelPaint.cap, ModelPaint.capLit], center: .center, startRadius: top * 0.2, endRadius: top * 0.5))
+                    if !isCStick {
+                        ForEach(1..<4, id: \.self) { ring in
+                            Circle().stroke(Color.white.opacity(0.13), lineWidth: 0.8).padding(top * (0.5 - 0.11 * Double(ring)))
+                        }
+                    }
+                    Circle().fill(Color.black.opacity(held ? 0.14 : 0))
+                    Circle().strokeBorder(Color.white.opacity(0.5), lineWidth: max(1, top * 0.035)).padding(1)
+                    Circle().stroke(StylePaint.graphite, lineWidth: 1.2)
+                }
+                .frame(width: top, height: top)
+                .shadow(color: Color.black.opacity(held ? 0.10 : 0.22), radius: held ? 1 : 2.5, x: 0, y: held ? 1 : 2.5)
+                .offset(offset)
+            }
+            .frame(width: d, height: d)
+        }
+    }
+}
+
+/// The model's cross: its arms' corners nearly square (a tenth of an arm's width).
+struct ModelCross: Shape {
+    /// An arm's width, as a part of the whole.
+    var arm = 0.34
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width * arm, h = rect.height * arm
+        let r = min(w, h) * 0.1
+        let across = Path(roundedRect: CGRect(x: rect.minX, y: rect.midY - h / 2, width: rect.width, height: h), cornerRadius: r, style: .continuous)
+        let down = Path(roundedRect: CGRect(x: rect.midX - w / 2, y: rect.minY, width: w, height: rect.height), cornerRadius: r, style: .continuous)
+        return across.union(down)
+    }
+}
+
+/// The cross on the console drawn whole: the casing's plastic, its edge lit from the upper left where it rounds
+/// over, a line round it, its arrows printed.
+struct ModelCrossFace: View {
+    var held: Bool
+    var body: some View {
+        GeometryReader { proxy in
+            let size = Double(proxy.size.width)
+            let edge = max(1.2, size * 0.016)
+            ZStack {
+                ModelCross().fill(LinearGradient(colors: [Color(shellRGB: 0xF4F4F2), Color(shellRGB: 0xBFBFBC)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .shadow(color: Color.black.opacity(held ? 0.08 : 0.22), radius: held ? 0.5 : 1.5, x: held ? 0.3 : 1, y: held ? 0.5 : 2)
+                ModelCross(arm: (0.34 * size - 2 * edge) / max(1, size - 2 * edge)).fill(held ? ModelPaint.partHeld : ModelPaint.part).padding(edge)
+                ModelCross().stroke(StylePaint.graphite, style: StrokeStyle(lineWidth: 1.2, lineJoin: .round))
+                ForEach(0..<4, id: \.self) { index in
+                    Image(systemName: "triangle.fill").font(.system(size: size * 0.085)).foregroundStyle(StylePaint.graphite)
+                        .offset(y: -size * 0.355).rotationEffect(.degrees(Double(index) * 90))
+                }
+                Circle().fill(ModelPaint.cap).frame(width: size * 0.2, height: size * 0.2)
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+    }
+}
+
+/// A small key on the console drawn whole (START, SELECT, HOME, POWER): a bar of the casing's plastic in its
+/// collar, a line round it.
+struct ModelPillFace: View {
+    var held = false
+    var body: some View {
+        ZStack {
+            Capsule().fill(Color.white).padding(-3)
+            Capsule().stroke(StylePaint.graphite.opacity(0.7), lineWidth: 0.9).padding(-3)
+            Capsule().fill(held ? ModelPaint.partHeld : ModelPaint.part)
+            Capsule().strokeBorder(Color.white.opacity(0.35), lineWidth: 1)
+        }
+    }
+}
+
 // MARK: - 玻璃
 
 /// A shape's shadow with nothing of it under the shape itself: a clear
@@ -376,10 +579,15 @@ struct StyleKeyFace: View {
         if let corner { return AnyShape(RoundedRectangle(cornerRadius: corner, style: .continuous)) }
         return AnyShape(Circle())
     }
+    @Environment(\.wholeConsoleArt) private var whole
     var body: some View {
         switch style {
         case .pencil:
-            PencilKeyFace(outline: corner.map { SketchShape.rounded($0) } ?? SketchShape.round, held: held, patch: patch, turn: turn)
+            if whole, corner != nil {
+                ModelPillFace(held: held)
+            } else {
+                PencilKeyFace(outline: corner.map { SketchShape.rounded($0) } ?? SketchShape.round, held: held, patch: patch, turn: turn)
+            }
         case .glass:
             GlassFace(shape: shape, held: held, lift: lift)
         case .white, .retro:
@@ -457,7 +665,15 @@ struct StyleStickFace: View {
     var held: Bool
     var offset: CGSize
     var isCStick: Bool
+    @Environment(\.wholeConsoleArt) private var whole
     var body: some View {
+        if style == .pencil, whole {
+            ModelStickFace(held: held, offset: offset, isCStick: isCStick)
+        } else {
+            faces
+        }
+    }
+    private var faces: some View {
         GeometryReader { proxy in
             let d = Double(proxy.size.width)
             let top = isCStick ? d : d * 0.62
@@ -513,6 +729,7 @@ struct StyleStickFace: View {
 struct StyleCrossFace: View {
     var style: AppStyle
     var held: Bool
+    @Environment(\.wholeConsoleArt) private var whole
     var body: some View {
         GeometryReader { proxy in
             let size = Double(proxy.size.width)
@@ -520,10 +737,14 @@ struct StyleCrossFace: View {
             ZStack {
                 switch style {
                 case .pencil:
-                    cross.fill(StylePaint.paper)
-                    PencilPatch(color: StylePaint.graphitePatch, turn: 14).frame(width: size * 0.28, height: size * 0.28)
-                    if held { cross.fill(StylePaint.graphite.opacity(0.14)) }
-                    cross.stroke(StylePaint.graphite, style: StrokeStyle(lineWidth: 1.5, lineJoin: .round)).padding(0.75)
+                    if whole {
+                        ModelCrossFace(held: held)
+                    } else {
+                        cross.fill(StylePaint.paper)
+                        PencilPatch(color: StylePaint.graphitePatch, turn: 14).frame(width: size * 0.28, height: size * 0.28)
+                        if held { cross.fill(StylePaint.graphite.opacity(0.14)) }
+                        cross.stroke(StylePaint.graphite, style: StrokeStyle(lineWidth: 1.5, lineJoin: .round)).padding(0.75)
+                    }
                 case .glass:
                     cross.fill(Color(shellRGB: held ? 0xECEFF2 : 0xF7F9FB))
                         .shadow(color: StylePaint.navy.opacity(held ? 0.08 : 0.16), radius: held ? 2 : 5, x: 0, y: held ? 2 : 7)
@@ -557,8 +778,14 @@ struct StyleSliderTrack: View {
         case .white, .retro: return Color.black.opacity(0.14)
         }
     }
+    @Environment(\.wholeConsoleArt) private var whole
     var body: some View {
-        Capsule().fill(colour).frame(width: 2, height: 65)
+        if style == .pencil, whole {
+            // (the model's: a slot in the casing, a line round it)
+            Capsule().fill(Color.white).overlay(Capsule().stroke(StylePaint.graphite, lineWidth: 1.1)).frame(width: 5, height: 65)
+        } else {
+            Capsule().fill(colour).frame(width: 2, height: 65)
+        }
     }
 }
 
@@ -566,13 +793,20 @@ struct StyleSliderTrack: View {
 /// drawing's).
 struct StyleSliderKnob: View {
     var style: AppStyle
+    @Environment(\.wholeConsoleArt) private var whole
     var body: some View {
         Group {
             switch style {
             case .pencil:
-                ZStack {
-                    SketchShape.rounded(4).fill(StylePaint.paper)
-                    SketchShape.rounded(4).stroke(StylePaint.graphite, lineWidth: 1.5).padding(0.75)
+                if whole {
+                    RoundedRectangle(cornerRadius: 3, style: .continuous).fill(ModelPaint.knob)
+                        .shadow(color: Color.black.opacity(0.18), radius: 1.5, x: 0, y: 1.5)
+                        .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).stroke(StylePaint.graphite, lineWidth: 1.1))
+                } else {
+                    ZStack {
+                        SketchShape.rounded(4).fill(StylePaint.paper)
+                        SketchShape.rounded(4).stroke(StylePaint.graphite, lineWidth: 1.5).padding(0.75)
+                    }
                 }
             case .glass:
                 RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.white)
@@ -630,15 +864,19 @@ struct StyleBody: View {
 /// stands 6 points in).
 struct ScreenRim: View {
     var style: AppStyle
+    @Environment(\.wholeConsoleArt) private var whole
     var body: some View {
         switch style {
         case .pencil:
             GeometryReader { proxy in
                 ZStack {
-                    // The shadow under it: what shows below the rim's lower edge.
-                    PencilShadow().opacity(0.5)
-                        .frame(width: max(0, proxy.size.width - 28), height: 24)
-                        .position(x: proxy.size.width / 2, y: proxy.size.height - 4)
+                    // The shadow under it: what shows below the rim's lower edge. (Not on the console drawn whole:
+                    // the model's screens lie level with their faces.)
+                    if !whole {
+                        PencilShadow().opacity(0.5)
+                            .frame(width: max(0, proxy.size.width - 28), height: 24)
+                            .position(x: proxy.size.width / 2, y: proxy.size.height - 4)
+                    }
                     // Two lines, a little graphite between them (the inner
                     // line is drawn over the picture's edge, ScreenCorners).
                     SketchShape.rounded(11).fill(StylePaint.graphiteWash)
@@ -698,6 +936,7 @@ struct StyleFoldLine: View {
 /// The hinge's barrel between the shoulder keys in one of the three looks.
 struct StyleHingeBarrel: View {
     var style: AppStyle
+    @Environment(\.wholeConsoleArt) private var whole
     var body: some View {
         GeometryReader { proxy in
             let h = Double(proxy.size.height)
@@ -705,14 +944,23 @@ struct StyleHingeBarrel: View {
             ZStack {
                 switch style {
                 case .pencil:
-                    SketchShape.rounded(r).fill(StylePaint.graphiteWash)
-                    SketchShape.rounded(r).stroke(StylePaint.graphite, lineWidth: 1.5).padding(0.75)
-                    HStack(spacing: 0) {
-                        Spacer()
-                        Rectangle().fill(StylePaint.graphite.opacity(0.55)).frame(width: 1.2, height: h * 0.36)
-                        Spacer()
-                        Rectangle().fill(StylePaint.graphite.opacity(0.55)).frame(width: 1.2, height: h * 0.36)
-                        Spacer()
+                    if whole {
+                        // (the model's: a cylinder lit from above, a line round it, as tall as the room between the halves)
+                        Group {
+                            RoundedRectangle(cornerRadius: 3, style: .continuous).fill(LinearGradient(stops: ModelPaint.barrel, startPoint: .top, endPoint: .bottom))
+                            RoundedRectangle(cornerRadius: 3, style: .continuous).stroke(StylePaint.graphite, lineWidth: 1.2)
+                        }
+                        .padding(.vertical, -h * 0.14)
+                    } else {
+                        SketchShape.rounded(r).fill(StylePaint.graphiteWash)
+                        SketchShape.rounded(r).stroke(StylePaint.graphite, lineWidth: 1.5).padding(0.75)
+                        HStack(spacing: 0) {
+                            Spacer()
+                            Rectangle().fill(StylePaint.graphite.opacity(0.55)).frame(width: 1.2, height: h * 0.36)
+                            Spacer()
+                            Rectangle().fill(StylePaint.graphite.opacity(0.55)).frame(width: 1.2, height: h * 0.36)
+                            Spacer()
+                        }
                     }
                 case .glass:
                     RoundedRectangle(cornerRadius: r, style: .continuous)
@@ -737,6 +985,7 @@ struct StyleHingeKeyFace: View {
     var outer: HorizontalEdge?
     var held: Bool
     var label: String
+    @Environment(\.wholeConsoleArt) private var whole
     var body: some View {
         GeometryReader { proxy in
             let h = Double(proxy.size.height)
@@ -744,7 +993,18 @@ struct StyleHingeKeyFace: View {
             ZStack {
                 switch style {
                 case .pencil:
-                    PencilKeyFace(outline: SketchShape.hingeKey(outer: outer, height: h), held: held)
+                    if whole {
+                        // (the model's: a piece of the hinge's cylinder, its end a little rounded)
+                        let piece = HingeKeyShape(outer: outer, radius: min(7, h * 0.28), inner: min(3, h * 0.12))
+                        Group {
+                            piece.fill(LinearGradient(stops: ModelPaint.barrel, startPoint: .top, endPoint: .bottom))
+                            piece.fill(Color.black.opacity(held ? 0.14 : 0))
+                            piece.stroke(StylePaint.graphite, lineWidth: 1.2)
+                        }
+                        .padding(.vertical, -h * 0.1)
+                    } else {
+                        PencilKeyFace(outline: SketchShape.hingeKey(outer: outer, height: h), held: held)
+                    }
                 case .glass:
                     GlassFace(shape: shape, held: held, lift: 0.5)
                 case .white, .retro:
@@ -764,13 +1024,22 @@ struct StyleHingeKeyFace: View {
 /// The camera in a folding console's lid in one of the three looks.
 struct StyleLens: View {
     var style: AppStyle
+    @Environment(\.wholeConsoleArt) private var whole
     var body: some View {
         switch style {
         case .pencil:
-            ZStack {
-                SketchShape.round.fill(StylePaint.paper)
-                SketchShape.round.stroke(StylePaint.graphite, lineWidth: 1.2).padding(0.6)
-                Circle().fill(StylePaint.graphite.opacity(0.55)).padding(4.5)
+            if whole {
+                ZStack {
+                    Circle().fill(Color.white)
+                    Circle().stroke(StylePaint.graphite, lineWidth: 1.1).padding(0.55)
+                    Circle().fill(ModelPaint.dark).padding(2.8)
+                }
+            } else {
+                ZStack {
+                    SketchShape.round.fill(StylePaint.paper)
+                    SketchShape.round.stroke(StylePaint.graphite, lineWidth: 1.2).padding(0.6)
+                    Circle().fill(StylePaint.graphite.opacity(0.55)).padding(4.5)
+                }
             }
         case .glass, .white, .retro:
             ZStack {
@@ -785,14 +1054,25 @@ struct StyleLens: View {
 /// A speaker's holes in one of the three looks: the same pattern, flat.
 struct StyleGrille: View {
     var style: AppStyle
+    @Environment(\.wholeConsoleArt) private var whole
+    /// The model's five holes: one in the middle, one each way from it.
+    private static let five: [(x: Double, y: Double)] = [(0, -15), (-15, 0), (0, 0), (15, 0), (0, 15)]
     var body: some View {
-        VStack(spacing: 5) {
-            ForEach(0..<5) { row in
-                HStack(spacing: 5) {
-                    ForEach(0..<3) { column in
-                        Circle().fill((style.ink ?? Color.black).opacity(style == .pencil ? 0.7 : 0.26))
-                            .frame(width: 3.6, height: 3.6)
-                            .opacity((row == 0 || row == 4) && column != 1 ? 0 : 1)
+        if style == .pencil, whole {
+            ZStack {
+                ForEach(0..<5, id: \.self) { index in
+                    Circle().fill(ModelPaint.dark).frame(width: 7.5, height: 7.5).offset(x: Self.five[index].x, y: Self.five[index].y)
+                }
+            }
+        } else {
+            VStack(spacing: 5) {
+                ForEach(0..<5) { row in
+                    HStack(spacing: 5) {
+                        ForEach(0..<3) { column in
+                            Circle().fill((style.ink ?? Color.black).opacity(style == .pencil ? 0.7 : 0.26))
+                                .frame(width: 3.6, height: 3.6)
+                                .opacity((row == 0 || row == 4) && column != 1 ? 0 : 1)
+                        }
                     }
                 }
             }
@@ -872,6 +1152,24 @@ struct PencilMarker: View {
         Image(decorative: "StylePencilPatch").renderingMode(.template).resizable().interpolation(.high)
             .foregroundStyle(color)
             .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+/// 12-15: the ring round the chosen tile and small icon of 主菜单 in 玻璃 and
+/// 白, over their plate (white on white alone, it was hard to find): 玻璃 in
+/// its accent, 白 in black. 彩铅 draws its own box; the first look its own ring.
+struct MenuChoiceRing: View {
+    var style: AppStyle
+    var corner: Double
+    var body: some View {
+        switch style {
+        case .glass:
+            RoundedRectangle(cornerRadius: corner, style: .continuous).strokeBorder(StylePaint.accent, lineWidth: 2)
+        case .white:
+            RoundedRectangle(cornerRadius: corner, style: .continuous).strokeBorder(StylePaint.whiteRim, lineWidth: 1.6)
+        case .pencil, .retro:
+            EmptyView()
+        }
     }
 }
 
@@ -1131,19 +1429,59 @@ struct LibrarySettingsKey: View {
 
 // MARK: - The library's 相机 key
 
-/// 相机 in the library's lower right, beside 铅笔盒: a small drawing of the camera it has now (the body chosen in its
-/// 机型, the kind of camera that body is in the body's own two colours, the drawing its 机型 cards have), lying where
-/// the box lies and drawn the look's way as the box is. Touched, the camera opens as the console's 相机 tile opens it.
+/// 相机 in the library's lower right, beside 铅笔盒: a small drawing of the camera it has now, lying where the box
+/// lies and drawn the look's way as the box is. Where the body chosen in its 机型 has a back of its own
+/// (CameraShellSkin), the drawing is that machine — in the colour chosen on its back, where it has colours
+/// (CameraMachineIcon); the other bodies (原生, the disposables, 磁带 DV) are the kind of camera they are in the
+/// body's own two colours, the drawing the 机型 cards have (CameraShellIcon). Touched, the camera opens as the
+/// console's 相机 tile opens it.
 struct LibraryCameraKey: View {
     var s: Double
     var style: AppStyle = .retro
     var open: () -> Void
+    /// A picture of the key (the render tool's): the body and the colour it shows, whatever is kept.
+    var shown: CameraBody? = nil
+    var shownTint: String? = nil
     @AppStorage(CameraBody.defaultsKey) private var bodyID = CameraBody.native.rawValue
+    /// The colour chosen on each back that has colours, as the camera keeps it (its name; none kept: the first).
+    @AppStorage("FoldArc.camera.tint.digital") private var digitalTint = ""
+    @AppStorage("FoldArc.camera.tint.phone") private var phoneTint = ""
+    @AppStorage("FoldArc.camera.tint.mp4") private var playerTint = ""
     /// The body the camera opens with: the one kept, while it is open to use (one only Pro has, without Pro, is
     /// put aside by the store; 原生 till then).
     private var chosen: CameraBody {
+        if let shown { return shown }
         let kept = CameraBody(rawValue: bodyID) ?? .native
         return kept.isOpen ? kept : .native
+    }
+    /// The machine that body's back is, in the colour chosen on it; none where the body has no back of its own.
+    private func machineIcon(_ camera: CameraBody) -> CameraMachineIcon? {
+        guard let skin = CameraShellSkin.worn(by: camera, album: false) else { return nil }
+        let kept: String
+        switch skin {
+        case .digital: kept = digitalTint
+        case .phone: kept = phoneTint
+        case .mp4: kept = playerTint
+        default: kept = ""
+        }
+        return CameraMachineIcon(skin: skin, light: camera.swatch.0, dark: camera.swatch.1, tint: shownTint ?? kept)
+    }
+    /// The camera's drawing in a frame `width` by `height`, which the kind of camera fills. A machine is taller:
+    /// its box (60 by 48, `unit` points each) stands on the line the other drawing stands on, nine tenths down the
+    /// frame; `inDisc`, what is drawn of it is in the frame's middle instead (玻璃's round key).
+    @ViewBuilder private func picture(_ camera: CameraBody, width: Double, height: Double, unit: Double, inDisc: Bool = false) -> some View {
+        if let machine = machineIcon(camera) {
+            let middle = Double(CameraMachineIcon.box.height) / 2
+            let down = inDisc ? middle - (CameraMachineIcon.top(machine.skin) + CameraMachineIcon.foot) / 2
+                              : 0.4 * height / unit - (CameraMachineIcon.foot - middle)
+            machine
+                .frame(width: Double(CameraMachineIcon.box.width) * unit, height: Double(CameraMachineIcon.box.height) * unit)
+                .offset(y: down * unit)
+                .frame(width: width, height: height)
+        } else {
+            CameraShellIcon(shell: camera.shell, light: camera.swatch.0, dark: camera.swatch.1)
+                .frame(width: width, height: height)
+        }
     }
     /// How wide it stands in each look, its touch with it (the box beside it is placed by it), never under 44.
     static func width(_ style: AppStyle, s: Double) -> Double {
@@ -1155,19 +1493,21 @@ struct LibraryCameraKey: View {
     var body: some View {
         let camera = chosen
         Button(action: open) {
-            face(CameraShellIcon(shell: camera.shell, light: camera.swatch.0, dark: camera.swatch.1))
+            face(camera)
         }
         .buttonStyle(MenuPressStyle())
         .accessibilityLabel(Text("相机"))
         .accessibilityValue(Text(verbatim: camera.title))
         .accessibilityIdentifier("library-camera")
     }
-    @ViewBuilder private func face(_ picture: CameraShellIcon) -> some View {
+    /// A machine's unit on the shelf (its box 60 by 48 of them), and in 玻璃's round key, where it is as large as
+    /// the box beside it.
+    private static let machineUnit = 0.83, discUnit = 0.764
+    @ViewBuilder private func face(_ camera: CameraBody) -> some View {
         let wide = Self.width(style, s: s), high = max(44, 48 * s)
         switch style {
         case .retro:
-            picture
-                .frame(width: 50 * s, height: 33 * s)
+            picture(camera, width: 50 * s, height: 33 * s, unit: Self.machineUnit * s)
                 .shadow(color: .black.opacity(0.28), radius: 1.5 * s, x: 0, y: 1.5 * s)
                 .frame(width: wide, height: high)
                 .contentShape(Rectangle())
@@ -1176,20 +1516,20 @@ struct LibraryCameraKey: View {
                 PencilShadow().opacity(0.6)
                     .frame(width: 54 * s, height: 14 * s)
                     .offset(y: 13 * s)
-                picture.frame(width: 48 * s, height: 31 * s)
+                picture(camera, width: 48 * s, height: 31 * s, unit: Self.machineUnit * s)
             }
             .frame(width: wide, height: high)
             .contentShape(Rectangle())
         case .glass:
             ZStack {
                 GlassFace(shape: Circle(), lift: 0.7)
-                picture.frame(width: 34 * s, height: 22 * s)
+                // (the kind of camera as large as a machine is here: a third larger than it was, 34 by 22)
+                picture(camera, width: 44 * s, height: 28.5 * s, unit: Self.discUnit * s, inDisc: true)
             }
             .frame(width: wide, height: wide)
             .contentShape(Rectangle())
         case .white:
-            picture
-                .frame(width: 48 * s, height: 31 * s)
+            picture(camera, width: 48 * s, height: 31 * s, unit: Self.machineUnit * s)
                 .shadow(color: .black.opacity(0.2), radius: 1.5 * s, x: 0, y: 2 * s)
                 .frame(width: wide, height: high)
                 .contentShape(Rectangle())

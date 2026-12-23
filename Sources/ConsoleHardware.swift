@@ -340,6 +340,13 @@ struct HardwareConsole: View {
     var style: AppStyle? = nil
     @CurrentStyle private var ownStyle
     private var look: AppStyle { style ?? ownStyle }
+    /// 掌机模式 · 整台 on an iPad (12-10): the console drawn whole as the library's lies flat on its page — 彩铅's
+    /// casing and parts the model's (ModelPaint), its shadow soft on the page — and, with `shoulders` (what a
+    /// press of one does), L and ZL, ZR and R on its hinge, either side of the barrel.
+    var wholeArt = false
+    var shoulders: ((PadButton, Bool) -> Void)? = nil
+    /// 彩铅's model is what is drawn.
+    private var modelArt: Bool { wholeArt && look == .pencil }
 
     static let designWidth = 760.0
     static let designHeight = ConsoleMetrics.panel.height * 2 + ConsoleMetrics.hingeHeight
@@ -353,7 +360,7 @@ struct HardwareConsole: View {
             VStack(spacing: 0) {
                 console.upperShell
                     .rotation3DEffect(.degrees(-lidTilt), axis: (x: 1, y: 0, z: 0), anchor: .bottom, perspective: 0.22)
-                console.hingeBarrel
+                console.hingeAcross
                 console.lowerShell
             }
             // The hinge's touch area lies over both halves, above everything:
@@ -367,13 +374,23 @@ struct HardwareConsole: View {
                 }
             }
             .frame(width: Self.designWidth, height: Self.designHeight)
-            .modifier(ConsoleDropShadow(style: look))
+            .modifier(ConsoleDropShadow(style: look, whole: wholeArt))
             .scaleEffect(scale, anchor: .topLeading)
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
             .preference(key: LowerScreenWidthKey.self, value: ConsoleMetrics.lowerLCD.width * scale)
         }
         .aspectRatio(Self.designWidth / Self.designHeight, contentMode: .fit)
         .environment(\.styleLock, look)
+        .environment(\.wholeConsoleArt, wholeArt)
+    }
+    /// The hinge between the two halves: its barrel, or (整台) L and ZL, the barrel, ZR and R.
+    @ViewBuilder private var hingeAcross: some View {
+        if let shoulders {
+            HingeShoulderKeys(finish: outer ?? finish, haptics: haptics, press: shoulders)
+                .frame(width: 742, height: ConsoleMetrics.hingeHeight)
+        } else {
+            hingeBarrel
+        }
     }
 
     func withOverlay(_ overlay: ScreenOverlay?) -> HardwareConsole {
@@ -420,8 +437,9 @@ struct HardwareConsole: View {
     var upperFace: some View {
         ZStack {
             if look.isDrawn {
-                StyleLens(style: look).frame(width: 14, height: 14).position(x: 380, y: 27)
-                Circle().fill((look.ink ?? Color.black).opacity(0.3)).frame(width: 4, height: 4).position(x: 406, y: 27)
+                // (彩铅's model: its lens and the light beside it a size larger, as the library's.)
+                StyleLens(style: look).frame(width: modelArt ? 19 : 14, height: modelArt ? 19 : 14).position(x: 380, y: modelArt ? 29 : 27)
+                Circle().fill((look.ink ?? Color.black).opacity(modelArt ? 0.9 : 0.3)).frame(width: modelArt ? 5 : 4, height: modelArt ? 5 : 4).position(x: 406, y: modelArt ? 29 : 27)
             } else {
                 lens.position(x: 380, y: 27)
                 Circle().fill(Color(white: 0.14)).frame(width: 7, height: 7).position(x: 406, y: 27)
@@ -485,8 +503,12 @@ struct HardwareConsole: View {
         ZStack {
             switch look {
             case .pencil:
-                StyleBody(style: look, part: part).clipShape(SketchShape.rounded(42))
-                SketchShape.rounded(42).stroke(StylePaint.graphite, lineWidth: 2.2).padding(1.1)
+                if wholeArt {
+                    ModelShell(lid: part == .upper)
+                } else {
+                    StyleBody(style: look, part: part).clipShape(SketchShape.rounded(42))
+                    SketchShape.rounded(42).stroke(StylePaint.graphite, lineWidth: 2.2).padding(1.1)
+                }
             case .glass:
                 StyleBody(style: look, part: part).clipShape(shape)
                 shape.inset(by: 1.5).stroke(Color.white.opacity(0.85), lineWidth: 1.5)
@@ -564,7 +586,7 @@ struct HardwareConsole: View {
                 LED(color: .orange, lit: battery.charging)
                     .animation(.easeInOut(duration: 0.45), value: battery.charging)
                     .accessibilityElement().accessibilityLabel(battery.charging ? "充电指示灯：正在充电" : (battery.pluggedIn ? "充电指示灯：已充满" : "充电指示灯：未充电"))
-            }.allowsHitTesting(false).position(x: 703, y: 435)
+            }.allowsHitTesting(false).position(x: modelArt ? 724 : 703, y: modelArt ? 419 : 435)
             ConsoleName(style: look, ink: finish.ink).position(x: 83, y: 406)
             // Headphones connected: the plug in the jack on the front edge,
             // its cable falling away (round 23; the 3D console shows the
@@ -655,15 +677,26 @@ struct HardwareConsole: View {
 /// (彩铅: the pencil's shading, out from under its front edge).
 struct ConsoleDropShadow: ViewModifier {
     var style: AppStyle
+    /// 掌机模式 · 整台: 彩铅's is the model's shadow on the library's page — soft, out to the right and down.
+    var whole = false
     @ViewBuilder func body(content: Content) -> some View {
         switch style {
         case .retro:
             content.shadow(color: .black.opacity(0.6), radius: 28, x: 0, y: 24)
         case .pencil:
-            content.background(alignment: .bottom) {
-                PencilShadow().opacity(0.55)
-                    .frame(width: HardwareConsole.designWidth * 0.94, height: 72)
-                    .offset(x: 10, y: 36)
+            if whole {
+                content.background {
+                    RoundedRectangle(cornerRadius: 46, style: .continuous).fill(StylePaint.pencilShadow.opacity(0.42))
+                        .blur(radius: 16)
+                        .offset(x: 13, y: 16)
+                        .allowsHitTesting(false)
+                }
+            } else {
+                content.background(alignment: .bottom) {
+                    PencilShadow().opacity(0.55)
+                        .frame(width: HardwareConsole.designWidth * 0.94, height: 72)
+                        .offset(x: 10, y: 36)
+                }
             }
         case .glass:
             content.shadow(color: StylePaint.navy.opacity(0.16), radius: 24, x: 0, y: 18)
@@ -875,6 +908,8 @@ struct SmallKey: View {
     @Environment(\.controlLook) private var look
     /// Round 33: the look in use comes before 圆润's plastic.
     @CurrentStyle private var style
+    /// 12-10: on the console drawn whole 彩铅's key is the model's bar, its name under it.
+    @Environment(\.wholeConsoleArt) private var whole
     /// In b67b's render 圆润 on the cover read 「SEL…」: in a narrow
     /// column the soft key's name goes under it.
     private var stacked: Bool {
@@ -886,7 +921,13 @@ struct SmallKey: View {
     var body: some View { obstacleBody.micPointerObstacle() }
     @ViewBuilder private var obstacleBody: some View {
         HStack(spacing: 9) {
-            if style.isDrawn {
+            if style == .pencil, whole {
+                VStack(spacing: 6) {
+                    ModelPillFace(held: held).frame(width: 40, height: 12)
+                    Text(title).font(.system(size: 8, weight: .semibold)).tracking(1).foregroundStyle(style.legend ?? ink).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity)
+            } else if style.isDrawn {
                 StyleDot(style: style, held: held).frame(width: 16, height: 16)
                 Text(title).font(.system(size: 9.5, weight: .semibold)).tracking(0.8).foregroundStyle(style.legend ?? ink)
                     .lineLimit(1).minimumScaleFactor(0.7)
@@ -1485,6 +1526,8 @@ struct HardwareKey: View {
     @Environment(\.controlLook) private var look
     /// Round 33: the look in use comes before 圆润's plastic.
     @CurrentStyle private var style
+    /// 12-10: on the console drawn whole 彩铅's cap is the model's.
+    @Environment(\.wholeConsoleArt) private var whole
     // 11-07: MicPointer keeps its arrow and words off it.
     var body: some View { obstacleBody.micPointerObstacle() }
     @ViewBuilder private var obstacleBody: some View {
@@ -1492,7 +1535,11 @@ struct HardwareKey: View {
             Group {
                 if style.isDrawn {
                     ZStack {
-                        StyleKeyFace(style: style, held: held, patch: key.pencil?.colour, turn: key.pencil?.turn ?? 0)
+                        if style == .pencil, whole {
+                            ModelKeyFace(colour: ModelPaint.key(key), held: held)
+                        } else {
+                            StyleKeyFace(style: style, held: held, patch: key.pencil?.colour, turn: key.pencil?.turn ?? 0)
+                        }
                         Text(key.rawValue.uppercased())
                             .font(.system(size: proxy.size.width * 0.34, weight: style.letterWeight))
                             .foregroundStyle(style.ink ?? Color.black)

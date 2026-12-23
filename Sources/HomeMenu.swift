@@ -43,7 +43,8 @@ enum ScreenLayout: String, CaseIterable, Identifiable {
             return DeviceShape.hasHinge ? String(localized: "打开的 iPhone Duo 就是掌机：上下两半对着两块屏，折痕当铰链。")
                                         : PadLayoutGate.says(String(localized: "iPad 就是掌机：两块屏放到最大，按键在两边，拇指够得到的地方。"), else: String(localized: "iPhone 就是掌机：两块屏横着铺满，按键在下面，拇指够得到的地方。"))
         case .tabletop: return String(localized: "整台掌机摆在屏幕上。拖动铰链开合上盖，合上就休眠。")
-        case .controller: return PadLayoutGate.says(String(localized: "画面在上，所有按键放大排在下面，窗口小的时候也好按。"), else: String(localized: "画面在上，所有按键放大排在下面，小屏 iPhone 也好按。"))
+        // (12-18: one shorter line for the iPhone and the iPad alike: the longer one left its last word on a line of its own)
+        case .controller: return String(localized: "画面在上，大按键在下，不用外接手柄。")
         case .tv: return PadLayoutGate.says(String(localized: "电视上放游戏画面（装在你选的电视里），iPad 拿在手里当手柄：按键和下屏都在 iPad 上。"), else: String(localized: "电视上放游戏画面（装在你选的电视里），iPhone 拿在手里当手柄：按键和下屏都在 iPhone 上。"))
         case .immersive: return String(localized: "接上外置手柄，整块屏幕只放游戏的两块屏，没有机身和按键；用手柄玩，手柄的 HOME 打开主菜单。")
         }
@@ -68,34 +69,46 @@ enum ScreenLayout: String, CaseIterable, Identifiable {
     }
 }
 
-/// 掌机模式 on an iPhone with no hinge comes as two (11-26), and 游玩模式
-/// lists both: the console laid out for a phone — both screens across the
-/// display, every key a thumb's size under them (PhoneConsoleLayout) — and,
-/// as it was before, the whole folding console drawn on the display, its
-/// two halves and its hinge, smaller. The raw value is stored in
-/// UserDefaults (`FoldArc.phone.handheldLook`).
+/// 掌机模式 drawn more than one way, the others listed under its row in
+/// 游玩模式. On an iPhone with no hinge (11-26): the console laid out for a
+/// phone — both screens across the display, every key a thumb's size under
+/// them (PhoneConsoleLayout) — and 经典, as it was before: the whole folding
+/// console drawn on the display, its two halves and its hinge, smaller. On an
+/// iPad (12-10): its own console (PadPlayLayout); 经典, the folding console as
+/// it is drawn over the whole window, as the iPhone Duo's inner display has it;
+/// and 整台, that console whole in the middle of the window, its corners
+/// showing (PadDrawnConsole). The raw value is stored in UserDefaults
+/// (`FoldArc.phone.handheldLook`).
 enum PhoneHandheldLook: String, CaseIterable, Identifiable {
     case large
     case classic
+    /// An iPad's only.
+    case whole
     var id: Self { self }
     static let defaultsKey = "FoldArc.phone.handheldLook"
-    /// The one last chosen; the phone's own console the first time.
+    /// The one last chosen; the device's own console the first time.
     static var stored: PhoneHandheldLook {
         UserDefaults.standard.string(forKey: defaultsKey).flatMap(PhoneHandheldLook.init(rawValue:)) ?? .large
     }
-    /// Its row in 游玩模式: 掌机模式 itself, and the other one beside it.
+    /// The ones listed under 掌机模式 on an iPad.
+    static let pad: [PhoneHandheldLook] = [.classic, .whole]
+    /// Its row in 游玩模式: 掌机模式 itself, and the others under it.
     var title: String {
         switch self {
         case .large: return ScreenLayout.handheld.title
-        // (Named for what it is: 「经典」 beside 掌机模式 and 桌面模式 said
-        // nothing of the difference.)
-        case .classic: return String(localized: "掌机模式 · 整台翻盖")
+        // (12-16: 经典 is an iPad's name, beside its 整台; an iPhone has no 整台, and 经典 there said nothing of what
+        // the row is: 整台翻盖, as 1.1.0 had it)
+        case .classic: return PadLayoutGate.says(String(localized: "掌机模式 · 经典"), else: String(localized: "掌机模式 · 整台翻盖"))
+        case .whole: return String(localized: "掌机模式 · 整台")
         }
     }
     var summary: String {
         switch self {
         case .large: return ScreenLayout.handheld.summary
-        case .classic: return String(localized: "一整台折叠掌机画在屏幕上：上下两半和铰链都在，屏和按键小一些。")
+        case .classic:
+            return PadLayoutGate.says(String(localized: "掌机原来的样子：上下两半铺满屏幕，喇叭、滑杆和按键都画出来，两块屏比「掌机模式」的小。"),
+                                      else: String(localized: "一整台折叠掌机画在屏幕上：上下两半和铰链都在，屏和按键小一些。"))
+        case .whole: return String(localized: "整台掌机连外壳摆在屏幕中间，屏和按键小一些。")
         }
     }
 }

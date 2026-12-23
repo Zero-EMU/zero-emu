@@ -25,6 +25,10 @@ struct GameRecord: Codable, Identifiable, Equatable, Sendable {
     /// records from before, and for copies the system handed over (AirDrop,
     /// Mail: those were FoldArc's own and went at import).
     var originBookmark: Data? = nil
+    /// 12-15: that file's size and modification date when it was imported, so
+    /// that the deletion takes only that file (nil for records from before).
+    var originBytes: Int64? = nil
+    var originModified: Date? = nil
 
     var resolvedFormat: ROMFormat { format ?? .cartridge }
 }
@@ -43,8 +47,8 @@ enum ROMFormat: String, Codable, CaseIterable, Sendable {
 
     var label: String {
         switch self {
-        case .cartridge: return String(localized: "3DS 卡带镜像（NCSD）")
-        case .executable: return String(localized: "3DS 程序（NCCH）")
+        case .cartridge: return String(localized: "卡带镜像（NCSD）")
+        case .executable: return String(localized: "程序（NCCH）")
         case .homebrew: return String(localized: "Homebrew（3DSX）")
         case .elf: return String(localized: "Homebrew（ELF）")
         }
@@ -92,7 +96,7 @@ enum ImportFailure: LocalizedError {
         case .noSpace(let size):
             return String(localized: "存储空间不足：这个文件有 \(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))，设备上的可用空间不够把它复制进游戏库。清理一些空间后再导入。")
         case .notSoftware(let file): return file.explanation
-        case .invalidHeader: return String(localized: "这个文件的内容不是 3DS 游戏（开头没有 NCSD / NCCH / 3DSX / ELF 标记），可能没下载完整，或者已经损坏。")
+        case .invalidHeader: return String(localized: "这个文件的内容不是能导入的游戏（开头没有 NCSD / NCCH / 3DSX / ELF 标记），可能没下载完整，或者已经损坏。")
         case .encrypted: return String(localized: "这个文件带加密保护，没有导入。Zero EMU 只接受不带加密保护的文件，也不提供去除保护的办法。")
         case .duplicate: return String(localized: "这个文件已经在游戏库里了。")
         case .missingFile: return String(localized: "找不到原文件，请重新选择。")
@@ -156,7 +160,7 @@ enum ForeignFile: Equatable, Sendable {
             return String(localized: "这是 .\(kind) 压缩包，游戏在它里面。先把里面的 .3ds 或 .cci 解压出来，再导入。")
         case .other(let suffix):
             let named = suffix.isEmpty ? String(localized: "（它没有后缀名）") : String(localized: "（.\(suffix)）")
-            return String(localized: "认不出这个文件\(named)，它不是 3DS 游戏或 Homebrew。能导入的是 .3ds / .cci / .cxi / .app，以及 Homebrew 的 .3dsx / .elf。")
+            return String(localized: "认不出这个文件\(named)，它不是能导入的游戏或 Homebrew。能导入的是 .3ds / .cci / .cxi / .app，以及 Homebrew 的 .3dsx / .elf。")
         }
     }
     /// For the log: the kind, no name.
@@ -588,24 +592,29 @@ enum ROMImporter {
     @discardableResult
     static func validateHeader(_ header: Data, extension ext: String) throws -> ROMFormat {
         let hinted = ROMFormat.candidates(forExtension: ext)
-        for format in hinted where hasMagic(header, of: format) { return format }
+        // (12-18: the same checks whatever the name: an ELF named .elf was taken in whatever machine it was made for,
+        // and failed only when started.)
+        for format in hinted where hasMagic(header, of: format, strict: true) { return format }
         for format in ROMFormat.allCases where !hinted.contains(format) && hasMagic(header, of: format, strict: true) {
             return format
         }
         if let foreign = ForeignFile.identify(header: header, extension: ext) { throw ImportFailure.notSoftware(foreign) }
+        // (12-18: an ELF for another machine is said as no software Zero EMU runs, whatever its name, not as a file cut short.)
+        if bytes(header, 0..<4) == [0x7F, 0x45, 0x4C, 0x46] { throw ImportFailure.notSoftware(.other(ext.lowercased())) }
         throw hinted.isEmpty ? ImportFailure.notSoftware(.other(ext.lowercased())) : ImportFailure.invalidHeader
     }
     private static func bytes(_ data: Data, _ range: Range<Int>) -> [UInt8]? {
         guard data.count >= range.upperBound else { return nil }
         return Array(data[data.startIndex + range.lowerBound ..< data.startIndex + range.upperBound])
     }
-    /// `strict` (a file not named .elf): an ELF only when it is a 32-bit
-    /// little-endian ARM one, as 3DS homebrew is, not any program's.
+    /// `strict`: an ELF only when it is a 32-bit little-endian ARM one, as
+    /// 3DS homebrew is, not any program's (12-18: validateHeader asks it of
+    /// every file, whatever its name). A 3DSX has at least its 0x20-byte header.
     static func hasMagic(_ header: Data, of format: ROMFormat, strict: Bool = false) -> Bool {
         switch format {
         case .cartridge: return bytes(header, 0x100..<0x104) == Array("NCSD".utf8)
         case .executable: return bytes(header, 0x100..<0x104) == Array("NCCH".utf8)
-        case .homebrew: return bytes(header, 0..<4) == Array("3DSX".utf8)
+        case .homebrew: return bytes(header, 0..<4) == Array("3DSX".utf8) && header.count >= 0x20
         case .elf:
             guard bytes(header, 0..<4) == [0x7F, 0x45, 0x4C, 0x46] else { return false }
             // EI_CLASS 1 (32-bit), EI_DATA 1 (little-endian), e_machine 40 (ARM).
@@ -654,7 +663,9 @@ enum ROMImporter {
                           byteCount: record.byteCount, importedAt: record.importedAt, format: record.format,
                           publisher: title.flatMap { $0.publisher.isEmpty ? nil : $0.publisher },
                           iconFileName: smdh.flatMap { saveIcon($0, id: record.id, root: root) } ?? record.iconFileName,
-                          metadataVersion: SMDH.metadataVersion)
+                          metadataVersion: SMDH.metadataVersion,
+                          // (12-15: where it came from, kept through the refresh.)
+                          originBookmark: record.originBookmark, originBytes: record.originBytes, originModified: record.originModified)
     }
 
     /// Writes the large icon as `Icons/<id>.png`; nil if it could not be written.
@@ -1389,16 +1400,16 @@ enum GamepadSource: String, CaseIterable, Codable, Sendable {
     /// What it is printed as on the common controllers.
     var detail: String {
         switch self {
-        case .east: return String(localized: "Xbox 的 B，PlayStation 的 ○")
-        case .south: return String(localized: "Xbox 的 A，PlayStation 的 ✕")
-        case .north: return String(localized: "Xbox 的 Y，PlayStation 的 △")
-        case .west: return String(localized: "Xbox 的 X，PlayStation 的 □")
+        case .east: return String(localized: "B，○")
+        case .south: return String(localized: "A，✕")
+        case .north: return String(localized: "Y，△")
+        case .west: return String(localized: "X，□")
         case .leftShoulder: return String(localized: "LB，L1")
         case .rightShoulder: return String(localized: "RB，R1")
         case .leftTrigger: return String(localized: "LT，L2")
         case .rightTrigger: return String(localized: "RT，R2")
-        case .menu: return String(localized: "Xbox 的 ☰，PlayStation 的 OPTIONS")
-        case .options: return String(localized: "Xbox 的 ⧉，PlayStation 的 Create / Share")
+        case .menu: return String(localized: "☰，OPTIONS")
+        case .options: return String(localized: "⧉，Create / Share")
         }
     }
     func isPressed(_ r: GamepadReading) -> Bool {
@@ -1428,7 +1439,7 @@ struct GamepadLayout: Codable, Equatable, Sendable {
     static let byPosition = GamepadLayout(sources: ["a": .east, "b": .south, "x": .north, "y": .west,
                                                     "l": .leftShoulder, "r": .rightShoulder, "zl": .leftTrigger, "zr": .rightTrigger,
                                                     "start": .menu, "select": .options])
-    /// By the letters on an Xbox-style controller: its A is the 3DS's A.
+    /// By the letters printed on the controller: its A is the handheld's A.
     static let byLetter = GamepadLayout(sources: ["a": .south, "b": .east, "x": .west, "y": .north,
                                                   "l": .leftShoulder, "r": .rightShoulder, "zl": .leftTrigger, "zr": .rightTrigger,
                                                   "start": .menu, "select": .options])
@@ -1521,7 +1532,7 @@ enum KeyboardTarget: String, CaseIterable, Codable, Sendable {
         case .stickDown: return String(localized: "小摇杆 ↓")
         case .stickLeft: return String(localized: "小摇杆 ←")
         case .stickRight: return String(localized: "小摇杆 →")
-        default: return String(localized: "3DS 的 \(rawValue.uppercased())")
+        default: return String(localized: "掌机的 \(rawValue.uppercased())")
         }
     }
 }
@@ -2042,10 +2053,12 @@ enum Cartridge: String, CaseIterable, Sendable {
 /// 金卡带 bought at the launch price — to the end of 2027-01-01, by the
 /// clock where it was bought — carries 首发版 on its 卡带证; no other card does.
 enum CartridgeEdition {
+    /// (12-18) By the launch price's own last day (ProAccess.launchOfferEnd, through its last second), Gregorian
+    /// whatever calendar is set (a Buddhist or a Japanese one numbers 2027 as another year): only
+    /// `calendar`'s time zone counts.
     static func launch(_ cartridge: Cartridge, since: Date?, calendar: Calendar = .current) -> Bool {
-        guard cartridge == .gold, let since,
-              let end = calendar.date(from: DateComponents(year: 2027, month: 1, day: 2)) else { return false }
-        return since < end
+        guard cartridge == .gold, let since, let last = ProAccess.launchOfferEnd(in: calendar.timeZone) else { return false }
+        return since < last.addingTimeInterval(1)
     }
 }
 
@@ -2133,6 +2146,13 @@ enum ProAccess {
         guard let end else { return false }
         return now < end
     }
+    /// (12-18) Whether the store's answer to asking `mine` is taken (ProStore numbers its askings; `latest`: the last
+    /// one begun, `taken`: the one whose answer was taken last). Never once a later asking's answer has been taken, so
+    /// that an older answer never stands over a newer one; and, unless something waits on it to say what happened (a
+    /// purchase, 恢复购买), not while a later asking is still under way either: that one's answer is the one to take.
+    static func takesAnswer(_ mine: Int, latest: Int, taken: Int, waitedOn: Bool) -> Bool {
+        mine > taken && (waitedOn || mine == latest)
+    }
 }
 
 // MARK: - 存档位
@@ -2188,10 +2208,220 @@ enum SilverSeason: String, CaseIterable, Sendable {
     }
 }
 
+/// (12-15) What a breath on the microphone does to a card's film now, said first on the lower screen's wind pad:
+/// the things in that picture that answer the wind.
+enum ReelWindHint {
+    static func breath(_ cartridge: Cartridge, key: String) -> String {
+        switch cartridge {
+        case .gold:
+            switch key {
+            case "birthday": return String(localized: "吹一口，让烛火歪一歪")
+            case "quilt": return String(localized: "吹一口，窗帘会晃起来")
+            case "classroom": return String(localized: "吹一口，前桌的头发会飘起来")
+            case "summer": return String(localized: "吹一口，凉席上的扇子会动")
+            case "desk": return String(localized: "吹一口，掀起卷子的角")
+            case "packing": return String(localized: "吹一口，纸箱的盖子会晃")
+            default: return String(localized: "吹一口，吹掉上面的灰")
+            }
+        case .silver:
+            switch key {
+            case "spring": return String(localized: "吹一口，吹起一阵柳絮")
+            case "summer": return String(localized: "吹一口，萤火虫会飞过去")
+            case "autumn": return String(localized: "吹一口，卷起一阵落叶")
+            default: return String(localized: "吹一口，吹起一阵雪")
+            }
+        case .bronze:
+            return String(localized: "吹一口，掀起书页的角")
+        }
+    }
+}
+
 /// 铜卡带's films: the games of the ten minutes between lessons, as pencil
 /// people in the corner of a schoolbook, moving as its pages are flipped.
 enum FlipGame: String, CaseIterable, Sendable {
     case jumpRope, shuttlecock
+}
+
+/// (12-16) 铜卡带's page as its films show it, in page units: the page is 160 by 96, its outer corner at the bottom
+/// right, and the film shows (78, 48) to (158, 96) of it (FlipBookPainter). The pencil people and the line they stand
+/// on are half a head higher and further in than they first were, clear of the edges of the pages under this one,
+/// which show at its foot and its outer edge; its corner is turned up a little.
+enum FlipPage {
+    /// What the film shows of the page.
+    static let shown = (left: 78.0, top: 48.0, right: 158.0, bottom: 96.0)
+    /// The line the people stand on (90.5 before).
+    static let ground = 89.82
+    /// Where each game's person stands (114 and 106 before).
+    static func standsAt(_ game: FlipGame) -> Double {
+        switch game {
+        case .jumpRope: return 118.79
+        case .shuttlecock: return 110.79
+        }
+    }
+    /// This page's foot and outer edge, then those of the two pages under it, each showing a little beyond the one
+    /// over it (the outer edge is followed by the edge of the rest of the book).
+    static let feet: [Double] = [93.4, 93.95, 94.5]
+    static let edges: [Double] = [155.54, 156.15, 156.77]
+    /// This page's corner, where the wind lifts its pages.
+    static var corner: (x: Double, y: Double) { (edges[0], feet[0]) }
+    /// Its corner turned up a little while no wind lifts it: the fold from its foot to its outer edge (how far from
+    /// the corner along each), and how far it stands up (0.5 on end; the wind lays it over, past 0.5).
+    static let restFold = (along: 5.8, up: 7.4)
+    static let restStand = 0.30
+    /// How far the wind folds the corner back along the foot and up the edge, at its most.
+    static let windFold = (along: 50.0, up: 38.0)
+    /// The page's number: the top right of its small print (12-16: set from the right, so that three figures
+    /// stay clear of the corner turned up as two do; it was set from 146 on the left), its size, the room three
+    /// figures take.
+    static let number = (right: 148.9, y: 90.4, size: 3.0, room: 5.0)
+    /// The fold of the top page's corner for the wind's level `w` on it (0 … 1): where it leaves the foot, where it
+    /// meets the outer edge, and how far the corner stands up or lies over. With no wind, the corner turned up at
+    /// rest; the wind takes over from it as it grows, without a jump.
+    static func fold(wind w: Double) -> (foot: (x: Double, y: Double), edge: (x: Double, y: Double), over: Double) {
+        let level = min(1, max(0, w))
+        let along = max(restFold.along, windFold.along * level), up = max(restFold.up, windFold.up * level)
+        let taken = max(restFold.along / windFold.along, restFold.up / windFold.up)
+        let laid = 0.58 + 0.3 * max(level, taken)
+        let over = level >= taken ? laid : restStand + (laid - restStand) * level / taken
+        return ((corner.x - along, corner.y), (corner.x, corner.y - up), over)
+    }
+}
+
+/// (12-16) 踢毽子's end: the tenth kick (the stroke that finishes the second 正) sends the shuttlecock high, over
+/// the type at the top of the page; it hangs there for two pages, comes down beside the tally, half a character
+/// clear of it, and becomes a dot of ink that stays to the film's end. Page units as FlipPage; film seconds.
+enum FlipKick {
+    /// One kick: up and down again.
+    static let period = 0.98
+    /// The tally: its first character's top left, a character's left and right edges and height, the step from one
+    /// character to the next (FlipBookPainter.tally).
+    static let tally = (x: 128.0, y: 64.0)
+    static let character = (left: -0.3, right: 3.7, height: 3.6, step: 5.2)
+    /// The kick that sends it high (from 0).
+    static let last = 9
+    static var high: Double { Double(last) * period }
+    /// Its flight in pages (twelve to a second): up, hanging at the top, over the type and down, soaking in.
+    static let rise = 8.0 / 12.0, hang = 2.0 / 12.0, glide = 5.0 / 12.0, soak = 2.0 / 12.0
+    static var topAt: Double { high + rise }
+    static var glideAt: Double { topAt + hang }
+    static var landAt: Double { glideAt + glide }
+    static var dotAt: Double { landAt + soak }
+    /// Where it leaves the foot (FlipBookPainter.shuttlecock's kick), the top of its flight (over the type's last
+    /// lines), and the point its glide bends round on the way down.
+    static var kickedFrom: (x: Double, y: Double) { (FlipPage.standsAt(.shuttlecock) + 5.2, FlipPage.ground - 5.0) }
+    static let top = (x: 124.5, y: 51.0)
+    static var bend: (x: Double, y: Double) { (landing.x + 0.5, top.y - 0.5) }
+    /// The ink dot's size.
+    static let dot = 0.62
+    /// Where it lands: beside the last 正, half a character clear of it, as high as its middle.
+    static var landing: (x: Double, y: Double) {
+        let characters = (last + 1 + 4) / 5
+        let right = tally.x + Double(characters - 1) * character.step + character.right
+        return (right + (character.right - character.left) / 2 + dot, tally.y + character.height / 2)
+    }
+    /// Strokes on the tally at `t`: one a kick, none after the high one.
+    static func strokes(at t: Double) -> Int { min(last, Int(max(0, t) / period)) + 1 }
+
+    enum Stage: Equatable { case rising, hanging, gliding, landed }
+    /// The shuttlecock from the high kick on: where it is, which way it is going (none while it hangs and once it
+    /// has landed), and how far it has become a dot (0 … 1).
+    struct Flight {
+        var x: Double, y: Double
+        var heading: (x: Double, y: Double)?
+        var stage: Stage
+        var ink: Double
+    }
+    /// nil before the high kick.
+    static func flight(at t: Double) -> Flight? {
+        guard t >= high else { return nil }
+        let from = kickedFrom
+        if t < topAt {
+            // up: as fast as it was kicked at first, slowing to the top
+            let u = (t - high) / rise
+            let x = from.x + (top.x - from.x) * u, y = from.y + (top.y - from.y) * (1 - (1 - u) * (1 - u))
+            return Flight(x: x, y: y, heading: unit(top.x - from.x, (top.y - from.y) * 2 * (1 - u)), stage: .rising, ink: 0)
+        }
+        if t < glideAt { return Flight(x: top.x, y: top.y, heading: nil, stage: .hanging, ink: 0) }
+        if t < landAt {
+            // over the type and down, slowly at first: round the bend to where it lands
+            let u = (t - glideAt) / glide
+            let v = u * u * (1.6 - 0.6 * u)
+            let p = curve(v), d = slope(v)
+            return Flight(x: p.x, y: p.y, heading: unit(d.x, d.y), stage: .gliding, ink: 0)
+        }
+        return Flight(x: landing.x, y: landing.y, heading: nil, stage: .landed, ink: min(1, (t - landAt) / soak))
+    }
+    /// The glide's path (0 … 1) and its direction there.
+    static func curve(_ v: Double) -> (x: Double, y: Double) {
+        let a = (1 - v) * (1 - v), b = 2 * v * (1 - v), c = v * v
+        return (a * top.x + b * bend.x + c * landing.x, a * top.y + b * bend.y + c * landing.y)
+    }
+    static func slope(_ v: Double) -> (x: Double, y: Double) {
+        (2 * (1 - v) * (bend.x - top.x) + 2 * v * (landing.x - bend.x), 2 * (1 - v) * (bend.y - top.y) + 2 * v * (landing.y - bend.y))
+    }
+    private static func unit(_ x: Double, _ y: Double) -> (x: Double, y: Double)? {
+        let length = (x * x + y * y).squareRoot()
+        return length > 1e-9 ? (x / length, y / length) : nil
+    }
+}
+
+/// (12-16) 跳绳's end: on the last turn the jumper is late and the rope catches a foot put forward; a stumble, then
+/// standing steady; the two handles taken together at one side and lowered, so the rope lies on the ground; the hands
+/// open and the handles drop; the rope settles in a ring a little askew beside the feet, just in front of the line
+/// they stand on, the handles together at its end, and stays so to the film's end. Film seconds; places from where
+/// the person stands (FlipPage.standsAt) on its line (FlipPage.ground), in page units.
+enum FlipSkip {
+    /// One turn of the rope (under the feet at its start).
+    static let period = 0.56
+    /// The turn whose start the rope catches the foot at (from 0), and how long before it the jump goes wrong.
+    static let caught = 16
+    static var catchAt: Double { Double(caught) * period }
+    static let late = 0.28
+    /// The moments of the end, seconds from the catch: caught (held two pages), stumbling forward, the balance
+    /// caught back, standing steady, the hands down, the hands opening, the handles on the ground (falling from the
+    /// hands as things fall, in about a third of a second), the rope lying in its ring.
+    static let keys: [Double] = [0, 0.10, 0.25, 0.42, 0.58, 0.86, 0.92, 1.22, 1.44]
+    static let lowered = 5, opened = 6, dropped = 7
+    static var restAt: Double { catchAt + keys[keys.count - 1] }
+    /// Where `t` is among the keys: the one before, the one after and how far from the first to the second
+    /// (nil before the catch; the last key, held, after it).
+    static func step(at t: Double) -> (from: Int, to: Int, u: Double)? {
+        guard t >= catchAt else { return nil }
+        let s = t - catchAt
+        for i in 0..<(keys.count - 1) where s < keys[i + 1] {
+            return (i, i + 1, (s - keys[i]) / (keys[i + 1] - keys[i]))
+        }
+        return (keys.count - 1, keys.count - 1, 0)
+    }
+    /// Standing at the end: the feet this far either side, each toe this long beyond its foot.
+    static let standing = 1.5, toe = 1.3
+    /// The rope lying at the end: its ring's middle, half its length and depth, its tilt (radians), how much
+    /// rounder it is in places and how much flatter its far side; the handles where they fell, the rope's end and
+    /// the outer end of each (the left hand's in front, at the ring's start; the right hand's behind, at its end).
+    typealias RingSize = (a: Double, b: Double, tilt: Double, wobble: Double, far: Double)
+    static let ringMiddle = (dx: 9.2, dy: 1.82)
+    static let ringSize: RingSize = (a: 4.8, b: 1.1, tilt: -0.05, wobble: 0.08, far: 0.85)
+    static let leftHandle = (end: (dx: 4.3, dy: 2.5), outer: (dx: 2.95, dy: 2.85))
+    static let rightHandle = (end: (dx: 4.5, dy: 1.2), outer: (dx: 3.1, dy: 1.0))
+    /// Points round a ring of rope lying on the ground, from its near side round by its far end to its far side,
+    /// leaving its end by the person open for the handles (from where the person stands).
+    static func ring(middle: (dx: Double, dy: Double), size: RingSize, count: Int) -> [(x: Double, y: Double)] {
+        (0..<count).map { j in
+            let angle = (145.0 - 310.0 * Double(j) / Double(max(1, count - 1))) * Double.pi / 180
+            let r = 1 + size.wobble * sin(2 * angle + 0.6)
+            let x = size.a * r * cos(angle), y = size.b * r * sin(angle) * (sin(angle) < 0 ? size.far : 1.0)
+            return (x: middle.dx + x * cos(size.tilt) - y * sin(size.tilt), y: middle.dy + x * sin(size.tilt) + y * cos(size.tilt))
+        }
+    }
+    /// The line drawn under the jumper, from where it stands (12-16: on to 16 on the right, from 13, for the rope
+    /// to lie on).
+    static let floor = (left: -13.0, right: 16.0)
+    /// How far the ring reaches (from where the person stands): across and down.
+    static var ringReach: (left: Double, right: Double, top: Double, bottom: Double) {
+        let points = ring(middle: ringMiddle, size: ringSize, count: 361)
+        let xs = points.map { $0.x }, ys = points.map { $0.y }
+        return (xs.min() ?? 0, xs.max() ?? 0, ys.min() ?? 0, ys.max() ?? 0)
+    }
 }
 
 /// The same numbers for the same seed on every device (SplitMix64).
@@ -2246,6 +2476,9 @@ struct GoldReelPlan: Equatable, Sendable {
     }
     /// How long one of a card's films plays before the next comes (seconds).
     static func seconds(_ cartridge: Cartridge) -> Double { cartridge == .bronze ? 12.0 : sceneSeconds }
+    /// (12-18) Where a card's last drawn film ends and its picture is held: before it would go dark (铜卡带's films go
+    /// into black over their last 0.8 s), both its games standing still by then (GoldReel.tick, GoldReelScreen).
+    static func holdAt(_ cartridge: Cartridge) -> Double { seconds(cartridge) - 1.4 }
     /// The numbers one game is drawn from.
     func random(for game: FlipGame) -> ReelRandom {
         let index = UInt64(FlipGame.allCases.firstIndex(of: game) ?? 0)
@@ -2312,6 +2545,16 @@ enum GoldFilm {
     /// first shot (dim behind the opening's words).
     static let held = "gold-film-end.jpg"
     static let opening = "gold-film-open.jpg"
+    /// (12-16) The last shot's small picture until the film has once been played to its end: the console still dark
+    /// in the hands, the thumb resting beside its power button (the film's frame at 54.3 s, framed as the strip's
+    /// last picture is), so that the strip does not give the ending away.
+    static let unlit = "gold-shot-9-dark.jpg"
+    /// (12-16) A shot's picture on the strip: the last one dark until the end has been seen, the held picture (its
+    /// screens lit) from then on; the others their own.
+    static func stripPicture(_ index: Int, seenEnd: Bool) -> String {
+        guard index >= shots.count - 1 else { return picture(index) }
+        return seenEnd ? held : unlit
+    }
     /// The camera on the last picture: its left, top and width on the film's
     /// sheet (1000 x 600 units; the picture is 1280 x 768).
     static let lastCamera = (x: 96.0, y: 58.0, width: 808.0)
@@ -2353,8 +2596,8 @@ extension GoldFilm {
         Clip(picture: "gold3_a", start: 14.0, end: 18.8, from: Window(x: 0, y: 0, w: 1000), to: Window(x: 70, y: 42, w: 860), fadeIn: 0.6, fadeOut: 0.25),
         Clip(picture: "gold3_b", start: 18.55, end: 21.6, from: Window(x: 70, y: 42, w: 860), to: Window(x: 85, y: 51, w: 830), fadeIn: 0.25, fadeOut: 0.6),
         Clip(picture: "gold4_a", start: 21.0, end: 27.6, from: Window(x: 80, y: 48, w: 840), to: Window(x: 30, y: 18, w: 940), fadeIn: 0.6, fadeOut: 0.6),
-        Clip(picture: "gold5_a", start: 27.0, end: 31.0, from: Window(x: 0, y: 0, w: 1000), to: Window(x: 30, y: 18, w: 940), fadeIn: 0.6, fadeOut: 1.0),
-        Clip(picture: "gold5_b", start: 30.0, end: 33.6, from: Window(x: 25, y: 15, w: 950), to: Window(x: 50, y: 30, w: 900), fadeIn: 1.0, fadeOut: 0.6),
+        Clip(picture: "gold5_a", start: 27.0, end: 31.0, from: Window(x: 0, y: 0, w: 1000), to: Window(x: 50, y: 30, w: 920), fadeIn: 0.6, fadeOut: 1.0),
+        Clip(picture: "gold5_b", start: 30.0, end: 33.6, from: Window(x: 45, y: 27, w: 925), to: Window(x: 90, y: 54, w: 880), fadeIn: 1.0, fadeOut: 0.6),
         Clip(picture: "gold6_a", start: 33.0, end: 36.6, from: Window(x: 60, y: 36, w: 880), to: Window(x: 85, y: 51, w: 830), fadeIn: 0.6, fadeOut: 0.4),
         Clip(picture: "gold6_b", start: 36.2, end: 39.9, from: Window(x: 85, y: 51, w: 830), to: Window(x: 100, y: 60, w: 800), fadeIn: 0.4, fadeOut: 0.9),
         Clip(picture: "gold7_a", start: 39.0, end: 45.8, from: Window(x: 0, y: 0, w: 1000), to: Window(x: 60, y: 36, w: 880), fadeIn: 0.9, fadeOut: 0.8),
@@ -2364,6 +2607,21 @@ extension GoldFilm {
         Clip(picture: "gold9_b", start: 56.0, end: 62.0, from: Window(x: 70, y: 42, w: 860), to: Window(x: 96, y: 58, w: 808), fadeIn: 0.35, fadeOut: 0.0),
     ]
     static func ease(_ x: Double) -> Double { let k = min(1, max(0, x)); return k * k * (3 - 2 * k) }
+    /// (12-15) Where a shot's own picture first stands alone, its first clip all come in over the one before: a shot
+    /// chosen on the strip plays from there, not through the last of the shot before it.
+    static func cleanStart(_ index: Int) -> Double {
+        let start = shots[min(max(index, 0), shots.count - 1)].start
+        guard let clip = clips.first(where: { abs($0.start - start) < 1e-6 }) else { return start }
+        return start + clip.fadeIn
+    }
+    /// (12-15) Straight after the opening its picture stays over the film while the film comes up out of black
+    /// (the films are all there by 1 s), going by `gone`: no dark moment between the opening and the film.
+    static let openingHold = (until: 1.0, gone: 1.3)
+    /// (12-16) Where the film tells how it ends: its last picture, the screens lit, comes in here (the switch clicks
+    /// on); a run of the film begun after it has not seen the ending come (ReelEndWatch). And where the film counts
+    /// as played out, as the reel holds its last picture from there.
+    static var endTold: Double { clips.last?.start ?? length }
+    static let endAt = length - 0.05
     /// The camera's window on the sheet at `t` (eased from its start to its end, as the film moves it).
     static func camera(_ clip: Clip, at t: Double) -> Window {
         let u = ease((t - clip.start) / (clip.end - clip.start))
@@ -2480,6 +2738,42 @@ extension GoldFilm {
         let dy = -rise * tau + 8 * sin(tau * 4 + phase)
         let alpha = ease(tau / 0.12) * (1 - ease((tau - 0.3) / (life - 0.3)))
         return (dx, dy, size, alpha)
+    }
+}
+
+/// (12-16) Whether a card's film has been played to its end (金卡带's strip keeps its last shot dark until then).
+/// The end counts when it comes while the film plays on, watched: from where the film was last put (begun, a shot
+/// chosen), no later than `from` (the moment that tells the ending), in the small steps of the reel's clock all the
+/// way. A jump or a seek starts the count again from where it lands, and so does a leap of the clock (the app away
+/// while the film did not stand still): a shot chosen near the end, or a clock that leapt there, does not count.
+struct ReelEndWatch: Equatable, Sendable {
+    /// A run must have begun here or before to count (seconds into the film).
+    let from: Double
+    /// Where the film counts as played out.
+    let end: Double
+    /// The longest step between two looks at the clock that still counts as playing on (the reel looks four times
+    /// a second).
+    static let longestStep = 3.0
+    /// Where the run watched began, and where it was at the last look (nil: none yet).
+    private(set) var start: Double?
+    private(set) var last: Double?
+    init(from: Double, end: Double) {
+        self.from = from
+        self.end = end
+    }
+    /// The film put somewhere (begun, a shot chosen, a seek): a new run from there.
+    mutating func put(at t: Double) {
+        start = t
+        last = t
+    }
+    /// A look at the film's clock while it plays: true when this run has now been played to the end.
+    mutating func saw(_ t: Double) -> Bool {
+        guard let start, let last, t >= last - 0.01, t - last <= Self.longestStep else {
+            put(at: t)
+            return false
+        }
+        self.last = max(last, t)
+        return t >= end && start <= from
     }
 }
 
@@ -3542,6 +3836,10 @@ struct PencilPiece: Codable, Identifiable, Equatable, Sendable {
     var postcode: String? = nil
     var stampScene: FrameScene? = nil
     var ownStamp: Bool? = nil
+    /// (12-22) Its middle on the taller lid (a phone's shut box, PencilArt.lidTall), a part of that lid's height, where
+    /// `y` cannot say it: in one of the two bands the lid as drawn does not have (PencilLidPlacement.tallSpot). Nil
+    /// anywhere else, and for what was put there before; it counts only while `y` is still that band's line.
+    var tallY: Double? = nil
     var art: PencilArt {
         switch kind {
         case .thing: return thing?.art ?? .letterA
@@ -3879,10 +4177,59 @@ enum PencilLayout {
         (.calendar, 366, 166, 0.05), (nil, 132, 336, -0.06),
     ]
     /// A middle kept on the lid (a part of its width and height).
+    private static let across = 0.05...0.95, down = 0.06...0.96
     static func clamp(_ x: Double, _ y: Double) -> (Double, Double) {
-        (min(0.95, max(0.05, x)), min(0.96, max(0.06, y)))
+        (min(across.upperBound, max(across.lowerBound, x)), min(down.upperBound, max(down.lowerBound, y)))
+    }
+    /// (12-22) Where a thing comes to lie whose middle a finger brings to `p` on a lid drawn `size` (points): there, or
+    /// as near as `clamp` keeps it. A thing is dragged by this too: it stops by the lid's edge with the finger past it,
+    /// and does not come back from there once let go of.
+    static func spot(_ p: CGPoint, on size: CGSize, tall: Bool) -> CGPoint {
+        let w = max(1, Double(size.width)), h = max(1, Double(size.height))
+        let top = PencilLidPlacement.drawnY(down.lowerBound, tall: tall), foot = PencilLidPlacement.drawnY(down.upperBound, tall: tall)
+        return CGPoint(x: min(across.upperBound, max(across.lowerBound, Double(p.x) / w)) * w, y: min(foot, max(top, Double(p.y) / h)) * h)
+    }
+    /// (12-22) How far a thing has come with a finger that has gone `way` since it came down, on a drag that begins `least`
+    /// points from there: it sets off from where it lies, not at once to where the finger has got, and has caught it up
+    /// four times that far on; from then on it is just under the finger.
+    static func followed(_ way: CGSize, from least: Double) -> CGSize {
+        let far = hypot(Double(way.width), Double(way.height)), caught = least * 4
+        guard far > 0, far < caught else { return way }
+        let part = max(0, far - least) * caught / (caught - least) / far
+        return CGSize(width: Double(way.width) * part, height: Double(way.height) * part)
     }
     static func clampScale(_ scale: Double) -> Double { min(1.6, max(0.6, scale)) }
+    /// (12-22) What of a thing takes a finger, across and down, at the least (points): a pencil's or the ZERO tag's
+    /// picture is thinner than a finger.
+    static let leastTouch = 44.0
+    /// (12-22) How far in from a lid's two sides a hand that holds the device reaches over it (points): a hold there
+    /// does not bring the box's styles.
+    static let handRoom = 26.0
+    /// (12-22) Whether a point is on a thing drawn `size` (points), turned, its middle at `at`.
+    static func covers(_ p: CGPoint, thing at: CGPoint, size: CGSize, turned: Double) -> Bool {
+        let dx = Double(p.x) - Double(at.x), dy = Double(p.y) - Double(at.y), c = cos(turned), s = sin(turned)
+        return abs(dx * c + dy * s) <= Double(size.width) / 2 && abs(dy * c - dx * s) <= Double(size.height) / 2
+    }
+    /// (12-22) Whether two fingers are round a thing drawn `size` (points), its middle at `at`: the middle between them,
+    /// as they came down, lies on it.
+    static func isRound(_ middle: CGPoint, thing at: CGPoint, size: CGSize) -> Bool {
+        let reach = max(leastTouch, min(Double(size.width), Double(size.height)) / 2)
+        return hypot(Double(middle.x) - Double(at.x), Double(middle.y) - Double(at.y)) < reach
+    }
+    /// (12-22) Which thing two fingers turn; nil, they are not two that turn one. `under`: what each came down on (nil,
+    /// the bare lid); `gone`: how far each has gone since (points); `round`: the thing they are round; `last`: the one
+    /// touched last; `apart`: how long after the first the second came down (seconds).
+    static func turned(under: (UUID?, UUID?), gone: (Double, Double), round: UUID?, last: UUID?, apart: Double) -> UUID? {
+        // one was there long before the other: it only rests there (a thumb holding the device, a palm)
+        guard apart <= 1.5 else { return nil }
+        // both on one thing: that one; each on a thing of its own: they carry the two
+        if let one = under.0, let other = under.1 { return one == other ? one : nil }
+        // the one on a thing goes, the other stays where it is, off it: a finger carrying the thing
+        if under.0 != nil, under.1 == nil, gone.0 >= 3, gone.1 < 3 { return nil }
+        if under.1 != nil, under.0 == nil, gone.1 >= 3, gone.0 < 3 { return nil }
+        // (round one, a finger may be on the one beside it)
+        return round ?? under.0 ?? under.1 ?? (apart <= 0.5 ? last : nil)
+    }
     /// Within four degrees of upright: upright.
     static func snapped(_ angle: Double) -> Double {
         var a = angle.truncatingRemainder(dividingBy: 2 * Double.pi)
@@ -3905,6 +4252,77 @@ enum PencilLayout {
             }
         }
         return best
+    }
+}
+
+/// (12-22) The fingers on a lid, and what the two that came down last have done since: two that turn a thing, or one
+/// that carries one while the other only rests there. SwiftUI's own two-finger gestures do not tell the two apart, and
+/// now and then never say that they are over (one finger lifted a moment before the other): what was dragged grew and
+/// turned, and so did whatever was touched after it.
+struct LidFingers<ID: Hashable> {
+    /// Since when it is down (seconds, by one clock); where it was as the last finger came down; where it is.
+    struct Finger: Equatable {
+        var since: Double
+        var from: CGPoint
+        var at: CGPoint
+        var gone: Double { hypot(Double(at.x) - Double(from.x), Double(at.y) - Double(from.y)) }
+    }
+    /// Two fingers, from where each was as the second came down: how much farther apart, how far round (radians, whole
+    /// turns counted), the middle between them then and how far it has gone.
+    struct Pair: Equatable {
+        var number: Int
+        var one: Finger
+        var other: Finger
+        var scale: Double
+        var angle: Double
+        var middle: CGPoint
+        var way: CGSize
+        var apart: Double { abs(other.since - one.since) }
+    }
+    private(set) var down: [ID: Finger] = [:]
+    private var two: (one: ID, other: ID)?
+    private var number = 0
+    private var heading = 0.0
+    private var angle = 0.0
+    /// A finger seen at `point`. One that has just come down makes a new pair with the one that came down before it;
+    /// `keep`: not while the two there are turning something.
+    mutating func touch(_ id: ID, at point: CGPoint, time: Double, keep: Bool = false) {
+        guard down[id] == nil else {
+            down[id]?.at = point
+            follow()
+            return
+        }
+        down[id] = Finger(since: time, from: point, at: point)
+        if keep, two != nil { return }
+        let last = down.sorted { $0.value.since < $1.value.since }.suffix(2).map(\.key)
+        guard last.count == 2 else { return }
+        two = (last[0], last[1])
+        number += 1
+        for id in last { if let at = down[id]?.at { down[id]?.from = at } }
+        angle = 0
+        heading = headingNow ?? 0
+    }
+    mutating func lift(_ id: ID) {
+        down[id] = nil
+        if let now = two, now.one == id || now.other == id { two = nil }
+    }
+    mutating func clear() { down = [:]; two = nil }
+    private var headingNow: Double? {
+        guard let two, let a = down[two.one]?.at, let b = down[two.other]?.at else { return nil }
+        return atan2(Double(b.y) - Double(a.y), Double(b.x) - Double(a.x))
+    }
+    private mutating func follow() {
+        guard let now = headingNow else { return }
+        angle += (now - heading).remainder(dividingBy: 2 * Double.pi)
+        heading = now
+    }
+    var pair: Pair? {
+        guard let two, let a = down[two.one], let b = down[two.other] else { return nil }
+        func span(_ p: CGPoint, _ q: CGPoint) -> Double { max(10, hypot(Double(p.x) - Double(q.x), Double(p.y) - Double(q.y))) }
+        func between(_ p: CGPoint, _ q: CGPoint) -> CGPoint { CGPoint(x: (p.x + q.x) / 2, y: (p.y + q.y) / 2) }
+        let middle = between(a.from, b.from), now = between(a.at, b.at)
+        return Pair(number: number, one: a, other: b, scale: span(a.at, b.at) / span(a.from, b.from), angle: angle,
+                    middle: middle, way: CGSize(width: now.x - middle.x, height: now.y - middle.y))
     }
 }
 
@@ -3939,6 +4357,20 @@ struct PencilLidPlacement: Equatable {
     static func keptY(_ drawn: Double, tall: Bool) -> Double {
         guard tall else { return drawn }
         return PencilBands.lidTall.unmap(drawn * PencilArt.lidTall.height) / PencilArt.lid.height
+    }
+    /// (12-22) Where a thing is drawn on the lid (a part of its height): on the taller one, in a band, where it was put
+    /// down there (PencilPiece.tallY). Only its `y` was kept, the band's top line, and the line is drawn at the band's
+    /// foot: a thing let go anywhere in a band (a third of the taller lid) went down to its foot, up to 139 points on
+    /// a phone. Moved on another lid since, `y` is no longer the band's line and says where it is, as before.
+    static func drawnY(of piece: PencilPiece, tall: Bool) -> Double {
+        if tall, let at = piece.tallY, abs(keptY(at, tall: true) - piece.y) < 1e-6 { return at }
+        return drawnY(piece.y, tall: tall)
+    }
+    /// What is kept in PencilPiece.tallY of a thing put down at `drawn` (a part of the lid's height as drawn here): the
+    /// place itself in a band of the taller lid; nil where `y` says it.
+    static func tallSpot(_ drawn: Double, tall: Bool) -> Double? {
+        guard tall, abs(drawnY(keptY(drawn, tall: true), tall: true) - drawn) > 1e-6 else { return nil }
+        return drawn
     }
 }
 
@@ -3980,6 +4412,18 @@ enum PencilDesk {
         let at = shown(piece.x, piece.y, turned: turned(size))
         return aside(CGPoint(x: at.0 * size.width, y: at.1 * size.height), of: box(in: size, style: style).rect, half: half(piece, on: size), on: size)
     }
+    /// (12-22) Where a thing comes to lie whose middle a finger brings to `p` on a desk this size (points): there, or as
+    /// near as it is kept (PencilLayout.clamp, turned with the desk), beside the shut box where the box lies. A thing is
+    /// dragged by this too: it went on under the box, which is drawn over it, and came out beside it once let go of.
+    static func spot(_ p: CGPoint, of piece: PencilPiece, on size: CGSize, style: PencilBoxStyle) -> CGPoint {
+        func held(_ q: CGPoint) -> CGPoint {
+            let at = kept(Double(q.x) / max(1, Double(size.width)), Double(q.y) / max(1, Double(size.height)), turned: turned(size))
+            let on = PencilLayout.clamp(at.0, at.1)
+            let back = shown(on.0, on.1, turned: turned(size))
+            return CGPoint(x: back.0 * Double(size.width), y: back.1 * Double(size.height))
+        }
+        return held(aside(held(p), of: box(in: size, style: style).rect, half: half(piece, on: size), on: size))
+    }
     /// Half a thing's size on a desk this size, as it is turned (points).
     static func half(_ piece: PencilPiece, on size: CGSize) -> CGSize {
         let u = unit(size), w = Double(piece.art.size.width) * u * piece.scale, h = Double(piece.art.size.height) * u * piece.scale
@@ -4006,6 +4450,32 @@ enum PencilDesk {
         if let best = ways.filter({ $0.room }).map({ $0.at }).min(by: { far($0) < far($1) }) { return best }
         let out = ways.map { CGPoint(x: min(max(Double($0.at.x), 0), wide), y: min(max(Double($0.at.y), 0), high)) }.filter { !box.contains($0) }
         return out.min(by: { far($0) < far($1) }) ?? p
+    }
+    /// (12-18) Something shown over the desk's things (a thing's menu, `size` big, its middle at `center`) out from
+    /// under the shut box, which is drawn over them: moved the shortest way up, down, left or right of the box, where
+    /// the desk has room for all of it (`gap` clear of the box and of the desk's edges). Not under the box: where it
+    /// is. No way with room: where it is.
+    static func clear(_ center: CGPoint, size: CGSize, of box: CGRect, on desk: CGSize, gap: Double = 8) -> CGPoint {
+        let w = Double(size.width) / 2, h = Double(size.height) / 2, x = Double(center.x), y = Double(center.y)
+        guard CGRect(x: x - w, y: y - h, width: 2 * w, height: 2 * h).intersects(box) else { return center }
+        let ways = [CGPoint(x: x, y: Double(box.minY) - gap - h), CGPoint(x: x, y: Double(box.maxY) + gap + h),
+                    CGPoint(x: Double(box.minX) - gap - w, y: y), CGPoint(x: Double(box.maxX) + gap + w, y: y)]
+        func fits(_ p: CGPoint) -> Bool {
+            Double(p.x) - w >= gap && Double(p.x) + w <= Double(desk.width) - gap
+                && Double(p.y) - h >= gap && Double(p.y) + h <= Double(desk.height) - gap
+        }
+        func far(_ p: CGPoint) -> Double { hypot(Double(p.x) - x, Double(p.y) - y) }
+        return ways.filter(fits).min(by: { far($0) < far($1) }) ?? center
+    }
+    /// (12-18) The part of a desk this size the shut box leaves whole, for what is shown over all of the desk's things
+    /// (a thing seen close, its picture being changed): the biggest of the four bands round the box.
+    static func clearRoom(in size: CGSize, box: CGRect) -> CGRect {
+        let w = Double(size.width), h = Double(size.height)
+        let bands = [CGRect(x: 0, y: 0, width: w, height: max(0, Double(box.minY))),
+                     CGRect(x: 0, y: Double(box.maxY), width: w, height: max(0, h - Double(box.maxY))),
+                     CGRect(x: 0, y: 0, width: max(0, Double(box.minX)), height: h),
+                     CGRect(x: Double(box.maxX), y: 0, width: max(0, w - Double(box.maxX)), height: h)]
+        return bands.max(by: { $0.width * $0.height < $1.width * $1.height }) ?? CGRect(origin: .zero, size: size)
     }
     /// The box's spot on a desk this size (points).
     static func spot(in size: CGSize, style: PencilBoxStyle = .tin) -> CGRect {
@@ -5037,4 +5507,584 @@ enum OnceHint {
     static func forgetAll(in defaults: UserDefaults = .standard) {
         for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) { defaults.removeObject(forKey: key) }
     }
+}
+
+// MARK: - 冰格's own things (round 34, the next version)
+
+// The ice tray keeps the pencil box's things (the same slots, the same ways of coming, the same store), each drawn
+// as an ice tray's: a milk ice pop for the lollipop, a snow globe for the music box, a hot-water bottle for the
+// telephone. The letters, the calendar and the ZERO tag are the same in every box. What is drawn, said and done in
+// a box of a kind is chosen by BoxKind (PencilThing.art(in:) and the others, in BoxKind.swift); here, only what the
+// ice tray's things are.
+
+extension PencilArt {
+    /// 冰格's things, drawn in the same coloured pencil (things_ice.js), each by the thing whose slot it takes.
+    static let ice: [PencilThing: PencilArt] = [
+        .flowerStamp: PencilArt("icetray-flower-stamp", 69.38, 67.5, 2.8, 3.5),
+        .lollipop: PencilArt("icetray-lollipop", 62.92, 120.21, 3.3, 4.1),
+        .musicBox: PencilArt("icetray-music-box", 75.21, 92.29, 3.3, 4.2),
+        .bicycle: PencilArt("icetray-bicycle", 90.83, 76.46, 2.9, 3.7),
+        .schoolBag: PencilArt("icetray-school-bag", 70.42, 67.29, 1.8, 2.3),
+        .ginkgoLeaf: PencilArt("icetray-ginkgo-leaf", 41.88, 95.0, 2.4, 3.0),
+        .shuttlecock: PencilArt("icetray-shuttlecock", 60.83, 83.96, 2.4, 3.1),
+        .pinwheel: PencilArt("icetray-pinwheel", 93.33, 90.62, 3.6, 4.6),
+        .rubberBall: PencilArt("icetray-rubber-ball", 68.33, 64.58, 3.1, 3.9),
+        .spinningTop: PencilArt("icetray-spinning-top", 74.17, 82.29, 3.0, 3.8),
+        .tinFrog: PencilArt("icetray-tin-frog", 86.67, 95.21, 3.3, 4.1),
+        .skippingRope: PencilArt("icetray-skipping-rope", 80.83, 75.83, 2.3, 2.9),
+        .marbleJar: PencilArt("icetray-marble-jar", 35.83, 87.5, 2.4, 3.0),
+        .tinPencilBox: PencilArt("icetray-tin-pencil-box", 88.75, 59.17, 2.5, 3.2),
+        .pencilStub: PencilArt("icetray-pencil-stub", 32.29, 104.58, 2.0, 2.6),
+        .thermos: PencilArt("icetray-thermos", 100.0, 88.33, 3.6, 4.5),
+        .enamelMug: PencilArt("icetray-enamel-mug", 72.29, 40.42, 2.0, 2.5),
+        .sodaBottle: PencilArt("icetray-soda-bottle", 41.67, 101.04, 3.1, 3.9),
+        .biscuitTin: PencilArt("icetray-biscuit-tin", 77.08, 68.33, 3.1, 3.9),
+        .exerciseBook: PencilArt("icetray-exercise-book", 69.58, 78.12, 1.7, 2.1),
+        .inkBottle: PencilArt("icetray-ink-bottle", 58.54, 73.75, 3.2, 4.0),
+        .abacus: PencilArt("icetray-abacus", 39.58, 89.58, 1.6, 2.1),
+        .rotaryPhone: PencilArt("icetray-rotary-phone", 70.0, 96.46, 2.8, 3.5),
+    ]
+}
+
+extension PencilThing {
+    /// 冰格's thing in this slot: its name (nil: the same in every box).
+    var iceTitle: String? {
+        switch self {
+        case .letterA, .letterO, .letterE, .calendar, .zeroTag: return nil
+        case .flowerStamp: return String(localized: "冻在冰里的小红花")
+        case .lollipop: return String(localized: "老冰棍")
+        case .musicBox: return String(localized: "雪花水晶球")
+        case .bicycle: return String(localized: "冰车")
+        case .schoolBag: return String(localized: "连指手套")
+        case .ginkgoLeaf: return String(localized: "冰溜子")
+        case .shuttlecock: return String(localized: "小雪人")
+        case .pinwheel: return String(localized: "冰灯")
+        case .rubberBall: return String(localized: "雪球")
+        case .spinningTop: return String(localized: "冰尜")
+        case .tinFrog: return String(localized: "发条企鹅")
+        case .skippingRope: return String(localized: "冰鞋")
+        case .marbleJar: return String(localized: "冰糖葫芦")
+        case .tinPencilBox: return String(localized: "小冰格")
+        case .pencilStub: return String(localized: "「再来一根」冰棍棍儿")
+        case .thermos: return String(localized: "冰棍箱")
+        case .enamelMug: return String(localized: "冰镇西瓜")
+        case .sodaBottle: return String(localized: "冰镇汽水")
+        case .biscuitTin: return String(localized: "冰砖")
+        case .exerciseBook: return String(localized: "寒假作业")
+        case .inkBottle: return String(localized: "冻住的墨水瓶")
+        case .abacus: return String(localized: "温度计")
+        case .rotaryPhone: return String(localized: "热水袋")
+        }
+    }
+    /// What it is, or does (its card, held long). Those that open something elsewhere still say so.
+    var iceUse: String? {
+        switch self {
+        case .letterA, .letterO, .letterE, .calendar, .zeroTag: return nil
+        case .flowerStamp: return String(localized: "游戏笔记里也能用它盖小红花。")
+        case .lollipop: return String(localized: "有了它，相册编辑里也能贴贴画。")
+        case .musicBox: return String(localized: "在盖板上点一下，里面飘雪，放片子里那段小曲。")
+        case .bicycle: return String(localized: "两根铁签子一撑，在冰面上滑得飞快。")
+        case .schoolBag: return String(localized: "一根绳穿着挂在脖子上，丢不了。")
+        case .ginkgoLeaf: return String(localized: "房檐底下掰下来的，举起来像一把剑。")
+        case .shuttlecock: return String(localized: "胡萝卜鼻子，围一条红围巾。")
+        case .pinwheel: return String(localized: "冰罩子里点一根蜡烛，晚上亮堂堂的。")
+        case .rubberBall: return String(localized: "攥得紧紧的，扔出去不会散。")
+        case .spinningTop: return String(localized: "在冰上抽一鞭子，转好久。")
+        case .tinFrog: return String(localized: "上紧发条，一摇一摆往前走。")
+        case .skippingRope: return String(localized: "冰刀磨得亮亮的，鞋带要系紧。")
+        case .marbleJar: return String(localized: "一串五颗，裹着一层糖壳，咬下去嘎嘣脆。")
+        case .tinPencilBox: return String(localized: "冰格里的小冰格。")
+        case .pencilStub: return String(localized: "吃到最后看见这几个字，能再换一根。")
+        case .thermos: return String(localized: "盖着小棉被，冰棍不化。")
+        case .enamelMug: return String(localized: "在井水里泡了一下午，切开凉丝丝的。")
+        case .sodaBottle: return String(localized: "橘子味的，瓶子外面挂着水珠。")
+        case .biscuitTin: return String(localized: "一整块，用勺子挖着吃。")
+        case .exerciseBook: return String(localized: "每年都拖到开学前几天才写完。")
+        case .inkBottle: return String(localized: "教室里太冷，墨水冻上了，要先焐一焐。")
+        case .abacus: return String(localized: "红线缩到零下了，外面真冷。")
+        case .rotaryPhone: return String(localized: "灌上热水，套着毛线套，抱着不烫手。")
+        }
+    }
+}
+
+/// The moments of 冰格's things' plays (seconds from the touch): what moves and what is heard keep to them.
+enum IcePlayTimes {
+    /// 雪花水晶球: how long the snow in it takes to settle (the globe itself is shaken for the first second).
+    static let snow = 2.6
+    static let shaken = 1.0
+    /// 雪球: off the lid and down twice, the second time lower; it squashes each time it lands.
+    static let snowball = [0.0, 0.3, 0.5]
+    static let snowballHeights = [12.0, 4]
+    /// 小冰格: the cubes in it knocking about.
+    static let clinks = [0.0, 0.05, 0.1, 0.16, 0.22, 0.3]
+    /// 冰鞋: out along the ice by this moment, back by this.
+    static let glide = (out: 0.32, back: 0.66)
+    /// 「再来一根」冰棍棍儿: up and round once, down again at this moment.
+    static let flipDown = 0.5
+    /// 冻住的墨水瓶 and 温度计: shivers a second.
+    static let shiverHz = 16.0
+}
+
+extension PencilPlay {
+    /// What 冰格's things do touched (nil: a little hop, as any thing without a play of its own). The first things
+    /// keep still as the pencil box's do, but for the snow globe: shaken, the snow in it whirls up and settles.
+    static let ice: [PencilThing: PencilPlay] = {
+        typealias IT = IcePlayTimes
+        return [
+            // shaken on its foot; the snow inside is drawn by IceSnowGlobe for as long as the play
+            .musicBox: PencilPlay(sound: .chime, length: IT.snow, pivot: CGPoint(x: 37.6, y: 83.55)) { t in
+                var pose = PencilPose()
+                let shaking = t < IT.shaken ? M.settle(t, IT.shaken, fade: 0.3) : 0
+                pose.whole.angle = 0.12 * M.swing(t, hz: 3.4, decay: 3) * shaking
+                return pose
+            },
+            // nudged, the snowman rocks on its round bottom
+            .shuttlecock: PencilPlay(sound: .snowCrunch, length: 0.9, pivot: CGPoint(x: 30.41, y: 76.68)) { t in
+                var pose = PencilPose()
+                pose.whole.angle = 0.14 * M.swing(t, hz: 3.0, decay: 3.2) * M.settle(t, 0.9)
+                return pose
+            },
+            // the lantern trembles a little in its shell of ice
+            .pinwheel: PencilPlay(sound: .iceClink, length: 0.6, pivot: CGPoint(x: 46.66, y: 80.81)) { t in
+                let s = M.settle(t, 0.6)
+                var pose = PencilPose()
+                pose.whole.x = 1.4 * M.swing(t, hz: 12, decay: 6) * s
+                pose.whole.angle = 0.02 * M.swing(t, hz: 12, decay: 6, phase: 1) * s
+                return pose
+            },
+            // dropped, the snowball bounces twice, low, flattening as it lands
+            .rubberBall: PencilPlay(sound: .snowCrunch, length: 0.7, pivot: CGPoint(x: 34.16, y: 56.44)) { t in
+                var pose = PencilPose()
+                var up = 0.0
+                var flat = 0.0
+                for (index, height) in IT.snowballHeights.enumerated() {
+                    up += M.hop(t, IT.snowball[index], IT.snowball[index + 1], height)
+                    flat += (0.2 - 0.08 * Double(index)) * M.bump(t, at: IT.snowball[index + 1] + 0.01, width: 0.1)
+                }
+                pose.whole.y = -up
+                pose.whole.sy = 1 - flat
+                pose.whole.sx = 1 + flat * 0.8
+                return pose
+            },
+            // whipped on the ice: it leans and goes round on its point, steadying (as the pencil box's top does)
+            .spinningTop: PencilPlay(sound: .topSpin, length: 1.3, pivot: CGPoint(x: 37.09, y: 73.94)) { t in
+                let s = M.settle(t, 1.3, fade: 0.25)
+                var pose = PencilPose()
+                pose.whole.angle = 0.2 * M.swing(t, hz: 2.4, decay: 1.6) * s
+                let round: Double = sin(2 * Double.pi * 1.2 * t) * exp(-1.6 * t)
+                let shimmer: Double = (0.5 + 0.5 * sin(2 * Double.pi * 14 * t)) * exp(-1.2 * t)
+                pose.whole.x = 3.2 * round * s
+                pose.whole.sx = 1 - 0.035 * shimmer * s
+                return pose
+            },
+            // wound up, the penguin waddles: a rock and a step each way, out a little and back
+            .tinFrog: PencilPlay(sound: .tinFrog, length: 0.8, pivot: CGPoint(x: 43.34, y: 86.06)) { t in
+                let s = M.settle(t, 0.8)
+                var pose = PencilPose()
+                let step: Double = sin(2 * Double.pi * 3.2 * t)
+                pose.whole.angle = 0.12 * step * s
+                pose.whole.y = -2.2 * abs(step) * s
+                pose.whole.x = 4 * sin(Double.pi * min(1, t / 0.8)) * s
+                return pose
+            },
+            // pushed off: out along the ice and back
+            .skippingRope: PencilPlay(sound: .skateGlide, length: 0.75, pivot: CGPoint(x: 40.41, y: 68.77)) { t in
+                var pose = PencilPose()
+                let out = M.ease(t, 0, IT.glide.out) * (1 - M.ease(t, IT.glide.out, IT.glide.back))
+                pose.whole.x = 9 * out
+                pose.whole.angle = -0.04 * out
+                return pose
+            },
+            // waved like the stick it is on; the sugar on the haws clinks
+            .marbleJar: PencilPlay(sound: .iceClink, length: 0.75, pivot: CGPoint(x: 17.91, y: 80.65)) { t in
+                var pose = PencilPose()
+                pose.whole.angle = 0.12 * M.swing(t, hz: 3.4, decay: 3.4) * M.settle(t, 0.75)
+                return pose
+            },
+            // shaken from side to side, its cubes knocking about
+            .tinPencilBox: PencilPlay(sound: .iceClink, length: 0.5, pivot: CGPoint(x: 44.38, y: 29.59)) { t in
+                let s = M.settle(t, 0.5)
+                var pose = PencilPose()
+                pose.whole.x = 3 * M.swing(t, hz: 11, decay: 5.5) * s
+                pose.whole.angle = 0.03 * M.swing(t, hz: 11, decay: 5.5, phase: 1) * s
+                return pose
+            },
+            // flipped: up, round once, and down again
+            .pencilStub: PencilPlay(sound: .star, length: 0.62, pivot: CGPoint(x: 16.14, y: 52.29)) { t in
+                var pose = PencilPose()
+                pose.whole.y = -M.hop(t, 0, IT.flipDown, 18)
+                pose.whole.angle = 2 * Double.pi * M.ease(t, 0.02, IT.flipDown)
+                return pose
+            },
+            // its lid lifts under the quilt and drops back (it hops a little), twice
+            .thermos: PencilPlay(sound: .tinLid, length: 0.55, pivot: CGPoint(x: 50.0, y: 78.97)) { t in
+                var pose = PencilPose()
+                pose.whole.y = -0.6 * M.hops(t, T.tinLid)
+                pose.whole.sy = 1 - 0.04 * M.bump(t, at: T.tinLid[0].to + 0.01, width: 0.08)
+                return pose
+            },
+            // knocked, the watermelon rocks on its rind
+            .enamelMug: PencilPlay(sound: .keyRubber, length: 0.9, pivot: CGPoint(x: 36.15, y: 34.16)) { t in
+                var pose = PencilPose()
+                pose.whole.angle = 0.13 * M.swing(t, hz: 3.6, decay: 3.6) * M.settle(t, 0.9)
+                return pose
+            },
+            // shaken up and down; the fizz rises (as the pencil box's bottle)
+            .sodaBottle: PencilPlay(sound: .sodaFizz, length: 0.8, pivot: CGPoint(x: 20.83, y: 91.61)) { t in
+                let s = M.settle(t, 0.8)
+                var pose = PencilPose()
+                pose.whole.y = 2.6 * M.swing(t, hz: 9, decay: 6) * s
+                pose.whole.angle = 0.025 * M.swing(t, hz: 9, decay: 6, phase: 0.7) * s
+                return pose
+            },
+            // pressed, the brick gives a little and comes back
+            .biscuitTin: PencilPlay(sound: .keyRubber, length: 0.42, pivot: CGPoint(x: 38.54, y: 59.36)) { t in
+                var pose = PencilPose()
+                let pressed = M.bump(t, at: 0.08, width: 0.16)
+                pose.whole.sy = 1 - 0.06 * pressed
+                pose.whole.sx = 1 + 0.03 * pressed
+                return pose
+            },
+            // flicked through: the book hops and comes down flat on the lid
+            .exerciseBook: PencilPlay(sound: .pageFlip, length: 0.6, pivot: CGPoint(x: 34.79, y: 71.86)) { t in
+                var pose = PencilPose()
+                let down = PencilPlayTimes.cover.shut - 0.01
+                pose.whole.y = -M.hop(t, 0.12, down, 6)
+                pose.whole.angle = 0.05 * sin(Double.pi * M.ease(t, 0.12, down))
+                return pose
+            },
+            // the ink is frozen in it: the bottle only shivers
+            .inkBottle: PencilPlay(sound: .iceClink, length: 0.5, pivot: CGPoint(x: 29.27, y: 65.22)) { t in
+                var pose = PencilPose()
+                pose.whole.x = 1.2 * sin(2 * Double.pi * IT.shiverHz * t) * exp(-5 * t) * M.settle(t, 0.5)
+                return pose
+            },
+            // the thermometer shivers: it is cold out
+            .abacus: PencilPlay(sound: .iceClink, length: 0.5, pivot: CGPoint(x: 19.79, y: 83.54)) { t in
+                let s = M.settle(t, 0.5) * exp(-4 * t)
+                var pose = PencilPose()
+                pose.whole.x = 1.0 * sin(2 * Double.pi * IT.shiverHz * t) * s
+                pose.whole.angle = 0.02 * sin(2 * Double.pi * IT.shiverHz * t + 1) * s
+                return pose
+            },
+            // squeezed, the hot-water bottle bulges and the water in it sloshes
+            .rotaryPhone: PencilPlay(sound: .inkGlug, length: 0.85, pivot: CGPoint(x: 35.0, y: 88.33)) { t in
+                var pose = PencilPose()
+                let slosh = M.swing(t, hz: T.inkHz, decay: 3.4) * M.settle(t, 0.85)
+                pose.whole.sx = 1 + 0.05 * slosh
+                pose.whole.sy = 1 - 0.05 * slosh
+                pose.whole.angle = 0.03 * slosh
+                return pose
+            },
+        ]
+    }()
+}
+
+/// The snow globe's glass, in its picture's points: what IceSnowGlobe lets the snow fall in.
+enum IceSnowGlobe {
+    static let middle = CGPoint(x: 37.5, y: 37.92)
+    static let radius = 25.6
+    /// The snow lying at the bottom of the glass, where the falling snow ends.
+    static let ground = 47.5
+    /// A flake at `t` seconds into the play (none before it or once it has settled): its place and how much of it
+    /// shows. They whirl up off the ground first, then drift down, swaying, and fade as they reach it.
+    static func flake(_ index: Int, at t: Double) -> (point: CGPoint, alpha: Double, size: Double)? {
+        guard t >= 0, t < IcePlayTimes.snow else { return nil }
+        var random = ReelRandom(seed: UInt64(index) &* 0x9E37_79B9 &+ 17)
+        let x0 = middle.x + (random.unit() - 0.5) * radius * 1.2
+        let top = middle.y - radius * (0.3 + 0.4 * random.unit())
+        let speed = 7 + 7 * random.unit()
+        let phase = random.unit() * 6.28
+        let size = 0.8 + 0.7 * random.unit()
+        let rise = min(1, t / 0.45)
+        let fallen = max(0, t - 0.45) * speed
+        let y = ground - (ground - top) * sin(rise * Double.pi / 2) + fallen
+        guard y <= ground + 1 else { return nil }
+        let x = x0 + 2.2 * sin(t * 2.1 + phase) * rise
+        let near = max(0, min(1, (ground + 1 - y) / 4))
+        let fading = max(0, min(1, (IcePlayTimes.snow - t) / 0.5))
+        return (CGPoint(x: x, y: y), min(1, t / 0.12) * near * fading, size)
+    }
+    static let flakes = 22
+}
+
+// MARK: - 蛋盒's own things (round 34, the next version)
+
+// The egg carton keeps the pencil box's things too (the same slots, the same ways of coming, the same store), each
+// drawn as something a child keeps in an empty egg carton: a fruit sweet for the lollipop, a music box's works for
+// the music box, a little sea shell for the telephone. The letters, the calendar and the ZERO tag are the same in
+// every box. What is drawn, said and done in a box of a kind is chosen by BoxKind (PencilThing.art(in:) and the
+// others, in BoxKind.swift); here, only what the egg carton's things are.
+
+extension PencilArt {
+    /// 蛋盒's things, drawn in the same coloured pencil (things_egg2.js), each by the thing whose slot it takes: its
+    /// picture about as long as the pencil box's thing there, so that it takes the same room on the lid.
+    static let egg: [PencilThing: PencilArt] = [
+        .flowerStamp: PencilArt("eggcarton-flower-stamp", 77.71, 77.71, 1.6, 2.0),
+        .lollipop: PencilArt("eggcarton-lollipop", 102.92, 58.12, 3.0, 3.7),
+        .musicBox: PencilArt("eggcarton-music-box", 100.21, 73.12, 3.5, 4.4),
+        .bicycle: PencilArt("eggcarton-bicycle", 70.21, 93.54, 3.6, 4.5),
+        .schoolBag: PencilArt("eggcarton-school-bag", 83.54, 62.92, 2.8, 3.5),
+        .ginkgoLeaf: PencilArt("eggcarton-ginkgo-leaf", 66.88, 91.25, 3.4, 4.2),
+        .shuttlecock: PencilArt("eggcarton-shuttlecock", 39.79, 84.79, 1.2, 1.5),
+        .pinwheel: PencilArt("eggcarton-pinwheel", 91.04, 73.96, 2.9, 3.6),
+        .rubberBall: PencilArt("eggcarton-rubber-ball", 70.62, 70.62, 4.0, 5.0),
+        .spinningTop: PencilArt("eggcarton-spinning-top", 67.08, 70.0, 3.4, 4.3),
+        .tinFrog: PencilArt("eggcarton-tin-frog", 88.33, 72.08, 3.0, 3.7),
+        .skippingRope: PencilArt("eggcarton-skipping-rope", 80.83, 58.96, 1.6, 2.0),
+        .marbleJar: PencilArt("eggcarton-marble-jar", 80.21, 73.33, 3.5, 4.3),
+        .tinPencilBox: PencilArt("eggcarton-tin-pencil-box", 86.25, 89.79, 3.5, 4.3),
+        .pencilStub: PencilArt("eggcarton-pencil-stub", 85.62, 53.75, 2.4, 3.0),
+        .thermos: PencilArt("eggcarton-thermos", 81.88, 91.88, 3.8, 4.7),
+        .enamelMug: PencilArt("eggcarton-enamel-mug", 61.25, 69.58, 3.2, 4.0),
+        .sodaBottle: PencilArt("eggcarton-soda-bottle", 65.62, 65.83, 1.9, 2.4),
+        .biscuitTin: PencilArt("eggcarton-biscuit-tin", 79.58, 77.5, 1.9, 2.4),
+        .exerciseBook: PencilArt("eggcarton-exercise-book", 63.96, 80.42, 2.2, 2.8),
+        .inkBottle: PencilArt("eggcarton-ink-bottle", 43.75, 74.79, 3.1, 3.9),
+        .abacus: PencilArt("eggcarton-abacus", 58.96, 93.12, 3.5, 4.3),
+        .rotaryPhone: PencilArt("eggcarton-rotary-phone", 68.96, 97.29, 3.5, 4.3),
+    ]
+}
+
+extension PencilThing {
+    /// 蛋盒's thing in this slot: its name (nil: the same in every box).
+    var eggTitle: String? {
+        switch self {
+        case .letterA, .letterO, .letterE, .calendar, .zeroTag: return nil
+        case .flowerStamp: return String(localized: "小红花贴纸")
+        case .lollipop: return String(localized: "水果糖")
+        case .musicBox: return String(localized: "八音盒机芯")
+        case .bicycle: return String(localized: "小铃铛")
+        case .schoolBag: return String(localized: "香橡皮")
+        case .ginkgoLeaf: return String(localized: "橡子")
+        case .shuttlecock: return String(localized: "彩色羽毛")
+        case .pinwheel: return String(localized: "千纸鹤")
+        case .rubberBall: return String(localized: "弹力球")
+        case .spinningTop: return String(localized: "木骰子")
+        case .tinFrog: return String(localized: "折纸青蛙")
+        case .skippingRope: return String(localized: "跳皮筋")
+        case .marbleJar: return String(localized: "三颗玻璃弹珠")
+        case .tinPencilBox: return String(localized: "抽绳小布袋")
+        case .pencilStub: return String(localized: "粉笔头")
+        case .thermos: return String(localized: "线轴")
+        case .enamelMug: return String(localized: "顶针")
+        case .sodaBottle: return String(localized: "汽水瓶盖")
+        case .biscuitTin: return String(localized: "纽扣")
+        case .exerciseBook: return String(localized: "小本子")
+        case .inkBottle: return String(localized: "一小瓶亮片")
+        case .abacus: return String(localized: "松果")
+        case .rotaryPhone: return String(localized: "小海螺")
+        }
+    }
+    /// What it is, or does (its card, held long). Those that open something elsewhere still say so.
+    var eggUse: String? {
+        switch self {
+        case .letterA, .letterO, .letterE, .calendar, .zeroTag: return nil
+        case .flowerStamp: return String(localized: "有了它，游戏笔记里也能盖小红花。")
+        case .lollipop: return String(localized: "有了它，相册编辑里也能贴贴画。")
+        case .musicBox: return String(localized: "在盒盖上点一下，放片子里那段小曲。")
+        case .bicycle: return String(localized: "系在书包上，一走路就叮当响。")
+        case .schoolBag: return String(localized: "草莓味的，舍不得用，只拿出来闻一闻。")
+        case .ginkgoLeaf: return String(localized: "树底下捡的，戴着一顶小帽子。")
+        case .shuttlecock: return String(localized: "不知道是哪只鸟掉的，夹在书里当书签。")
+        case .pinwheel: return String(localized: "手工课上折的，尾巴一拉，翅膀会动。")
+        case .rubberBall: return String(localized: "往地上一摔，能蹦得比人还高。")
+        case .spinningTop: return String(localized: "下飞行棋用的，掷到六才能起飞。")
+        case .tinFrog: return String(localized: "按一下屁股，往前跳一下。")
+        case .skippingRope: return String(localized: "课间两个人撑着，一个人跳。")
+        case .marbleJar: return String(localized: "里面有彩色的花瓣，对着太阳看最好看。")
+        case .tinPencilBox: return String(localized: "口一抽就紧，里面的宝贝掉不出来。")
+        case .pencilStub: return String(localized: "老师用剩的，在地上画格子跳房子。")
+        case .thermos: return String(localized: "妈妈针线盒里的，一卷红线。")
+        case .enamelMug: return String(localized: "套在手指上缝被子用，上面全是小坑。")
+        case .sodaBottle: return String(localized: "攒了好多个，比谁的多。")
+        case .biscuitTin: return String(localized: "衣服上掉下来的，颜色大小都不一样。")
+        case .exerciseBook: return String(localized: "巴掌大的小本子，记着同学家的电话。")
+        case .inkBottle: return String(localized: "做贺卡用的，撒一点就闪闪发亮。")
+        case .abacus: return String(localized: "秋游捡回来的，鳞片一片一片张开了。")
+        case .rotaryPhone: return String(localized: "贴在耳朵上，能听见海的声音。")
+        }
+    }
+}
+
+extension PencilPlay {
+    /// What 蛋盒's things do touched (nil: a little hop, as any thing without a play of its own): the sticker and
+    /// the sweet keep still; the others move as what they are, each to one of the box's sounds, in its time.
+    static let egg: [PencilThing: PencilPlay] = {
+        typealias IT = IcePlayTimes
+        return [
+            // its handle turned: the works tremble while the comb is plucked (the tune itself is the lid's to play)
+            .musicBox: PencilPlay(sound: .chime, length: IT.shaken, pivot: CGPoint(x: 50.1, y: 63.31)) { t in
+                let shaking = M.settle(t, IT.shaken, fade: 0.3)
+                var pose = PencilPose()
+                pose.whole.angle = 0.035 * M.swing(t, hz: 6, decay: 1.2) * shaking
+                pose.whole.y = 0.6 * M.swing(t, hz: 12, decay: 1.5, phase: 1) * shaking
+                return pose
+            },
+            // flicked, the bell swings on its loop and rings
+            .bicycle: PencilPlay(sound: .star, length: 0.62, pivot: CGPoint(x: 35.1, y: 9.77)) { t in
+                var pose = PencilPose()
+                pose.whole.angle = 0.24 * M.swing(t, hz: 5.5, decay: 4.5) * M.settle(t, 0.62)
+                return pose
+            },
+            // pressed, the eraser gives a little and comes back
+            .schoolBag: PencilPlay(sound: .keyRubber, length: 0.42, pivot: CGPoint(x: 41.77, y: 31.46)) { t in
+                var pose = PencilPose()
+                let pressed = M.bump(t, at: 0.08, width: 0.16)
+                pose.whole.sy = 1 - 0.08 * pressed
+                pose.whole.sx = 1 + 0.04 * pressed
+                return pose
+            },
+            // spun on its point like a top: it leans and goes round, steadying
+            .ginkgoLeaf: PencilPlay(sound: .topSpin, length: 1.3, pivot: CGPoint(x: 33.44, y: 81.88)) { t in
+                let s = M.settle(t, 1.3, fade: 0.25)
+                var pose = PencilPose()
+                pose.whole.angle = 0.16 * M.swing(t, hz: 2.4, decay: 1.6) * s
+                let round: Double = sin(2 * Double.pi * 1.2 * t) * exp(-1.6 * t)
+                pose.whole.x = 2.6 * round * s
+                return pose
+            },
+            // blown on: the feather lifts, and drifts down swaying
+            .shuttlecock: PencilPlay(sound: .pinwheel, length: T.wheel, pivot: CGPoint(x: 19.89, y: 42.4)) { t in
+                let s = M.settle(t, T.wheel, fade: 0.3)
+                let up: Double = sin(Double.pi * M.ease(t, 0, T.wheel))
+                let sway: Double = 2 * Double.pi * 1.1 * t
+                var pose = PencilPose()
+                pose.whole.y = -14 * up
+                pose.whole.angle = 0.26 * sin(sway) * up * s
+                pose.whole.x = 4 * sin(sway + 1.2) * up * s
+                return pose
+            },
+            // its tail pulled: the wings beat three times and it lifts a little
+            .pinwheel: PencilPlay(sound: .pageFlip, length: 0.6, pivot: CGPoint(x: 45.52, y: 36.98)) { t in
+                let s = M.settle(t, 0.6)
+                let beat: Double = abs(sin(2 * Double.pi * 2.5 * t))
+                var pose = PencilPose()
+                pose.whole.sy = 1 - 0.1 * beat * s
+                pose.whole.y = -3 * beat * s
+                return pose
+            },
+            // thrown down: three bounces, each lower (the pencil box's ball's, and higher), flattening as it lands
+            .rubberBall: PencilPlay(sound: .ballBounce, length: 0.95, pivot: CGPoint(x: 35.31, y: 60.41)) { t in
+                var pose = PencilPose()
+                var up = 0.0
+                var flat = 0.0
+                for (index, height) in T.ballHeights.enumerated() {
+                    up += M.hop(t, T.ball[index], T.ball[index + 1], height * 1.3)
+                    flat += 0.12 * M.bump(t, at: T.ball[index + 1] + 0.01, width: 0.09)
+                }
+                pose.whole.y = -up
+                pose.whole.sy = 1 - flat
+                pose.whole.sx = 1 + flat * 0.7
+                return pose
+            },
+            // tossed: up and round once, down, and two small bounces
+            .spinningTop: PencilPlay(sound: .marbles, length: 0.7, pivot: CGPoint(x: 33.54, y: 35.0)) { t in
+                var pose = PencilPose()
+                pose.whole.y = -1.8 * M.hops(t, T.marbles[0])
+                pose.whole.angle = 2 * Double.pi * M.ease(t, 0.02, 0.34)
+                return pose
+            },
+            // its back end pressed: it springs forward, lands with a small bounce, and is back in its place
+            .tinFrog: PencilPlay(sound: .shuttleKick, length: 0.8, pivot: CGPoint(x: 44.16, y: 63.14)) { t in
+                var pose = PencilPose()
+                pose.whole.sy = 1 - 0.12 * M.bump(t, at: 0.05, width: 0.1)
+                pose.whole.y = -0.55 * M.hops(t, T.kick)
+                pose.whole.x = 5 * sin(Double.pi * M.ease(t, 0.02, 0.68))
+                pose.whole.angle = -0.08 * sin(Double.pi * M.ease(t, 0.02, 0.54))
+                return pose
+            },
+            // stretched and let go: it twangs back
+            .skippingRope: PencilPlay(sound: .ropeSwing, length: 0.75, pivot: CGPoint(x: 40.41, y: 29.48)) { t in
+                let s = M.settle(t, 0.75)
+                let pull = M.ease(t, 0, 0.2) * (1 - M.ease(t, 0.2, 0.26))
+                let twang = t > 0.26 ? M.swing(t - 0.26, hz: 9, decay: 7) : 0
+                var pose = PencilPose()
+                pose.whole.sx = 1 + 0.14 * pull + 0.05 * twang * s
+                pose.whole.sy = 1 - 0.05 * pull - 0.02 * twang * s
+                return pose
+            },
+            // nudged, the marbles knock against each other
+            .marbleJar: PencilPlay(sound: .beads, length: 0.65, pivot: CGPoint(x: 40.1, y: 36.66)) { t in
+                let s = M.settle(t, 0.65)
+                var pose = PencilPose()
+                pose.whole.x = 2.4 * M.swing(t, hz: 8, decay: 5) * s
+                pose.whole.angle = 0.03 * M.swing(t, hz: 8, decay: 5, phase: 1) * s
+                return pose
+            },
+            // shaken by its string: what is in the pouch knocks about
+            .tinPencilBox: PencilPlay(sound: .tinRattle, length: 0.55, pivot: CGPoint(x: 43.12, y: 9.6)) { t in
+                let s = M.settle(t, 0.55)
+                var pose = PencilPose()
+                pose.whole.angle = 0.1 * M.swing(t, hz: 9, decay: 5) * s
+                pose.whole.y = 1.2 * M.swing(t, hz: 9, decay: 5, phase: 1) * s
+                return pose
+            },
+            // it writes: there and back
+            .pencilStub: PencilPlay(sound: .scribble, length: 0.6, pivot: CGPoint(x: 42.81, y: 26.88)) { t in
+                let s = M.settle(t, 0.6)
+                var pose = PencilPose()
+                pose.whole.x = 3.5 * sin(2 * Double.pi * T.scribbleHz * t) * s
+                pose.whole.angle = -0.05 * M.ease(t, 0, 0.06) * s
+                return pose
+            },
+            // rolled out along the lid, and back
+            .thermos: PencilPlay(sound: .skateGlide, length: 0.75, pivot: CGPoint(x: 40.94, y: 81.69)) { t in
+                var pose = PencilPose()
+                let out = M.ease(t, 0, IT.glide.out) * (1 - M.ease(t, IT.glide.out, IT.glide.back))
+                pose.whole.x = 8 * out
+                pose.whole.angle = 0.05 * out
+                return pose
+            },
+            // knocked, the thimble rocks (as the pencil box's mug does)
+            .enamelMug: PencilPlay(sound: .enamelClang, length: 0.9, pivot: CGPoint(x: 30.62, y: 60.64)) { t in
+                var pose = PencilPose()
+                pose.whole.angle = 0.16 * M.swing(t, hz: T.mugHz / 2, decay: 3.2) * M.settle(t, 0.9)
+                return pose
+            },
+            // flicked like a coin: up, over twice, down on the lid and a small bounce more (a clink each time it lands)
+            .sodaBottle: PencilPlay(sound: .corkPop, length: 0.6, pivot: CGPoint(x: 32.81, y: 32.91)) { t in
+                var pose = PencilPose()
+                let over: Double = cos(2 * Double.pi * M.ease(t, T.cup[0].from, T.cup[0].to))
+                pose.whole.y = -2 * M.hops(t, T.cup)
+                pose.whole.sx = 1 - 0.65 * (1 - abs(over))
+                return pose
+            },
+            // tipped out: the buttons hop and click
+            .biscuitTin: PencilPlay(sound: .marbles, length: 0.7, pivot: CGPoint(x: 39.79, y: 38.75)) { t in
+                var pose = PencilPose()
+                pose.whole.y = -M.hops(t, T.marbles[1])
+                pose.whole.angle = 0.05 * M.swing(t, hz: 6, decay: 5) * M.settle(t, 0.7)
+                return pose
+            },
+            // flicked through: the book hops and comes down flat
+            .exerciseBook: PencilPlay(sound: .pageFlip, length: 0.6, pivot: CGPoint(x: 31.98, y: 72.91)) { t in
+                var pose = PencilPose()
+                let down = PencilPlayTimes.cover.shut - 0.01
+                pose.whole.y = -M.hop(t, 0.12, down, 6)
+                pose.whole.angle = 0.05 * sin(Double.pi * M.ease(t, 0.12, down))
+                return pose
+            },
+            // shaken up and down, the sequins whisper
+            .inkBottle: PencilPlay(sound: .sodaFizz, length: 0.8, pivot: CGPoint(x: 21.88, y: 66.25)) { t in
+                let s = M.settle(t, 0.8)
+                var pose = PencilPose()
+                pose.whole.y = 2.4 * M.swing(t, hz: 9, decay: 6) * s
+                pose.whole.angle = 0.03 * M.swing(t, hz: 9, decay: 6, phase: 0.7) * s
+                return pose
+            },
+            // knocked, the cone rocks on its foot
+            .abacus: PencilPlay(sound: .keyRubber, length: 0.9, pivot: CGPoint(x: 29.48, y: 83.96)) { t in
+                var pose = PencilPose()
+                pose.whole.angle = 0.12 * M.swing(t, hz: 3.6, decay: 3.6) * M.settle(t, 0.9)
+                return pose
+            },
+            // rocked: the sea in it
+            .rotaryPhone: PencilPlay(sound: .inkGlug, length: 0.85, pivot: CGPoint(x: 34.48, y: 87.9)) { t in
+                var pose = PencilPose()
+                pose.whole.angle = 0.07 * M.swing(t, hz: T.inkHz, decay: 3.4) * M.settle(t, 0.85)
+                return pose
+            },
+        ]
+    }()
 }

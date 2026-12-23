@@ -199,9 +199,10 @@ struct ClosedConsoleView: View {
                     occlusions: cameras)
                 ZStack(alignment: .topLeading) {
                     if showsLid {
-                        // The pencil box's lid: what is on it takes the touch; the
-                        // menu comes down from the top edge only.
-                        PencilBoxLid(flipped: coverFlipped, interfaceRotation: interfaceRotation(for: proxy.size), fillsCover: fromDevice)
+                        // The box's lid: what is on it takes the touch; the menu
+                        // comes down from the top edge only. (Round 34: in the
+                        // look's own shape where it has one, BoxLid.)
+                        BoxLid(flipped: coverFlipped, interfaceRotation: interfaceRotation(for: proxy.size), fillsCover: fromDevice, fromDevice: fromDevice)
                     } else {
                         // (Upright it is never turned over: its hinge is where the camera housing is.)
                         FullScreenClosedShellArtwork(finish: finish, flipped: coverFlipped && !upright(proxy.size), interfaceRotation: interfaceRotation(for: proxy.size),

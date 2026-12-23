@@ -87,6 +87,76 @@ fileprivate extension CGRect {
     var h: Double { Double(height) }
 }
 
+// MARK: - The folding console as drawn, on an iPad (12-10)
+
+/// 掌机模式 · 整台 on an iPad: the console whole — its lid, its hinge and its body, as the library's console lies
+/// flat on its page (HardwareConsole, 760 across) — in the middle of the window with the page round it, rather
+/// than the folding console's two faces over the whole window as 掌机模式 · 经典 has them.
+enum PadWholeConsole {
+    static let face = CGSize(width: Double(ConsoleMetrics.panel.width), height: Double(ConsoleMetrics.panel.height) * 2 + ConsoleMetrics.hingeHeight)
+    /// The room kept round it (its shadow falls there): a twenty-second of the window's shorter side, 20 points
+    /// at least.
+    static func margin(_ size: CGSize) -> Double { max(20, Double(min(size.width, size.height)) / 22) }
+    /// The least it is drawn at, of its own size: A B X Y, 41 points across there, 30 or more.
+    static let leastScale = 30.0 / 41.0
+    /// A window has the room for it (`insets`: the safe area, where `size` is the whole window). Where one has
+    /// not, 掌机模式 draws what it draws there with no look chosen. (A size not yet known: taken to have it.)
+    static func fits(_ size: CGSize, insets: ViewportInsets = ViewportInsets()) -> Bool {
+        guard size.width > 0, size.height > 0 else { return true }
+        return Double(frame(in: size, insets: insets).width) >= Double(face.width) * leastScale - 0.01
+    }
+    /// The upper screen's picture and the touch screen's, in `frame` (where the console stands).
+    static func upper(in frame: CGRect) -> CGRect { screen(ConsoleMetrics.upperLCD, down: 0, in: frame) }
+    static func lower(in frame: CGRect) -> CGRect {
+        screen(ConsoleMetrics.lowerLCD, down: Double(ConsoleMetrics.panel.height) + ConsoleMetrics.hingeHeight, in: frame)
+    }
+    private static func screen(_ lcd: CGRect, down: Double, in frame: CGRect) -> CGRect {
+        let s = Double(frame.width) / Double(face.width)
+        return CGRect(x: Double(frame.minX) + Double(lcd.minX) * s, y: Double(frame.minY) + (Double(lcd.minY) + down) * s,
+                      width: Double(lcd.width) * s, height: Double(lcd.height) * s)
+    }
+    /// Where it stands in a window of `size` (in points, the window's own): as large as the room inside
+    /// the insets and the margin allows — its screens' pictures at whole pixels where that costs a tenth or
+    /// less, as 桌面模式's console (PadScreens.tabletopWidth) — keeping its shape, in the middle of that room.
+    static func frame(in size: CGSize, insets: ViewportInsets = ViewportInsets(), displayScale: Double = 2) -> CGRect {
+        let m = margin(size)
+        let room = CGRect(x: insets.leading + m, y: insets.top + m,
+                          width: Double(size.width) - insets.leading - insets.trailing - 2 * m,
+                          height: Double(size.height) - insets.top - insets.bottom - 2 * m)
+        guard room.width > 0, room.height > 0 else { return .zero }
+        let w = PadScreens.tabletopWidth(room: room.size, displayScale: displayScale), h = w * Double(face.height) / Double(face.width)
+        return CGRect(x: Double(room.midX) - w / 2, y: Double(room.midY) - h / 2, width: w, height: h)
+    }
+}
+
+/// The screens of the console as 掌机模式's two looks draw it on an iPad, in the window. 经典: the folding
+/// console's two faces over the window — FoldPlacement's, its pretend fold half way down with no gap, as the play
+/// view draws it. 整台: the console whole in PadWholeConsole's frame. For the library's console brought up to
+/// them as a game starts.
+enum PadDrawnScreens {
+    static func placement(size: CGSize, insets: ViewportInsets) -> FoldPlacement {
+        let snapshot = FoldRegionSnapshot.preview(size: size, axis: .horizontal, fraction: 0.5, gap: 0)
+        return FoldPlacement.handheld(size: size, insets: insets, snapshot: snapshot)
+    }
+    /// The upper screen's picture, in the window; nil where the console cannot be shown.
+    static func upper(size: CGSize, insets: ViewportInsets, whole: Bool) -> CGRect? {
+        if whole {
+            let frame = PadWholeConsole.frame(in: size, insets: insets)
+            return frame.width > 0 ? PadWholeConsole.upper(in: frame) : nil
+        }
+        let placed = Self.placement(size: size, insets: insets)
+        return placed.canShowHandheld ? placed.upperScreen : nil
+    }
+    static func lower(size: CGSize, insets: ViewportInsets, whole: Bool) -> CGRect? {
+        if whole {
+            let frame = PadWholeConsole.frame(in: size, insets: insets)
+            return frame.width > 0 ? PadWholeConsole.lower(in: frame) : nil
+        }
+        let placed = Self.placement(size: size, insets: insets)
+        return placed.canShowHandheld ? placed.lowerScreen : nil
+    }
+}
+
 // MARK: - The console on an iPad's window
 
 /// The console laid out for an iPad's window. The iPad in the hands is the console's body, so
@@ -99,8 +169,8 @@ fileprivate extension CGRect {
 /// Wider than tall (掌机模式 chosen across, and 手柄模式 · 经典 across): the screens one over the
 /// other in the middle, a column of keys either side at the height a hand holding the side comes
 /// to (a little under the middle): L ZL, the Circle Pad, the cross on the left; ZR R, A B X Y (the
-/// C Stick at its upper left), SELECT START, and the microphone, HOME and POWER in a row on the
-/// right.
+/// C Stick at its upper left), SELECT START, the microphone and HOME in a row on the right, and
+/// POWER apart from HOME, under its trailing end (12-16: a thumb going for HOME does not find it).
 /// Taller than wide (掌机模式): the upper screen across the top, the touch screen under it with a
 /// column of keys either side; the microphone, HOME and POWER in the middle of the foot. The keys
 /// come down in size only as far as the touch screen needs to stay 1.25 times the console's own;
@@ -219,6 +289,9 @@ struct PadPlayLayout: Equatable {
     /// The room the views add round what they draw (ControllerModeView's startKey, selectKey,
     /// powerKey; MicHole's own).
     static let startRoom = 8.0, selectRoom = 8.0, powerRoom = 5.0, micRoom = 7.0
+    /// Held across (12-16): POWER's middle this far under HOME's foot, times `unit` — less only where the
+    /// window's foot leaves less room.
+    static let powerDrop = 80.0
 
     /// Held across, the keys keep their size on any iPad full screen (the shorter side 744 points
     /// or more, a mini's) and come down only in a smaller window.
@@ -323,8 +396,9 @@ struct PadPlayLayout: Equatable {
         let pad = padRect(lx - z.pad / 2, l.bottom + 18 * u, z.pad, z.pad)
         let cross = padRect(lx - z.cross / 2, pad.bottom + 22 * u, z.cross, z.cross)
         // The right column: ZR R, A B X Y with the C Stick, SELECT START, then the microphone, HOME and
-        // POWER in a row (in the middle of the column) — or, where the column is too narrow for that row
-        // (a small window), HOME over the microphone and POWER.
+        // POWER's place in a row (in the middle of the column) — or, where the column is too narrow for
+        // that row (a small window), HOME over the microphone and POWER's place; POWER itself under its
+        // place, apart from HOME (wideFoot).
         let rx = right.centerX
         let footGap = 12 * u
         let footWidth = mc.w + footGap + hm.w + footGap + pw.w
@@ -341,7 +415,7 @@ struct PadPlayLayout: Equatable {
         let select = padRect(rx - sm.w - 5, row, sm.w, sm.h)
         let start = padRect(rx + 5, row, sm.w, sm.h)
         let footTop = start.bottom + 14 * u
-        let foot = wideFoot(rx: rx, top: footTop, stacked: stacked, gap: footGap, z: z)
+        let foot = wideFoot(rx: rx, top: footTop, stacked: stacked, gap: footGap, lowest: y1, z: z)
         let mic = foot.mic, home = foot.home, power = foot.power
         let columnsFit = left.w >= z.column && right.w >= z.column
         let footInside = mic.left >= right.left && power.right <= x1 && home.left >= right.left && home.right <= x1
@@ -354,22 +428,28 @@ struct PadPlayLayout: Equatable {
                     home: home, power: power, mic: mic, fits: fits)
     }
 
-    /// The microphone, HOME and POWER under START and SELECT, across: in a row, or HOME over the other two.
-    private static func wideFoot(rx: Double, top: Double, stacked: Bool, gap: Double, z: Sizes) -> (mic: CGRect, home: CGRect, power: CGRect) {
+    /// The microphone, HOME and POWER under START and SELECT, across: the microphone and HOME in a row with
+    /// POWER's place after them, or HOME over the microphone and POWER's place. (12-16) POWER is not in its
+    /// place beside HOME, where a thumb going for HOME met it: it is straight under it, its middle `powerDrop`
+    /// under HOME's foot — the column's lower trailing corner — or as far as `lowest` (where the keys end over
+    /// the window's foot) lets its touch come. The microphone and HOME stay where they were.
+    private static func wideFoot(rx: Double, top: Double, stacked: Bool, gap: Double, lowest: Double,
+                                 z: Sizes) -> (mic: CGRect, home: CGRect, power: CGRect) {
         let hm = z.home, pw = z.power, mc = z.mic
+        let mic: CGRect, home: CGRect, place: Double
         if !stacked {
             let width = mc.w + gap + hm.w + gap + pw.w
-            let mic = padRect(rx - width / 2, top + (hm.h - mc.h) / 2, mc.w, mc.h)
-            let home = padRect(mic.right + gap, top, hm.w, hm.h)
-            let power = padRect(home.right + gap, top + (hm.h - pw.h) / 2, pw.w, pw.h)
-            return (mic, home, power)
+            mic = padRect(rx - width / 2, top + (hm.h - mc.h) / 2, mc.w, mc.h)
+            home = padRect(mic.right + gap, top, hm.w, hm.h)
+            place = home.right + gap
+        } else {
+            home = padRect(rx - hm.w / 2, top, hm.w, hm.h)
+            let pair = mc.w + 2 * gap + pw.w
+            mic = padRect(rx - pair / 2, home.bottom + gap + micRoom, mc.w, mc.h)
+            place = mic.right + 2 * gap
         }
-        let home = padRect(rx - hm.w / 2, top, hm.w, hm.h)
-        let pair = mc.w + 2 * gap + pw.w
-        let second = home.bottom + gap + micRoom
-        let mic = padRect(rx - pair / 2, second, mc.w, mc.h)
-        let power = padRect(mic.right + 2 * gap, second + (mc.h - pw.h) / 2, pw.w, pw.h)
-        return (mic, home, power)
+        let middle = min(home.bottom + powerDrop * z.unit, lowest - powerRoom - pw.h / 2)
+        return (mic, home, padRect(place, middle - pw.h / 2, pw.w, pw.h))
     }
 
     private static func placeTall(size: CGSize, z: Sizes, x0: Double, x1: Double, y0: Double, y1: Double,
@@ -481,4 +561,206 @@ enum PadScreens {
 fileprivate extension CGSize {
     var w: Double { Double(width) }
     var h: Double { Double(height) }
+}
+
+// MARK: - 画框 on an iPad (12-10)
+
+/// 画框 on an iPad takes the whole window (PadPictureFrame): where its parts lie, in the window's own points (the
+/// safe area's edges given). A window on its side, or one with no room for a clock of its own: the scenery over the
+/// whole window, a small clock in its upper leading corner where one is wanted and the window has the room. A window
+/// upright: the scenery across its top, and under it, on the dark, a desk clock — the time large, the day, the
+/// scenery's name; no clock wanted, the scenery alone at that size in the window's middle. 加框: the scenery whole
+/// (five across to three down, nothing of it cut) in a frame hung on a wall — a moulding, a card inside it — and,
+/// where a clock is wanted and the wall has the room, a calendar card under the frame: by the frame's foot in a
+/// window on its side (on past the bar's far end where the two would meet and the wall has the room), under its
+/// middle in one upright. The bar of controls comes up over the window's foot inside
+/// the safe area: one row (返回, the four sceneries, the keys), or in a narrower window two (the sceneries over the
+/// keys, the keys narrower where they must be). 返回 is no switch (12-16): a capsule at the row's leading end, a faint
+/// rule between it and the rest.
+struct PadFrameLayout: Equatable, Sendable {
+    let size: CGSize
+    /// The scenery (the painters cover it).
+    let picture: CGRect
+    /// The desk clock's room under the scenery, and its time's size in points; nil: no desk clock.
+    let desk: CGRect?
+    let deskTime: Double
+    /// Where the small clock over the scenery begins (its upper leading corner), and its time's size; nil: none.
+    let smallClock: CGPoint?
+    let smallTime: Double
+    /// 加框: the frame's outer edge on the wall, and the card inside its moulding (the scenery, `picture`, lies
+    /// inside the card); nil: no frame.
+    let frame: CGRect?
+    let mount: CGRect?
+    /// 加框: the calendar card on the wall, and its time's size in points; nil: none.
+    let card: CGRect?
+    let cardTime: Double
+    /// The bar: its frame, its rows (1, or 2: the sceneries over the keys), a scenery's small picture in it, and
+    /// how wide each of its keys is; and 返回's touch, as wide as `backWidth` (12-16).
+    let bar: CGRect
+    let barRows: Int
+    let thumb: CGSize
+    let keyWidth: Double
+    let backWidth: Double
+
+    static let margin = 12.0
+    /// A key of the bar: its touch (as wide where the bar has the room).
+    static let key = CGSize(width: 58, height: 58)
+    /// The bar's keys: 返回, 声音, 光跟时间, 时钟, 加框, 多久以后熄屏.
+    static let keys = 6
+    /// Between two things in the bar, and the bar's own padding at each end.
+    static let gap = 6.0, pad = 10.0
+    /// 返回 (12-16): its touch the bar's keys' height and `back` across, its capsule `backCapsule` inside that — in a
+    /// bar of two rows less wide where the keys after it need the room, not under `backLeast` (where the window
+    /// has it) — then a faint rule, `rule` across with its room after it.
+    static let back = 94.0, backLeast = 72.0, rule = 9.0
+    static let backCapsule = CGSize(width: 80, height: 40)
+    /// A scenery's small picture in a bar of one row (narrower, down to `thumbLeast`, where the row would not fit
+    /// else), and the room at each end of the four.
+    static let thumbWide = 76.0, thumbLeast = 56.0, scenesPad = 4.0
+    /// A scenery in the bar is touched at least this high, whatever its small picture (12-16).
+    static let sceneLeast = 44.0
+    /// A window at least this much wider than tall is on its side.
+    static let across = 1.15
+    /// The least room a desk clock is given (under it the scenery takes the whole window), and the least width.
+    static let deskLeast = 200.0, deskWidth = 320.0
+    /// The bar in one row is this wide: 返回 and the rule, the four sceneries with their room, the five keys after
+    /// them, the gaps between, the padding at both ends (`oneRowRest`: all of it but the sceneries' small pictures).
+    static let oneRowRest = back + rule + Double(keys - 1) * 58 + 3 * gap + 2 * scenesPad + Double(keys + 1) * gap + 2 * pad
+    static let oneRow = oneRowRest + 4 * thumbWide
+    /// The scenery in a frame is five across to three down, and not narrower than this.
+    static let framedLeast = 180.0
+    /// The calendar card keeps this far from the bar (12-16).
+    static let barClear = 12.0
+    /// A calendar card on the wall of a window on its side is not narrower than this.
+    static let cardLeast = 124.0
+    /// 加框: whether the calendar card meets the bar where the two lie. Where it does — a small window upright, or one on
+    /// its side with no room past the bar's end (an iPad of 1024 × 768 or 1080 × 810 across, Stage Manager's smaller
+    /// windows) — the card gives way while the bar is up (PadPictureFrame).
+    var cardMeetsBar: Bool { card.map { $0.intersects(bar.insetBy(dx: -Self.barClear, dy: -Self.barClear)) } ?? false }
+
+    static func calculate(size: CGSize, top: Double = 0, bottom: Double = 0, leading: Double = 0, trailing: Double = 0,
+                          clock: Bool = true, framed: Bool = false) -> PadFrameLayout {
+        let w = Double(size.width), h = Double(size.height)
+        let head = max(top, 0), foot = max(bottom, 0), lead = max(leading, 0), trail = max(trailing, 0)
+        let onSide = w >= h * across
+        var picture = CGRect(x: 0, y: 0, width: w, height: h)
+        var desk: CGRect?, corner: CGPoint?, frame: CGRect?, mount: CGRect?, card: CGRect?
+        var deskTime = 0.0, cardTime = 0.0
+        let smallTime = min(48, max(20, min(w, h) * 0.065))
+        if framed, let hung = hang(w: w, h: h, head: head, foot: foot, lead: lead, trail: trail, clock: clock, onSide: onSide) {
+            frame = hung.frame
+            mount = hung.mount
+            picture = hung.picture
+            card = hung.card
+            cardTime = hung.cardTime
+        } else {
+            // the scenery: over the whole window, or across a window upright with the room for a desk clock — never wider
+            // than five across to three down (12-16: a window near square had it cut at the top and the foot)
+            let high = max(min(h * 0.52, w * 0.78), w * 0.6).rounded()
+            let upright = !onSide && w >= deskWidth && h - high - foot >= deskLeast
+            if upright, clock {
+                let room = CGRect(x: 0, y: high, width: w, height: h - high - foot)
+                picture = CGRect(x: 0, y: 0, width: w, height: high)
+                desk = room
+                deskTime = min(150, max(40, min(w * 0.17, Double(room.height) * 0.3)))
+            } else if upright {
+                picture = CGRect(x: 0, y: ((h - high) / 2).rounded(), width: w, height: high)
+            } else if clock, w >= 300, h >= 200 {
+                // the small clock: wanted, no desk clock, and a window not tiny
+                corner = CGPoint(x: lead + max(16, w * 0.035), y: head + max(14, h * 0.04))
+            }
+        }
+        // the bar, over the foot
+        let room = w - lead - trail - 2 * margin
+        let rows = room >= oneRowRest + 4 * thumbLeast ? 1 : 2
+        // (two rows: 返回, the rule, a space, the five keys, each with the gap after it but the last; 返回 gives up some
+        // of its width before the keys come under a finger's)
+        let keysRow = room - 2 * pad - rule - Double(keys + 1) * gap
+        let keyWidth = rows == 1 ? Double(key.width) : min(Double(key.width), max(34, ((keysRow - backLeast) / Double(keys - 1)).rounded(.down)))
+        let backWidth = rows == 1 ? back : max(44, min(back, keysRow - Double(keys - 1) * keyWidth))
+        let thumbW = rows == 1 ? min(thumbWide, ((room - oneRowRest) / 4).rounded(.down)) : min(84, max(40, ((room - 2 * pad - 3 * gap) / 4).rounded(.down)))
+        let thumb = CGSize(width: thumbW, height: (thumbW * 0.6).rounded())
+        let barW = rows == 1 ? oneRowRest + 4 * thumbW : room
+        let barH = rows == 1 ? 80.0 : 80 + Double(thumb.height) + 22
+        let bar = CGRect(x: lead + margin + (room - barW) / 2, y: h - max(foot, 8) - 6 - barH, width: barW, height: barH)
+        // (12-16) 加框 on its side: the calendar card at the frame's foot ran into the bar's far end (an iPad across, full
+        // screen). Where the wall has the room the card hangs on past the bar's end — a little narrower if it must, not
+        // under `cardLeast` (the bar, 返回's capsule in it, reaches further: an iPad mini across) — else it gives way
+        // while the bar is up (`cardMeetsBar`).
+        if let c = card, onSide, c.intersects(bar.insetBy(dx: -barClear, dy: -barClear)) {
+            let x = (Double(bar.maxX) + barClear + 2).rounded(.up)
+            let past = w - trail - 16 - x
+            if Double(c.width) <= past {
+                card = CGRect(x: x, y: Double(c.minY), width: Double(c.width), height: Double(c.height))
+            } else if past >= cardLeast {
+                let wide = past.rounded(.down), high = (wide * 0.5).rounded()
+                card = CGRect(x: x, y: Double(c.minY), width: wide, height: high)
+                cardTime = (high * 0.44).rounded()
+            }
+        }
+        return PadFrameLayout(size: size, picture: picture, desk: desk, deskTime: deskTime, smallClock: corner, smallTime: smallTime,
+                              frame: frame, mount: mount, card: card, cardTime: cardTime, bar: bar, barRows: rows, thumb: thumb, keyWidth: keyWidth,
+                              backWidth: backWidth)
+    }
+
+    /// 加框: where the frame hangs, the card inside its moulding, the scenery inside the card, and the calendar card
+    /// with its time's size. nil: the window has no room for a frame.
+    private static func hang(w: Double, h: Double, head: Double, foot: Double, lead: Double, trail: Double, clock: Bool, onSide: Bool)
+        -> (frame: CGRect, mount: CGRect, picture: CGRect, card: CGRect?, cardTime: Double)? {
+        let side = min(w, h)
+        let moulding = (min(30, max(10, side * 0.032))).rounded(), border = (min(44, max(12, side * 0.045))).rounded()
+        let edge = moulding + border
+        let marginX = max(max(lead, trail) + 12, w * 0.06), marginY = max(14, h * 0.05)
+        let roomW = w - 2 * marginX, roomH = h - head - foot - 2 * marginY
+        // the calendar card: wanted, and a wall with the room for it under the frame
+        var cardSize: CGSize?
+        var gap = 0.0
+        if clock, onSide, w >= 560, h >= 480 {
+            let wide = (min(190, max(cardLeast, side * 0.2))).rounded()
+            cardSize = CGSize(width: wide, height: (wide * 0.5).rounded())
+            gap = (max(10, h * 0.02)).rounded()
+        } else if clock, !onSide, w >= 300, h >= 520 {
+            let wide = (min(300, max(150, w * 0.36))).rounded()
+            cardSize = CGSize(width: wide, height: (wide * 0.6).rounded())
+            gap = (max(18, h * 0.04)).rounded()
+        }
+        var under = cardSize.map { Double($0.height) + gap } ?? 0
+        var pictureW = (min(roomW - 2 * edge, (roomH - under - 2 * edge) * 5 / 3)).rounded(.down)
+        if pictureW < framedLeast, cardSize != nil {
+            // (the frame first: no card where both do not fit)
+            cardSize = nil
+            under = 0
+            pictureW = (min(roomW - 2 * edge, (roomH - 2 * edge) * 5 / 3)).rounded(.down)
+        }
+        guard pictureW >= framedLeast else { return nil }
+        let pictureH = (pictureW * 0.6).rounded()
+        let frameW = pictureW + 2 * edge, frameH = pictureH + 2 * edge
+        let x = ((w - frameW) / 2).rounded()
+        let y = (head + marginY + max(0, roomH - frameH - under) * (onSide ? 0.5 : 0.42)).rounded()
+        let frame = CGRect(x: x, y: y, width: frameW, height: frameH)
+        var card: CGRect?
+        var cardTime = 0.0
+        if let cardSize {
+            let wide = Double(cardSize.width), high = Double(cardSize.height)
+            let cardX = onSide ? min(x + frameW - wide * 0.62, w - trail - 16 - wide) : (w - wide) / 2
+            card = CGRect(x: cardX.rounded(), y: y + frameH + gap, width: wide, height: high)
+            cardTime = (high * (onSide ? 0.44 : 0.4)).rounded()
+        }
+        return (frame, frame.insetBy(dx: moulding, dy: moulding), frame.insetBy(dx: edge, dy: edge), card, cardTime)
+    }
+}
+
+/// 画框 on an iPad in the small hours: how much of the night's deepest dark an hour of the clock has — none by day
+/// and through the evening, all of it from half past eleven to half past four, an hour to come and an hour to go.
+/// The frame is drawn that much darker than the scenery's own night (PadPictureFrame), while its light follows
+/// the clock.
+enum PadFrameNight {
+    static func deep(hour: Double) -> Double {
+        let wrapped = hour.truncatingRemainder(dividingBy: 24)
+        let h = wrapped < 0 ? wrapped + 24 : wrapped
+        if h >= 22.5 { return min(1, h - 22.5) }
+        if h < 4.5 { return 1 }
+        if h < 5.5 { return 5.5 - h }
+        return 0
+    }
 }

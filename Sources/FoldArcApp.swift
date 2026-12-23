@@ -711,9 +711,10 @@ final class TouchProbeWindow: UIWindow {
         #endif
         command.send()
     }
-    /// The 游戏 menu greyed out while no software is up.
+    /// The 游戏 menu greyed out while no software is up — and while a text field has the keyboard (12-16: its keys,
+    /// Esc too, are the text's then, as GameControllerInput leaves them on a phone).
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-        if action == #selector(padMenuCommand(_:)) { return PadMenu.playing }
+        if action == #selector(padMenuCommand(_:)) { return PadMenu.playing && !GameControllerInput.shared.isTyping }
         return super.canPerformAction(action, withSender: sender)
     }
 }
@@ -1880,6 +1881,18 @@ struct LibraryView: View {
                              coverInside = nil
                              cameraAlbumFirst = false
                              closeWithCurtain { showingDemo = false; coreGame = nil; consoleApp = nil; resumeGame = false; coverOnly = false }
+                             // 12-15: what leaving did not do (PlayLeaveNote), said once the library has come back.
+                             if let note = PlayLeaveNote.take() {
+                                 Task { @MainActor in
+                                     try? await Task.sleep(for: .milliseconds(1400))
+                                     if let earlier = library.message, !earlier.isEmpty {
+                                         library.message = earlier + "\n\n" + note.title + "\n" + note.text
+                                     } else {
+                                         library.messageTitle = note.title
+                                         library.message = note.text
+                                     }
+                                 }
+                             }
                          },
                          deviceLidClosed: deviceLidClosed, game: coreGame,
                          coverOnly: coverOnly, coverInside: coverInside,
@@ -2173,9 +2186,27 @@ struct LibraryView: View {
         // from a view update and dropped the message unseen (10-28 traces:
         // LibraryModel.message.setter from this closure, twice per import at
         // launch); now it waits and shows once the library is back.
-        .alert("Zero EMU", isPresented: Binding(get: { library.message != nil && !showingDemo && !importing },
+        // 12-15: the launch held back from the card in the console (LaunchPlan.heldBack): said once.
+        .task {
+            guard let held = LaunchPlan.heldBack else { return }
+            LaunchPlan.heldBack = nil
+            let title = held.title
+            // (12-16: a card with 继续上次 has 重新开始 and 继续上次 on its bar, not 开启 — and the start that failed was
+            // most likely 继续上次's own)
+            let text = held.resume
+                ? String(localized: "上次打开「\(title)」没有成功，所以这次没有自己打开它。卡带还插在掌机里：想再试就按「继续上次」；还是打不开，就按「重新开始」（「继续上次」先留着）。")
+                : String(localized: "上次打开「\(title)」没有成功，所以这次没有自己打开它。卡带还插在掌机里，想再试就按「开启」。")
+            if let earlier = library.message, !earlier.isEmpty {
+                library.message = earlier + "\n\n" + text
+            } else {
+                library.messageTitle = String(localized: "这次先停在游戏库")
+                library.message = text
+            }
+        }
+        // (12-17: not under the launch logo: a message set as the library comes up waits for the logo to go)
+        .alert(Text(verbatim: library.messageTitle ?? "Zero EMU"), isPresented: Binding(get: { library.message != nil && !showingDemo && !importing && !showingSplash },
                                                set: { _ in })) {
-            Button("知道了") { library.message = nil }
+            Button("知道了") { library.message = nil; library.messageTitle = nil }
         } message: { Text(library.message ?? "") }
     }
 

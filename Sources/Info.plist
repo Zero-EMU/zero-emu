@@ -52,11 +52,13 @@
 	     saved to the console's SD card folder in FoldArc's Files folder and
 	     (11-06) added to Photos; nothing leaves the device. -->
 	<key>NSCameraUsageDescription</key>
-	<string>Zero EMU 的「相机」用这台设备的前置摄像头当掌机的内侧相机、后置摄像头当外侧相机来拍照和录像。照片和录像存在 Zero EMU 的 SD 卡文件夹里，也存一份到「照片」，不会上传。铅笔盒里的镜子也用前置摄像头，只是照着看，不保存画面。</string>
+	<string>Zero EMU 的「相机」用这台设备的前置摄像头当掌机的内侧相机、后置摄像头当外侧相机来拍照和录像。照片和录像存在 Zero EMU 的 SD 卡文件夹里，也存一份到「照片」，不会上传。铅笔盒（玻璃风格里是冰格，白风格里是蛋盒）里的镜子也用前置摄像头，只是照着看，不保存画面。</string>
 	<!-- 11-06: each picture the camera takes is added to Photos (add
-	     only: FoldArc does not read the library). -->
+	     only: FoldArc does not read the library). 12-18: a picture brought
+	     in from Photos comes through the system's picker, which needs no
+	     permission and hands over only the ones chosen; the text says so. -->
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Zero EMU 的「相机」拍的照片和录像、编辑过的照片、游戏笔记的存稿，还有主菜单「截图」截下的游戏画面，会存一份到「照片」。Zero EMU 不读取你的照片。</string>
+	<string>Zero EMU 会把「相机」拍的照片和录像、编辑过的照片、游戏笔记、截图和壁纸存一份到「照片」。从「照片」导入时，只拿你选的那几张，不会翻看整个图库。</string>
 	<!-- 11-06: blowing on the iPhone's microphone is the console's MIC
 	     (相机's 闪闪, 麦克风测试, software that listens for a breath). Only a
 	     level is worked out; nothing is recorded or sent. -->
@@ -70,7 +72,7 @@
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>3DS 卡带镜像</string>
+			<string>卡带镜像</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
@@ -82,7 +84,7 @@
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>3DS 程序</string>
+			<string>程序</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
@@ -94,7 +96,7 @@
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>3DS Homebrew</string>
+			<string>Homebrew</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
@@ -112,7 +114,7 @@
 			<key>UTTypeIdentifier</key>
 			<string>org.foldarc.3ds-cartridge-image</string>
 			<key>UTTypeDescription</key>
-			<string>3DS 卡带镜像（NCSD）</string>
+			<string>卡带镜像（NCSD）</string>
 			<key>UTTypeConformsTo</key>
 			<array><string>public.data</string></array>
 			<key>UTTypeTagSpecification</key>
@@ -125,7 +127,7 @@
 			<key>UTTypeIdentifier</key>
 			<string>org.foldarc.3ds-executable</string>
 			<key>UTTypeDescription</key>
-			<string>3DS 程序（NCCH）</string>
+			<string>程序（NCCH）</string>
 			<key>UTTypeConformsTo</key>
 			<array><string>public.data</string></array>
 			<key>UTTypeTagSpecification</key>
@@ -138,7 +140,7 @@
 			<key>UTTypeIdentifier</key>
 			<string>org.foldarc.3dsx</string>
 			<key>UTTypeDescription</key>
-			<string>3DS Homebrew（3DSX）</string>
+			<string>Homebrew（3DSX）</string>
 			<key>UTTypeConformsTo</key>
 			<array><string>public.data</string></array>
 			<key>UTTypeTagSpecification</key>
@@ -151,7 +153,7 @@
 			<key>UTTypeIdentifier</key>
 			<string>org.foldarc.3ds-elf</string>
 			<key>UTTypeDescription</key>
-			<string>3DS Homebrew（ELF）</string>
+			<string>Homebrew（ELF）</string>
 			<key>UTTypeConformsTo</key>
 			<array><string>public.data</string></array>
 			<key>UTTypeTagSpecification</key>

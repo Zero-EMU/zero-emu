@@ -1,5 +1,7 @@
 import SwiftUI
 import ImageIO
+import CoreImage
+import CoreImage.CIFilterBuiltins
 
 // 画框's third scenery, 下雨的电车站, drawn by hand in coloured pencil. The
 // eye stands on the path across the line from a country tram stop, 1.4 m
@@ -134,6 +136,88 @@ final class TramArt: @unchecked Sendable {
     }
 }
 
+// MARK: - The backs finer for a large window (round 34, the next version)
+
+/// A scenery's back is 1600 dots wide. An iPad's whole window draws it over as many as 2752, and stretched so far a
+/// coloured pencil's strokes go soft. FrameFine makes a back again at twice its size: resampled (Lanczos), its edges
+/// a little firmer (an unsharp mask), a fine grain laid over it as the paper's tooth is — some fifteen milliseconds
+/// a back on the GPU. No colour management: the numbers are worked on as they are stored, as a picture editor's
+/// sharpening is, and the picture's mean colour stays what it was. Nothing is added to the app for it.
+enum FrameFine {
+    /// Drawn at least this many dots wide, a scenery is worth finer backs (an iPad's whole window; the console's
+    /// screens and a phone's are under it).
+    static let fromPixels = 2000
+    /// The grain: how far from mid grey its lightest and its darkest are (laid over the picture as soft light).
+    private static let grain = 0.16
+    private static let context = CIContext(options: [.workingColorSpace: NSNull(), .cacheIntermediates: false])
+
+    static func made(_ image: CGImage) -> CGImage? {
+        let input = CIImage(cgImage: image, options: [.colorSpace: NSNull()])
+        let extent = CGRect(x: 0, y: 0, width: image.width * 2, height: image.height * 2)
+        let larger = CIFilter.lanczosScaleTransform()
+        larger.inputImage = input.clampedToExtent()
+        larger.scale = 2
+        larger.aspectRatio = 1
+        let firmer = CIFilter.unsharpMask()
+        firmer.inputImage = larger.outputImage
+        firmer.radius = 1.6
+        firmer.intensity = 0.45
+        guard var out = firmer.outputImage?.cropped(to: extent) else { return nil }
+        // (the generator's alpha is noise too: set to one, so that its colours are the numbers it made)
+        let softer = CIFilter.gaussianBlur()
+        softer.inputImage = CIFilter.randomGenerator().outputImage?.settingAlphaOne(in: extent.insetBy(dx: -16, dy: -16))
+        softer.radius = 0.7
+        let grey = CIFilter.colorMatrix()
+        grey.inputImage = softer.outputImage
+        let row = CIVector(x: 0, y: CGFloat(grain), z: 0, w: 0), rest = CGFloat(0.5 - grain / 2)
+        grey.rVector = row
+        grey.gVector = row
+        grey.bVector = row
+        grey.aVector = CIVector(x: 0, y: 0, z: 0, w: 0)
+        grey.biasVector = CIVector(x: rest, y: rest, z: rest, w: 1)
+        let laid = CIFilter.softLightBlendMode()
+        laid.inputImage = grey.outputImage?.cropped(to: extent)
+        laid.backgroundImage = out
+        if let both = laid.outputImage { out = both.cropped(to: extent) }
+        return context.createCGImage(out, from: extent, format: .RGBA8, colorSpace: image.colorSpace ?? CGColorSpaceCreateDeviceRGB())
+    }
+}
+
+/// A scenery's backs made finer, once, while it shows in a large window on an iPad: asked for on the main actor
+/// when the scenery's pictures have been read, made off it, given back on it — unless the scenery has been let go
+/// meanwhile. The store shows the backs as they were read until then.
+@MainActor final class FrameFineBacks {
+    private var asked = false
+    private var turn = 0
+    func want(_ backs: [CGImage]?, pixelWidth: Int, then give: @escaping @MainActor ([CGImage]) -> Void) {
+        guard !asked, PadLayoutGate.allowed, pixelWidth >= FrameFine.fromPixels, let backs, !backs.isEmpty else { return }
+        asked = true
+        turn += 1
+        let mine = turn
+        Task.detached(priority: .utility) {
+            let start = Date()
+            let fine = backs.compactMap { FrameFine.made($0) }
+            let took = Date().timeIntervalSince(start)
+            await MainActor.run {
+                guard mine == self.turn, self.asked else { return }
+                guard fine.count == backs.count else {
+                    NSLog("[frame] finer backs: %ld of %ld made, the backs stay as they were read", fine.count, backs.count)
+                    return
+                }
+                NSLog("[frame] finer backs: %ld made in %.0f ms (%ld dots wide)", fine.count, took * 1000, fine.first?.width ?? 0)
+                give(fine)
+                // (the backs as they were read are let go: nothing draws them any more)
+                TramArt.shared.forget()
+            }
+        }
+    }
+    /// The scenery let go: what is being made for it is not wanted.
+    func forget() {
+        asked = false
+        turn += 1
+    }
+}
+
 /// The stop's pictures, held while the scenery shows.
 struct TramKept {
     /// Night, dusk, day.
@@ -155,11 +239,14 @@ struct TramKept {
 /// another is.
 @MainActor final class TramKeptStore: ObservableObject {
     @Published private(set) var kept: TramKept?
+    /// Round 34: drawn over a large window on an iPad, the backs are made finer once they are read (FrameFine).
+    private let finer = FrameFineBacks()
     func prepare(light: Double, pixelWidth: Int) {
-        guard kept == nil else { return }
-        if let all = TramKept.loaded(tram: true), all.sides.count == TramStop.tramSides.count { kept = all }
+        if kept == nil, let all = TramKept.loaded(tram: true), all.sides.count == TramStop.tramSides.count { kept = all }
+        finer.want(kept?.backs, pixelWidth: pixelWidth) { [weak self] backs in self?.kept?.backs = backs }
     }
     func release() {
+        finer.forget()
         guard kept != nil else { return }
         kept = nil
         TramArt.shared.forget()

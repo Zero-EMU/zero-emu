@@ -66,11 +66,14 @@ struct AirshipKept {
 /// Reads the scenery's pictures when it is shown, lets them go when another is.
 @MainActor final class AirshipKeptStore: ObservableObject {
     @Published private(set) var kept: AirshipKept?
+    /// Round 34: drawn over a large window on an iPad, the backs are made finer once they are read (FrameFine).
+    private let finer = FrameFineBacks()
     func prepare(light: Double, pixelWidth: Int) {
-        guard kept == nil else { return }
-        kept = AirshipKept.loaded()
+        if kept == nil { kept = AirshipKept.loaded() }
+        finer.want(kept?.backs, pixelWidth: pixelWidth) { [weak self] backs in self?.kept?.backs = backs }
     }
     func release() {
+        finer.forget()
         guard kept != nil else { return }
         kept = nil
         TramArt.shared.forget()

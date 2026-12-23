@@ -24,13 +24,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zero EMU's Camera uses this device's front camera as the handheld's inner camera and the back camera as its outer one, for photos and video. They are kept in Zero EMU's SD-card folder and a copy goes to Photos; nothing is uploaded. The mirror in the pencil box also uses the front camera, only to look into; no picture of it is kept."
+            "value": "Zero EMU's Camera uses this device's front camera as the handheld's inner camera and the back camera as its outer one, for photos and video. They are kept in Zero EMU's SD-card folder and a copy goes to Photos; nothing is uploaded. The mirror in the pencil box (the ice tray in the Glass style, the egg carton in White) also uses the front camera, only to look into; no picture of it is kept."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zero EMU 的「相机」用这台设备的前置摄像头当掌机的内侧相机、后置摄像头当外侧相机来拍照和录像。照片和录像存在 Zero EMU 的 SD 卡文件夹里，也存一份到「照片」，不会上传。铅笔盒里的镜子也用前置摄像头，只是照着看，不保存画面。"
+            "value": "Zero EMU 的「相机」用这台设备的前置摄像头当掌机的内侧相机、后置摄像头当外侧相机来拍照和录像。照片和录像存在 Zero EMU 的 SD 卡文件夹里，也存一份到「照片」，不会上传。铅笔盒（玻璃风格里是冰格，白风格里是蛋盒）里的镜子也用前置摄像头，只是照着看，不保存画面。"
           }
         }
       }
@@ -41,13 +41,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Photos and videos taken with Zero EMU's Camera, photos you edit, notes saved in Game Notes, and screenshots taken with Screenshot in the HOME Menu are saved to Photos as well. Zero EMU does not read your photo library."
+            "value": "Zero EMU saves to Photos the pictures and videos its Camera takes, photos you edit, Game Notes, screenshots and wallpapers. When you import from Photos, it takes only the photos you choose and never browses your library."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zero EMU 的「相机」拍的照片和录像、编辑过的照片、游戏笔记的存稿，还有主菜单「截图」截下的游戏画面，会存一份到「照片」。Zero EMU 不读取你的照片。"
+            "value": "Zero EMU 会把「相机」拍的照片和录像、编辑过的照片、游戏笔记、截图和壁纸存一份到「照片」。从「照片」导入时，只拿你选的那几张，不会翻看整个图库。"
           }
         }
       }

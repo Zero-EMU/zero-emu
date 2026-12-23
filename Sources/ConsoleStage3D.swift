@@ -17,13 +17,10 @@ import Metal
 // No photograph or model file is used: every mesh is generated here from the
 // 2D design (rounded rectangles extruded, capsules, cylinders, a cross).
 
-/// 铅笔盒's line in HOME (its tile and its small icon): an iPhone Duo shut shows
-/// the box on its outer display; a phone without one closes the lid by its latch.
+/// The box of keepsakes' line in HOME (its small icon), in the words of the box the look shows (BoxKind.blurb:
+/// 铅笔盒, 玻璃's 冰格, 白's 蛋盒).
 enum PencilBoxWords {
-    static var blurb: String {
-        DeviceShape.hasHinge ? String(localized: "攒到的小东西放在这里，挑几样贴到盒盖上；合上手机，外屏就是这只铅笔盒")
-                             : String(localized: "攒到的小东西放在这里，挑几样贴到盒盖上；拉一下搭扣，盒盖就合上")
-    }
+    static var blurb: String { BoxKind.shown.blurb }
 }
 
 /// Design units → metres: the 760-unit console is 1 m wide in the scene.
@@ -122,7 +119,7 @@ enum ConsoleHomeItem: String, CaseIterable, Identifiable {
         case .manual: return String(localized: "说明书")
         case .modes: return String(localized: "游玩模式")
         case .pictureFrame: return String(localized: "画框")
-        case .tinBox: return String(localized: "铅笔盒")
+        case .tinBox: return BoxKind.shown.title
         }
     }
     var symbol: String {
@@ -137,7 +134,7 @@ enum ConsoleHomeItem: String, CaseIterable, Identifiable {
         case .manual: return "book.closed.fill"
         case .modes: return "rectangle.on.rectangle"
         case .pictureFrame: return "photo.artframe"
-        case .tinBox: return "pencil.and.ruler"
+        case .tinBox: return BoxKind.shown.symbol
         }
     }
     var blurb: String {
@@ -146,7 +143,7 @@ enum ConsoleHomeItem: String, CaseIterable, Identifiable {
         case .camera: return PadLayoutGate.says(String(localized: "用 iPad 的前后摄像头拍照：L、R 或 A 拍，九种镜头，照片存进主机的 SD 卡"), else: String(localized: "用 iPhone 的前后摄像头拍照：L、R 或 A 拍，九种镜头，照片存进主机的 SD 卡"))
         case .album: return String(localized: "SD 卡上的照片：翻看、删除")
         case .settings: return String(localized: "主机的系统设置：用户信息、声音、触摸屏、家长控制、画面渲染、数据管理…")
-        case .importFiles: return String(localized: "从「文件」导入 3DS 软件或 Homebrew，做成卡带放到架子上")
+        case .importFiles: return String(localized: "从「文件」导入掌机软件或 Homebrew，做成卡带放到架子上")
         case .activity: return String(localized: "每个软件玩了多久、玩过几次、最近一次是什么时候")
         case .theme: return String(localized: "游戏库和主菜单的配色、掌机的机身配色")
         case .manual: return String(localized: "游戏库和掌机按键的用法")
@@ -259,7 +256,8 @@ enum ConsoleHomeShortcut: String, CaseIterable, Identifiable {
         case .save: return String(localized: "保存进度")
         case .load: return String(localized: "读取进度")
         case .notes: return String(localized: "游戏笔记")
-        case .pencilBox: return String(localized: "铅笔盒")
+        // (the box the look shows: 铅笔盒, 冰格 or 蛋盒)
+        case .pencilBox: return BoxKind.shown.title
         case .brightness: return String(localized: "屏幕亮度")
         case .filter: return String(localized: "画面滤镜")
         case .keyTaps: return String(localized: "按键点屏")
@@ -274,7 +272,7 @@ enum ConsoleHomeShortcut: String, CaseIterable, Identifiable {
         case .save: return "square.and.arrow.down"
         case .load: return "clock.arrow.circlepath"
         case .notes: return "pencil.and.outline"
-        case .pencilBox: return "pencil.and.ruler"
+        case .pencilBox: return BoxKind.shown.symbol
         case .brightness: return "sun.max"
         case .filter: return "camera.filters"
         case .keyTaps: return "hand.tap"
@@ -712,6 +710,56 @@ enum ConsoleHomeLayout {
         for child in entity.children { logTree(child, depth: depth + 1) }
     }
 
+    #if DEBUG
+    /// `--foldarc-stage-ticks` (DEBUG, 12-18): the frames RealityKit runs the stage, logged as `[stage] ticks: …` for
+    /// each second it runs them (and how long it then stood idle); nothing is logged while it stands idle.
+    nonisolated static let debugTicks = ProcessInfo.processInfo.arguments.contains("--foldarc-stage-ticks")
+    private var ticks = 0
+    private var ticksFrom: CFTimeInterval = 0
+    private var tickLast: CFTimeInterval = 0
+    private func countTick() {
+        guard Self.debugTicks else { return }
+        let now = CACurrentMediaTime()
+        let idle = now - tickLast
+        if ticks > 0, idle > 0.5 || now - ticksFrom >= 1 {
+            NSLog("[stage] ticks: %d in %.2f s (pose %@, moving %d)%@", ticks, tickLast - ticksFrom, String(describing: pose), moving ? 1 : 0,
+                  idle > 0.5 ? String(format: "; then idle %.1f s", idle) : "")
+            ticks = 0
+        }
+        if ticks == 0 { ticksFrom = now }
+        ticks += 1
+        tickLast = now
+    }
+    /// `--foldarc-anim-probe` (DEBUG, 12-18): every 3 s, the Core Animation animations on the app's layers (all its
+    /// windows), logged as `[anim] …`: the layer's view (or the layer's class), the animation's class and key, its
+    /// duration and repeat count. What XCUITest's "App animations complete" waits for, if it is one of those.
+    private static var animationProbe: Timer?
+    static func startAnimationProbe() {
+        guard animationProbe == nil, ProcessInfo.processInfo.arguments.contains("--foldarc-anim-probe") else { return }
+        animationProbe = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in
+            MainActor.assumeIsolated { ConsoleStage.logAnimations() }
+        }
+    }
+    private static func logAnimations() {
+        var found: [String] = []
+        func walk(_ layer: CALayer, _ depth: Int) {
+            for key in layer.animationKeys() ?? [] {
+                guard let animation = layer.animation(forKey: key) else { continue }
+                let owner = layer.delegate.map { String(describing: type(of: $0)) } ?? String(describing: type(of: layer))
+                found.append(String(format: "%@ %@ '%@' %.2f s x%.0f", owner, String(describing: type(of: animation)), key,
+                                    animation.duration, Double(animation.repeatCount)))
+            }
+            guard depth < 80 else { return }
+            for sublayer in layer.sublayers ?? [] { walk(sublayer, depth + 1) }
+        }
+        for scene in UIApplication.shared.connectedScenes {
+            guard let windows = (scene as? UIWindowScene)?.windows else { continue }
+            for window in windows { walk(window.layer, 0) }
+        }
+        NSLog("[anim] %d%@", found.count, found.isEmpty ? "" : ": " + found.prefix(16).joined(separator: " | "))
+    }
+    #endif
+
     // MARK: Building
 
     func build(into content: inout RealityViewCameraContent) {
@@ -769,8 +817,16 @@ enum ConsoleHomeLayout {
         shelf.attach(to: camera, studio: studio.components.has(ImageBasedLightComponent.self) ? studio : nil)
         shelfSubscription = content.subscribe(to: SceneEvents.Update.self) { [weak self] event in
             let dt = Float(event.deltaTime)
-            MainActor.assumeIsolated { self?.shelf.update(dt) }
+            MainActor.assumeIsolated {
+                self?.shelf.update(dt)
+                #if DEBUG
+                self?.countTick()
+                #endif
+            }
         }
+        #if DEBUG
+        Self.startAnimationProbe()
+        #endif
         applyPose(animated: false)
         NSLog("[stage] built in %.0f ms (printing %.0f ms)", Date().timeIntervalSince(started) * 1000, (Self.printingTime - printing) * 1000)
         if Self.debugDump {
@@ -2966,9 +3022,12 @@ enum ConsoleHomeLayout {
         guard !homeWaiting else { return }
         homeWaiting = true
         Task { @MainActor [weak self] in
-            while let self, self.busy { try? await Task.sleep(for: .milliseconds(50)) }
+            // (12-18: a cancelled wait ends at once - its sleep throws then, and the loop would spin without
+            // sleeping - and prints nothing; after a wait the menu printed is the one wanted then, `homeState`.)
+            while let self, self.busy, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
             guard let self else { return }
             self.homeWaiting = false
+            guard !Task.isCancelled else { return }
             self.showHome(self.homeState)
         }
     }
@@ -4753,7 +4812,7 @@ struct ConsoleHomeTopArt: View {
                         // (DC-07: the button's own name.)
                         Text(card.isDemo ? "暂停中 · 按 HOME 或「继续演示」回到演示" : "暂停中 · 按 HOME 或「继续游戏」回到软件").font(.system(size: 13, weight: .semibold)).foregroundStyle(SystemMenuStyle.accent)
                     } else if state.coreMissing, !card.isDemo {
-                        Text("这个构建没有附带 3DS 模拟核心，不能开启").font(.system(size: 13, weight: .semibold)).foregroundStyle(SystemMenuStyle.stop)
+                        Text("这个构建没有附带模拟核心，不能开启").font(.system(size: 13, weight: .semibold)).foregroundStyle(SystemMenuStyle.stop)
                     } else if let left = state.resumeDate, !card.isDemo {
                         Text("上次离开于 \(left.formatted(.dateTime.locale(Self.chinese).month(.abbreviated).day().hour().minute(.twoDigits)))")
                             .font(.system(size: 13, weight: .semibold)).foregroundStyle(SystemMenuStyle.accent)
@@ -5054,7 +5113,7 @@ struct ConsoleHomeTileArt: View {
         let selected = state.selection == item
         return VStack(spacing: 6) {
             ZStack {
-                if selected, style != .pencil { MenuChoicePlate(style: style, corner: 16) }
+                if selected, style != .pencil { MenuChoicePlate(style: style, corner: 16); MenuChoiceRing(style: style, corner: 16) }
                 if style == .pencil, let patch = Self.pencil(item) {
                     PencilPatch(color: patch.0, turn: patch.1).frame(width: 46, height: 46)
                 }
@@ -5128,7 +5187,7 @@ struct ConsoleHomeShortcutArt: View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         ZStack {
             if style.isDrawn {
-                if selected { MenuChoicePlate(style: style, corner: 9) }
+                if selected { MenuChoicePlate(style: style, corner: 9); MenuChoiceRing(style: style, corner: 9) }
             } else {
                 shape.fill(SystemMenuStyle.tile).shadow(color: SystemMenuStyle.ink.opacity(0.22), radius: 0, y: 1.5)
                 shape.strokeBorder(SystemMenuStyle.tileEdge.opacity(0.55), lineWidth: 1)

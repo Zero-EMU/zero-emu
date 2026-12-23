@@ -686,7 +686,7 @@ Public License instead of this License.  But first, please read
 
 
 ==================================================
-Azahar 2126.1.1 (3DS core; Zero EMU's patches in Scripts/patches/azahar)
+Azahar 2126.1.1 (emulation core; Zero EMU's patches in Scripts/patches/azahar)
 GPL-2.0-or-later / GPL-3.0
 Third-Party/azahar/license.txt
 ==================================================

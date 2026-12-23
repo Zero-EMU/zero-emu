@@ -520,15 +520,19 @@ struct StickyPaper {
         photoName = sheet.photo
         photo = sheet.photo == nil ? nil : CameraRoll.image(at: StickyPadFiles.photo(sheet.id), maxPixel: 1024)
     }
+    /// What `commit()` did (12-18): the sheet written down; nothing to write (none up, or one still blank: a
+    /// last page blank again goes off the disk); or a write that failed — said, and the sheet stays up as it is
+    /// (its photo on disk as it was), not left behind by a page turn or 放回便签.
+    enum Kept: Equatable, Sendable { case written, nothing, failed }
     /// The working state back into the sheet and onto disk (a sheet still
     /// blank is kept in memory only). `quietly`: as the sheet is drawn on
     /// (`keepSoon`) — a write that fails is said once, not at every stroke.
-    @discardableResult func commit(quietly: Bool = false) -> Bool {
+    @discardableResult func commit(quietly: Bool = false) -> Kept {
         // (Written down now: no later write of the same waits.)
         keepTask?.cancel()
         keepTask = nil
         unkeptSince = nil
-        guard var sheet = current else { return false }
+        guard var sheet = current else { return .nothing }
         let wasBlank = sheet.isBlank
         sheet.drawing = drawing
         sheet.strokes = strokes
@@ -537,7 +541,7 @@ struct StickyPaper {
         sheet.background = background == nil ? nil : backgroundSide
         sheet.photo = photo == nil ? nil : photoName
         if sheet.software == nil { sheet.software = softwareTitle }
-        if sheet.isBlank && wasBlank { sheets[index] = sheet; return false }
+        if sheet.isBlank && wasBlank { sheets[index] = sheet; return .nothing }
         if sheet.isBlank, index == sheets.count - 1 {
             // The pad's last page blank again — what was on it taken back or wiped: it is the fresh page it was,
             // in memory only, so its files go. (Written down blank, it came back the next time as a page made
@@ -549,7 +553,7 @@ struct StickyPaper {
             pendingPhoto = nil
             keepPad()
             NSLog("[notes] sheet %@ blank again: off the disk", String(sheet.id.prefix(8)))
-            return false
+            return .nothing
         }
         sheet.saved = Date()
         sheets[index] = sheet
@@ -561,8 +565,10 @@ struct StickyPaper {
             if photo == nil {
                 try? FileManager.default.removeItem(at: photoFile)
             } else if let chosen = pendingPhoto {
-                try? FileManager.default.removeItem(at: photoFile)
-                try FileManager.default.copyItem(at: chosen, to: photoFile)
+                // (12-18) Copied in beside the photo the sheet has, then put in its place in one step: a copy
+                // that fails (the disk full, the album's picture gone) leaves that photo as it was, and the new
+                // one waits for the next write. (The old one was deleted first: such a copy left neither.)
+                try Self.replace(photoFile, withCopyOf: chosen)
                 pendingPhoto = nil
             }
             if let background, let side = backgroundSide {
@@ -583,11 +589,11 @@ struct StickyPaper {
             keepFailureSaid = false
             NSLog("[notes] sheet %@ kept (%d strokes, background %@, photo %@)%@", String(sheet.id.prefix(8)), strokes, backgroundSide ?? "none", sheet.photo ?? "none",
                   quietly ? ", as it is drawn on" : "")
-            return true
+            return .written
         } catch {
             if !(quietly && keepFailureSaid) { say(String(localized: "没能保存这一张：\(error.localizedDescription)")) }
             keepFailureSaid = true
-            return false
+            return .failed
         }
     }
 
@@ -601,7 +607,9 @@ struct StickyPaper {
     func flip(forward: Bool) {
         guard !confirmingTear else { return }
         if !forward, index == 0 { ConsoleHaptics.shared.play(.sliderStop, .press); return }
-        commit()
+        // (12-18) The sheet up could not be written down (said): it stays up as it is. (Turned away from, what of it
+        // was not on disk yet, a new photo or the screen under it, went with the turn.)
+        guard commit() != .failed else { ConsoleHaptics.shared.play(.sliderStop, .press); return }
         if !forward {
             index -= 1
         } else if index + 1 < sheets.count {
@@ -635,7 +643,8 @@ struct StickyPaper {
     /// The turn of 新的一张, once its animation is over.
     func turnToNewPage() {
         guard !confirmingTear else { return }
-        commit()
+        // (12-18: not turned while the sheet up cannot be written down, as `flip`)
+        guard commit() != .failed else { ConsoleHaptics.shared.play(.sliderStop, .press); return }
         addFreshPage()
         index = sheets.count - 1
         take(sheets[index])
@@ -861,7 +870,7 @@ struct StickyPaper {
         photoName = chosen.name
         pendingPhoto = chosen.url
         closePhotoPicker(sound: false)
-        guard commit() else { return }
+        guard commit() == .written else { return }
         ConsoleSounds.shared.play(.select)
         say(String(localized: "照片放到上屏了，在下屏写字"))
         NSLog("[notes] sheet %d: %@ on the upper screen", index + 1, chosen.name)
@@ -873,7 +882,8 @@ struct StickyPaper {
         photoName = nil
         pendingPhoto = nil
         closePhotoPicker(sound: false)
-        commit()
+        // (12-18: a write that failed is said, not talked over)
+        guard commit() != .failed else { return }
         ConsoleSounds.shared.play(.back)
         say(String(localized: "拿掉了上屏的照片"))
         NSLog("[notes] sheet %d: photo taken away", index + 1)
@@ -956,7 +966,8 @@ struct StickyPaper {
     /// one at its end, or after the last), and up.
     func putDraftBack() {
         guard let draft = selectedDraft else { return }
-        commit()
+        // (12-18) The sheet up not written down (said): it stays up as it is, and the copy waits in 存稿.
+        guard commit() != .failed else { return }
         var sheet = StickySheet.fresh(paper: (sheets.last?.paper ?? -1) + 1, software: softwareTitle)
         if let data = try? Data(contentsOf: draft.sheetFile), let kept = try? StickyPadFiles.decode(data) {
             sheet.drawing = kept.drawing
@@ -983,9 +994,12 @@ struct StickyPaper {
             if (try? Self.writePNG(picture, to: StickyPadFiles.picture(sheet.id, side: "copy"))) != nil { sheet.background = "copy" }
         }
         if sheet.isBlank { say(String(localized: "这份存稿打不开了")); return }
+        // (12-18) Written down before it goes on the pad: one that cannot be leaves the pad and the sheet up as they
+        // were, and the files copied for it go. (Before, a failed write left it up on the pad while what was being
+        // written on was still the sheet before: the next write put that sheet's strokes under its name.)
+        do { try StickyPadFiles.save(sheet) } catch { StickyPadFiles.remove(sheet); say(String(localized: "没能放回：\(error.localizedDescription)")); return }
         if let last = sheets.last, last.isBlank { sheets[sheets.count - 1] = sheet } else { sheets.append(sheet) }
         index = sheets.count - 1
-        do { try StickyPadFiles.save(sheet) } catch { say(String(localized: "没能放回：\(error.localizedDescription)")); return }
         take(sheet)
         keepPad()
         galleryOpen = false
@@ -1179,6 +1193,24 @@ struct StickyPaper {
         let size = CGSize(width: picture.width * scale, height: picture.height * scale)
         return CGRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height)
     }
+    /// (12-18) `file` made a copy of `source`: copied into a temporary file beside it first, then put in its
+    /// place in one step (replaced, or moved there when there is none yet). A copy that fails leaves `file` as it
+    /// was, and no temporary file behind.
+    static func replace(_ file: URL, withCopyOf source: URL) throws {
+        let fm = FileManager.default
+        let temporary = file.deletingLastPathComponent().appendingPathComponent(".foldarc-copy-\(UUID().uuidString)")
+        do {
+            try fm.copyItem(at: source, to: temporary)
+            if fm.fileExists(atPath: file.path) {
+                _ = try fm.replaceItemAt(file, withItemAt: temporary)
+            } else {
+                try fm.moveItem(at: temporary, to: file)
+            }
+        } catch {
+            try? fm.removeItem(at: temporary)
+            throw error
+        }
+    }
     static func writePNG(_ image: CGImage, to url: URL) throws {
         guard let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else {
             throw NSError(domain: "FoldArc.notes", code: 1, userInfo: [NSLocalizedDescriptionKey: String(localized: "写不了图片")])
@@ -1352,7 +1384,10 @@ struct GameNoteCanvas: UIViewRepresentable {
     enum TwoFingers { case moved(dy: CGFloat), ended(dy: CGFloat, velocity: CGFloat), cancelled }
     func makeUIView(context: Context) -> PKCanvasView {
         let view = GameNoteCanvasView()
-        view.placed = { [weak coordinator = context.coordinator] in coordinator?.placed() }
+        // (12-18: put on again at once, and once more under a picture of the pad: `inPlace`)
+        view.placed = { [weak coordinator = context.coordinator] in coordinator?.inPlace() }
+        // (12-18) Known by this in the UI tests, where it says how many strokes it holds (GameNoteCanvasView).
+        view.accessibilityIdentifier = "notes-canvas"
         // Two fingers together: a pan of their own, beside PencilKit's
         // drawing (one finger draws; the second cancels the stroke).
         let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.twoFingerPan(_:)))
@@ -1411,18 +1446,35 @@ struct GameNoteCanvas: UIViewRepresentable {
         if coordinator.loadedSheet != sheetID || resized {
             coordinator.loadedSheet = sheetID
             coordinator.loadedSize = size
+            coordinator.dropWaiting()
+            // (12-17) Its first stroke put on again once drawn (`againOnceDrawn`).
+            coordinator.againOnceDrawn = true
             var drawing = (try? PKDrawing(data: model.drawing)) ?? PKDrawing()
             if size.width > 1, size.height > 1, model.canvasSize.width > 1, model.canvasSize.height > 1,
                abs(size.width - model.canvasSize.width) > 0.5 || abs(size.height - model.canvasSize.height) > 0.5 {
                 drawing = drawing.transformed(using: CGAffineTransform(scaleX: size.width / model.canvasSize.width, y: size.height / model.canvasSize.height))
             }
             coordinator.shown = drawing
-            if view.drawing != drawing {
+            let given = view.drawing != drawing
+            if given {
                 coordinator.settingDrawing = true
                 view.drawing = drawing
                 coordinator.settingDrawing = false
             }
             view.undoManager?.removeAllActions()
+            // (12-18) And put on again: at once, out of this update — PencilKit draws a drawing just given anyway, so
+            // it does not blink (where the canvas had it already, under a picture of the pad) — and 0.4 s later under
+            // a picture of the pad, as after 撤销 (and once more after that: `putOnAgainLater`). A sheet turned to
+            // (L / R, 上一张 / 下一张, 新的一张, 撕掉, 放回便签), or a pad of another size, gets its strokes here only,
+            // and PencilKit at times drew none of them: the written sheet pulled back over two blank pages came up
+            // blank in the UI tests (1.2 on the iPhone Duo's cover, 1.1.0 on other phones), its strokes on the canvas
+            // and in the sheet all the same. Nothing put them on again: `placed` comes with a window or another size,
+            // which a turn does not give, and the 12-17 put-on-again once the hand draws. (A blank sheet has nothing
+            // to put on.)
+            if !drawing.strokes.isEmpty {
+                coordinator.placed("a sheet put on", covered: !given)
+                coordinator.placed("a sheet put on, again", after: 0.4, covered: true)
+            }
             #if DEBUG
             NSLog("[notes] canvas: sheet %@ for a pad of %.0f x %.0f (kept with %.0f x %.0f), %d strokes; the view %.0f x %.0f%@",
                   String(sheetID.prefix(8)), size.width, size.height, model.canvasSize.width, model.canvasSize.height, drawing.strokes.count,
@@ -1439,7 +1491,28 @@ struct GameNoteCanvas: UIViewRepresentable {
             #if DEBUG
             let before = view.drawing.strokes.count
             #endif
+            // (A picture over the pad, while a drawing is put on again, comes
+            // off first: the undo is seen at once.)
+            coordinator.takeCoverOff("撤销")
             view.undoManager?.undo()
+            // (12-17) What 撤销 left, taken off the canvas and put on again,
+            // as `placed` does: at times PencilKit drew none of it — the
+            // canvas and the sheet still had the strokes left (the sheet
+            // showed them once opened again), the pad showed nothing (in the
+            // UI tests on an iPhone 17e and on the iPhone Duo's inner display).
+            // (At once it does not blink: PencilKit draws the undo anyway.)
+            coordinator.placed("after 撤销")
+            // (12-17) And once more 0.4 s later, when PencilKit's own work for
+            // the undo is done: in the UI tests the put-on-again at once was
+            // lost with it in 2 of 40 rounds (the pad blank seconds later).
+            // By then the pad shows the drawing, and taken off and put on
+            // again it would blink: so under a picture of the pad (`covered`).
+            // And the hand's next stroke once drawn, the same way: after a
+            // 撤销 that left the sheet blank, the strokes that followed at
+            // times showed while drawn and vanished when done (3 of 40 rounds).
+            // (These wait only until a stroke begins or another sheet comes.)
+            coordinator.placed("after 撤销, again", after: 0.4, covered: true)
+            coordinator.againOnceDrawn = true
             #if DEBUG
             // (Once, one 撤销 seemed to take both strokes off the pad while
             // the sheet kept one. Said here: the canvas's strokes before and
@@ -1458,6 +1531,7 @@ struct GameNoteCanvas: UIViewRepresentable {
         }
         if coordinator.clearSeen != model.clearRequests {
             coordinator.clearSeen = model.clearRequests
+            coordinator.takeCoverOff("cleared")
             coordinator.shown = PKDrawing()
             if !view.drawing.strokes.isEmpty {
                 coordinator.settingDrawing = true
@@ -1474,6 +1548,59 @@ struct GameNoteCanvas: UIViewRepresentable {
         var loadedSize = CGSize.zero
         var undoSeen = 0
         var clearSeen = 0
+        /// A put-on-again waiting its time (`placed(after:)`); one at most.
+        private var waiting: DispatchWorkItem?
+        /// (12-18) What waits is a put-on-again's once more (`putOnAgainLater`): a stroke that begins drops it
+        /// without asking for one of its own (the first of the two was done).
+        private var waitingIsOnceMore = false
+        /// The hand's next change of the drawing is put on again once drawn,
+        /// covered (`placed`): set by 撤销 and by a sheet put on the canvas —
+        /// the strokes PencilKit at times did not draw came right after those
+        /// (the first strokes on a fresh page, or after a 撤销 that left the
+        /// sheet blank) — and again when a stroke began before its time.
+        var againOnceDrawn = false
+        /// A picture of the pad over the canvas while its drawing is put on
+        /// again (`covered`), so that nothing blinks; off after 0.6 s, or at
+        /// once when a stroke begins, at a 撤销, another sheet, the sheet
+        /// cleared or a flower stamped. (PencilKit's word that it has drawn
+        /// all it shows, canvasViewDidFinishRendering, never came 0.05 s or
+        /// more after the drawing was put on again in the UI tests: not used.)
+        private weak var cover: UIView?
+        private var coverOn: TimeInterval = 0
+        private var uncover: DispatchWorkItem?
+        /// Another sheet up: nothing of the last one is put on again.
+        func dropWaiting() {
+            waiting?.cancel()
+            waiting = nil
+            takeCoverOff("another sheet")
+        }
+        /// A stroke begins: what waits is cancelled (and this stroke is put
+        /// on again once drawn instead), and a picture over the pad comes off.
+        func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
+            takeCoverOff("a stroke began")
+            guard let pending = waiting else { return }
+            pending.cancel()
+            waiting = nil
+            if !waitingIsOnceMore { againOnceDrawn = true }
+        }
+        /// (12-18) A tool's use ended. A stroke cancelled by a second finger, or the eraser over bare paper, changes
+        /// nothing, so what its beginning cancelled waited for the next change — a sheet's strokes PencilKit did not
+        /// draw stayed undrawn till then: asked for here. A change that follows takes its place
+        /// (`canvasViewDrawingDidChange`).
+        func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
+            guard againOnceDrawn, waiting == nil else { return }
+            placed("a tool ended", after: 0.5, covered: true)
+        }
+        func takeCoverOff(_ why: String) {
+            uncover?.cancel()
+            uncover = nil
+            guard let picture = cover else { return }
+            picture.removeFromSuperview()
+            cover = nil
+            #if DEBUG
+            NSLog("[notes] canvas: the picture over the pad off after %.2f s (%@)", ProcessInfo.processInfo.systemUptime - coverOn, why)
+            #endif
+        }
         var settingDrawing = false
         /// The drawing the canvas and the model last agreed on: what the
         /// model put on the canvas, or what the canvas last told the model.
@@ -1491,6 +1618,7 @@ struct GameNoteCanvas: UIViewRepresentable {
             var after = before
             after.strokes.append(contentsOf: StickyFlowerStamp.strokes(at: tap.location(in: canvas), size: 34))
             canvas.undoManager?.registerUndo(withTarget: canvas) { target in target.drawing = before }
+            takeCoverOff("a flower")
             canvas.drawing = after
             MainActor.assumeIsolated { model.stamped() }
         }
@@ -1523,21 +1651,76 @@ struct GameNoteCanvas: UIViewRepresentable {
         /// always draw a drawing it was given before that — a sheet opened
         /// again came up blank on one pad or the other, its strokes on the
         /// canvas all the same (which of the two went with whether the
-        /// strokes were scaled as they were loaded).
-        func placed() {
-            // (Out of the layout pass that told of it.)
-            DispatchQueue.main.async { [weak self] in
-                guard let self, let view = self.view, view.window != nil else { return }
-                let drawing = view.drawing
-                guard !drawing.strokes.isEmpty else { return }
-                self.settingDrawing = true
-                view.drawing = PKDrawing()
-                view.drawing = drawing
-                self.settingDrawing = false
-                #if DEBUG
-                NSLog("[notes] canvas: in its place, %.0f x %.0f: its %d strokes put on again", view.bounds.width, view.bounds.height, drawing.strokes.count)
-                #endif
+        /// strokes were scaled as they were loaded). (12-17: after 撤销 too;
+        /// `why` says which, in the log; with a `delay` it waits that long,
+        /// cancelled by a stroke that begins or another sheet.)
+        func placed(_ why: String = "in its place", after delay: TimeInterval = 0, covered: Bool = false) {
+            guard delay > 0 else {
+                // (Out of the layout pass, or the update, that told of it.)
+                DispatchQueue.main.async { [weak self] in _ = self?.putOnAgain(why, covered: covered) }
+                return
             }
+            putOnAgainLater(why, after: delay, covered: covered)
+        }
+        /// (12-18) The canvas has its place on the screen, or another size there (`GameNoteCanvasView.placed`): put
+        /// on again at once, as before, and 0.4 s later under a picture of the pad, as a sheet put on is (the
+        /// program opened again, the display changed or turned).
+        func inPlace() {
+            placed()
+            placed("in its place, again", after: 0.4, covered: true)
+        }
+        /// A put-on-again `delay` from now, cancelled by a stroke that begins or another sheet. (12-18) Done, it asks
+        /// for one more a second later, under a picture of the pad: a put-on-again was at times lost itself (in the
+        /// UI tests 2 of 40 right after 撤销, and once a sheet's first stroke stayed undrawn after its one).
+        private func putOnAgainLater(_ why: String, after delay: TimeInterval, covered: Bool, onceMore: Bool = false) {
+            waiting?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.waiting = nil
+                if self.putOnAgain(why, covered: covered), !onceMore {
+                    self.putOnAgainLater(why + ", once more", after: 1.0, covered: true, onceMore: true)
+                }
+            }
+            waiting = work
+            waitingIsOnceMore = onceMore
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        }
+        /// The canvas's drawing taken off and put on again; false where nothing was done (no window, no strokes, or
+        /// a stroke being drawn: then once it is drawn).
+        @discardableResult private func putOnAgain(_ why: String, covered: Bool) -> Bool {
+            guard let view = self.view, view.window != nil else { return false }
+            // (12-17: not in the middle of a stroke — a drawing set then
+            // could cancel it — but once it is drawn.)
+            let state = view.drawingGestureRecognizer.state
+            if state == .began || state == .changed { againOnceDrawn = true; return false }
+            let drawing = view.drawing
+            guard !drawing.strokes.isEmpty else { return false }
+            if covered { putCoverOn(view) }
+            settingDrawing = true
+            view.drawing = PKDrawing()
+            view.drawing = drawing
+            settingDrawing = false
+            #if DEBUG
+            NSLog("[notes] canvas: %@, %.0f x %.0f: its %d strokes put on again%@", why, view.bounds.width, view.bounds.height, drawing.strokes.count,
+                  covered ? (cover != nil ? ", under a picture of the pad" : ", no picture of the pad to be had") : "")
+            #endif
+            return true
+        }
+        /// (12-17) What the pad shows now, as a picture over the canvas: taken
+        /// off and put on again, a drawing PencilKit already showed went blank
+        /// for ~0.14 s in the UI tests' screen recordings; under the picture
+        /// it is drawn again unseen.
+        private func putCoverOn(_ view: PKCanvasView) {
+            takeCoverOff("another picture")
+            guard let picture = view.snapshotView(afterScreenUpdates: false) else { return }
+            picture.frame = view.bounds
+            picture.isUserInteractionEnabled = false
+            view.addSubview(picture)
+            cover = picture
+            coverOn = ProcessInfo.processInfo.systemUptime
+            let work = DispatchWorkItem { [weak self] in self?.takeCoverOff("0.6 s") }
+            uncover = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
         }
         func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
             guard !settingDrawing else { return }
@@ -1565,6 +1748,10 @@ struct GameNoteCanvas: UIViewRepresentable {
             Task { @MainActor in
                 model.drew(drawing.dataRepresentation(), strokes: drawing.strokes.count, size: size)
             }
+            if againOnceDrawn {
+                againOnceDrawn = false
+                placed("the first stroke after 撤销 or a sheet put on", after: 0.3, covered: true)
+            }
         }
     }
 }
@@ -1574,6 +1761,13 @@ struct GameNoteCanvas: UIViewRepresentable {
 final class GameNoteCanvasView: PKCanvasView {
     var placed: (() -> Void)?
     private var placedSize = CGSize.zero
+    /// (12-18) For the UI tests (`notes-canvas`): how many strokes the canvas holds — what PencilKit was given to
+    /// draw; whether it drew them, only a picture of the pad tells. (No element of its own: VoiceOver does not read
+    /// it.)
+    override var accessibilityValue: String? {
+        get { String(drawing.strokes.count) }
+        set { super.accessibilityValue = newValue }
+    }
     override func layoutSubviews() {
         super.layoutSubviews()
         guard window != nil, bounds.width > 1, bounds.height > 1,
@@ -2358,19 +2552,39 @@ private struct StickyLiftEdge: View {
 /// The tools along the bottom, tight (a 3DS-sized lower screen is 320
 /// points wide): the pen — its ink; a touch opens the inks' menu —
 /// and the eraser, 撤销; 截屏, 新的一张 (back as it was),
-/// 撕掉, 保存.
+/// 撕掉, 保存. 12-10: with 截屏 in it the row asked for more than the screen
+/// is wide, and the longest name, 新的一张, gave way alone: set smaller than
+/// the others, then cut short. The row is tried looser to tighter (the
+/// names' size, the room round them) and the first that fits is the one
+/// drawn: every name whole, and all of one size.
 private struct StickyToolRow: View {
     @ObservedObject var model: GameNotesModel
     var s: Double
     /// Round 33: in one of the looks the row is the page's paper under a
     /// hairline (not a dark band), the chosen pen ringed in the look's ink.
     @ScreenStyle private var style
+    /// How tight a row is: the names' size (GameNotePill), between two keys,
+    /// either side of 撕掉, at the row's ends (points at the screen's scale).
+    static let gaps: [(between: Double, tear: Double, ends: Double)] = [(4, 3, 6), (4, 2, 6), (3, 1.5, 5), (3, 1, 4)]
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            row(tight: 0)
+            row(tight: 1)
+            row(tight: 2)
+            // (The tightest is drawn whether it fits or not: there a name
+            // still gives way as it used to.)
+            row(tight: 3)
+        }
+        .frame(height: 34 * s)
+        .modifier(NotesKeyBand())
+    }
+    private func row(tight: Int) -> some View {
         // Each key is touched as tall as the row (34; the keys are drawn 24)
         // and a finger's 44 at least: where the row is lower than that, up
         // over the room under the pad (nothing there takes a touch).
         let over = 5 * s + max(0, AppMetrics.touch - 34 * s), under = 5 * s
-        HStack(spacing: 4 * s) {
+        let gap = Self.gaps[tight]
+        return HStack(spacing: gap.between * s) {
             // 11-06: the pens as before (black, red, blue, the eraser),
             // the third one now the inks' menu: it shows the ink last picked
             // there and opens the menu.
@@ -2417,28 +2631,26 @@ private struct StickyToolRow: View {
                     .accessibilityAddTraits(model.pen == pen ? [.isButton, .isSelected] : .isButton)
                 }
             }
-            GameNotePill(title: String(localized: "撤销"), symbol: "arrow.uturn.backward", color: FixedMenuStyle.inkSoft, s: s, identifier: "notes-undo", compact: true,
+            GameNotePill(title: String(localized: "撤销"), symbol: "arrow.uturn.backward", color: FixedMenuStyle.inkSoft, s: s, identifier: "notes-undo", compact: true, tight: tight,
                          touchAbove: over, touchBelow: under) { model.undo() }
             Spacer(minLength: 0)
             if model.hasScreens {
-                GameNotePill(title: model.backgroundSide == nil ? String(localized: "截屏") : (model.backgroundSide == "top" ? String(localized: "截下屏") : String(localized: "去掉画面")), symbol: "rectangle.inset.filled", color: FixedMenuStyle.accent, s: s, identifier: "notes-take", compact: true,
+                GameNotePill(title: model.backgroundSide == nil ? String(localized: "截屏") : (model.backgroundSide == "top" ? String(localized: "截下屏") : String(localized: "去掉画面")), symbol: "rectangle.inset.filled", color: FixedMenuStyle.accent, s: s, identifier: "notes-take", compact: true, tight: tight,
                              touchAbove: over, touchBelow: under) { model.cycleScreen() }
             } else if model.background != nil {
-                GameNotePill(title: String(localized: "去掉画面"), symbol: "xmark.rectangle", color: FixedMenuStyle.inkSoft, s: s, identifier: "notes-take-none", compact: true,
+                GameNotePill(title: String(localized: "去掉画面"), symbol: "xmark.rectangle", color: FixedMenuStyle.inkSoft, s: s, identifier: "notes-take-none", compact: true, tight: tight,
                              touchAbove: over, touchBelow: under) { model.takeScreen(nil) }
             }
-            GameNotePill(title: String(localized: "新的一张"), symbol: "plus", color: FixedMenuStyle.go, s: s, identifier: "notes-new", compact: true,
+            GameNotePill(title: String(localized: "新的一张"), symbol: "plus", color: FixedMenuStyle.go, s: s, identifier: "notes-new", compact: true, tight: tight,
                          touchAbove: over, touchBelow: under) { model.newSheet() }
             // 撕掉 throws the sheet away: a little apart from the keys either side.
-            GameNotePill(title: String(localized: "撕掉"), symbol: "trash", color: FixedMenuStyle.stop, s: s, identifier: "notes-tear", compact: true,
+            GameNotePill(title: String(localized: "撕掉"), symbol: "trash", color: FixedMenuStyle.stop, s: s, identifier: "notes-tear", compact: true, tight: tight,
                          touchAbove: over, touchBelow: under) { model.askTear() }
-                .padding(.horizontal, 3 * s)
-            GameNotePill(title: String(localized: "存一份"), symbol: "paperclip", color: FixedMenuStyle.accent, s: s, identifier: "notes-save", compact: true, main: true,
+                .padding(.horizontal, gap.tear * s)
+            GameNotePill(title: String(localized: "存一份"), symbol: "paperclip", color: FixedMenuStyle.accent, s: s, identifier: "notes-save", compact: true, main: true, tight: tight,
                          touchAbove: over, touchBelow: under) { model.save() }
         }
-        .padding(.horizontal, 6 * s)
-        .frame(height: 34 * s)
-        .modifier(NotesKeyBand())
+        .padding(.horizontal, gap.ends * s)
     }
 }
 
@@ -2701,7 +2913,10 @@ private struct StickyPhotoThumb: View {
             .overlay(
                 Group {
                     if let image {
+                        // (12-18) Filled, its frame runs past the print (only the drawing is cut): it takes no touches,
+                        // or the prints above, under and beside it would lose them (the white under it is the cell's).
                         Image(decorative: image, scale: 1).resizable().scaledToFill()
+                            .allowsHitTesting(false)
                     } else {
                         FixedMenuStyle.paperDeep
                     }
@@ -2980,6 +3195,10 @@ private struct GameNotePill: View {
     /// Round 33: the main one of its row (in the looks drawn as their main
     /// button; `color` is the first drawing's fill).
     var main = false
+    /// 12-10 (the row of tools, StickyToolRow): how tight its row is, 0 as
+    /// it always was: the words' size and the room either side of them.
+    var tight = 0
+    static let fits: [(words: Double, sides: Double)] = [(9.5, 6), (9, 5), (9, 4), (8.5, 3.5)]
     /// How far over and under the pill a touch still takes it (the tool
     /// row: out to its edges); with none, the pill itself.
     var touchAbove = 0.0
@@ -2987,14 +3206,15 @@ private struct GameNotePill: View {
     var action: () -> Void
     @ScreenStyle private var style
     var body: some View {
+        let fit = Self.fits[min(max(0, tight), Self.fits.count - 1)]
         Button(action: action) {
             HStack(spacing: 4 * s) {
                 if !compact { Image(systemName: symbol).font(.system(size: 9 * s, weight: .bold)) }
-                Text(title).font(.system(size: (compact ? 9.5 : 10) * s, weight: style.isDrawn ? (main ? .bold : .semibold) : .bold, design: style.isDrawn ? .default : .rounded))
+                Text(title).font(.system(size: (compact ? fit.words : 10) * s, weight: style.isDrawn ? (main ? .bold : .semibold) : .bold, design: style.isDrawn ? .default : .rounded))
                     .lineLimit(1).minimumScaleFactor(0.7)
             }
             .foregroundStyle(style.isDrawn ? StyleMenuButtonFace.ink(style, primary: main, stop: color == FixedMenuStyle.stop) : Color.white)
-            .padding(.horizontal, (compact ? 6 : 8) * s)
+            .padding(.horizontal, (compact ? fit.sides : 8) * s)
             .frame(height: (compact ? 24 : 26) * s)
             .background {
                 if style.isDrawn {

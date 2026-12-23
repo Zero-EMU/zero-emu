@@ -440,7 +440,9 @@ import UIKit
         guard gameURL != nil, !stopIssued else { completion(.failure(Self.error(String(localized: "没有正在运行的游戏")))); return }
         if let info = SaveStates.readInfo(for: url), info.core != coreIdentity {
             appendLog("state refused: made by \(info.core), running \(coreIdentity)")
-            completion(.failure(Self.error(String(localized: "这份进度由另一个版本的核心（\(info.core)）保存，当前是 \(coreIdentity)；为避免出错没有读取。"))))
+            // (12-18: a code of its own — 继续上次 keeps such a state aside: SaveStates.loadFailure)
+            completion(.failure(Self.error(String(localized: "这份进度是另一个版本的 Zero EMU 存的，现在这个版本读不了；为免出错没有读取，它还留着。"),
+                                           code: SaveStates.otherVersionCode)))
             return
         }
         let host = host
@@ -464,8 +466,8 @@ import UIKit
         guard host.gameLoaded, !loading, !stopIssued else { return }
         host.startPaused()
     }
-    nonisolated private static func error(_ message: String) -> NSError {
-        NSError(domain: "FoldArc.Azahar", code: 20, userInfo: [NSLocalizedDescriptionKey: message])
+    nonisolated private static func error(_ message: String, code: Int = 20) -> NSError {
+        NSError(domain: "FoldArc.Azahar", code: code, userInfo: [NSLocalizedDescriptionKey: message])
     }
 
     // MARK: Input
@@ -1103,6 +1105,52 @@ enum SaveStates {
         let url = resume(for: game)
         try? FileManager.default.removeItem(at: url)
         try? FileManager.default.removeItem(at: info(for: url))
+    }
+    /// 12-18: what a state that could not be loaded is, for what becomes of its file (继续上次): gone meanwhile
+    /// (`missing`); made by another core version and refused before the core saw it (`otherVersion`: kept aside,
+    /// keepAside); read, and turned away by the core (`damaged`: it never reads); anything else — the file not to be
+    /// opened just now, the game not running — `unreadable`: left as it is, to be tried again.
+    enum LoadFailure: Equatable { case missing, unreadable, otherVersion, damaged }
+    /// AzaharSession's code (its domain "FoldArc.Azahar") for a state refused as another core version's.
+    static let otherVersionCode = 21
+    static func loadFailure(_ error: Error) -> LoadFailure {
+        let error = error as NSError
+        if error.domain == "FoldArc.Azahar", error.code == otherVersionCode { return .otherVersion }
+        // The host (FALibretroCore): 13 an empty state, 14 one the core could not unserialize (10: no game loaded).
+        if error.domain == "FoldArc.LibretroCore", error.code == 13 || error.code == 14 { return .damaged }
+        if (error.domain == NSCocoaErrorDomain && (error.code == NSFileReadNoSuchFileError || error.code == NSFileNoSuchFileError))
+            || (error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT)) { return .missing }
+        return .unreadable
+    }
+    /// 12-18: a state set aside under the name ".kept", with its JSON (PS-19: a 继续上次 another core version saved,
+    /// no longer offered; 系统设置's page of the states lists it): put in the place of one kept aside before in one
+    /// step, so that one is never removed before this one is in place. False: not moved — the state stays where it
+    /// was, and nothing was removed.
+    static func keepAside(_ state: URL) -> Bool {
+        let fm = FileManager.default
+        let kept = state.appendingPathExtension("kept")
+        guard fm.fileExists(atPath: state.path) else { return false }
+        do {
+            if fm.fileExists(atPath: kept.path) {
+                _ = try fm.replaceItemAt(kept, withItemAt: state)
+            } else {
+                try fm.moveItem(at: state, to: kept)
+            }
+        } catch {
+            return false
+        }
+        let stateInfo = info(for: state), keptInfo = info(for: kept)
+        if fm.fileExists(atPath: stateInfo.path) {
+            if fm.fileExists(atPath: keptInfo.path) {
+                _ = try? fm.replaceItemAt(keptInfo, withItemAt: stateInfo)
+            } else {
+                try? fm.moveItem(at: stateInfo, to: keptInfo)
+            }
+        } else {
+            // (The one kept before had its own: it does not tell of this one.)
+            try? fm.removeItem(at: keptInfo)
+        }
+        return true
     }
     static var appVersion: String {
         let info = Bundle.main.infoDictionary

@@ -15,7 +15,7 @@ enum OpenSourceNotice {
     static let coreRelease = "Azahar 2126.1.1"
     static let components: [(name: String, license: String)] = [
         (String(localized: "Zero EMU（界面、外壳、Orbit Garden 演示）"), "GPL-3.0-only"),
-        (String(localized: "\(coreRelease.replacingOccurrences(of: "Azahar ", with: String(localized: "Azahar 3DS 核心 ")))（含 Zero EMU 的补丁）"), "GPL-2.0-or-later / GPL-3.0"),
+        (String(localized: "\(coreRelease.replacingOccurrences(of: "Azahar ", with: String(localized: "Azahar 模拟核心 ")))（含 Zero EMU 的补丁）"), "GPL-2.0-or-later / GPL-3.0"),
         (String(localized: "MoltenVK 1.4.2（Vulkan → Metal）"), "Apache-2.0"),
         ("faad2", "GPL-2.0-or-later"),
         ("SoundTouch", "LGPL-2.1"),

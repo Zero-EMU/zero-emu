@@ -232,7 +232,7 @@ import UIKit
             }
             if reportsPresses {
                 let key = layout.key(for: source)
-                lastPress = "\(source.title) → " + (key.map { String(localized: "3DS 的 \($0.rawValue.uppercased())") } ?? String(localized: "（没有用）"))
+                lastPress = "\(source.title) → " + (key.map { String(localized: "掌机的 \($0.rawValue.uppercased())") } ?? String(localized: "（没有用）"))
             }
         }
         guard let handler else { return }
@@ -298,6 +298,11 @@ import UIKit
     private var keysIgnored: Set<Int> = []
     /// A target the 键盘 page is waiting for: the next key pressed goes to it.
     private var keyCapture: ((Int) -> Void)?
+    /// 画框 on an iPad takes a few keys by their own names while it is up (PadPictureFrame.takeKeys): it is asked
+    /// first — not while text is typed, nor with ⌘ — and a key it takes does not reach the console. (`frameKeysOwner`:
+    /// the frame that asked, so that one going away leaves a newer one's alone.)
+    var frameKeys: ((Int) -> Bool)?
+    var frameKeysOwner: UUID?
     /// Whether the keyboard has played since the play view took it: losing
     /// it then pauses the game, as losing a controller does.
     private var keyboardPlayed = false
@@ -309,6 +314,9 @@ import UIKit
         typingIn = typingIn.filter { $0.value() }
         return !typingIn.isEmpty
     }
+    /// 12-16: whether a text field has the keyboard now: an iPad's menu bar leaves the 游戏 commands' keys to it then
+    /// (FoldArcAppDelegate.canPerformAction), as the keys taken here are left.
+    var isTyping: Bool { typingNow() }
 
     /// Another layout for the keyboard (kept for the next launch too).
     func setKeyboardLayout(_ new: KeyboardLayout) {
@@ -345,6 +353,14 @@ import UIKit
             keysIgnored.insert(key)
             NSLog("[keyboard] %@: a phone's 游戏 command", menu.rawValue)
             menu.send()
+            return
+        }
+        if !typing, !command, let frameKeys, frameKeys(key) {
+            keysIgnored.insert(key)
+            // (12-17: named in a debug build's log only: a dark frame takes every key pressed)
+            #if DEBUG
+            NSLog("[keyboard] %@: 画框's", KeyboardLayout.name(key))
+            #endif
             return
         }
         if key == KeyboardLayout.escape || command || typing {

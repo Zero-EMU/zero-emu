@@ -19,6 +19,161 @@ import SwiftUI
 
 // (The lid's frame in the window: PencilLidPlacement, Domain.swift.)
 
+/// (12-23) How far each of a lid's things has gone with the finger that carries it. The lid itself knows only which are
+/// carried: with how far too, everything on it was drawn again for every move of the finger, and with a lot on it a thing
+/// lagged behind.
+@MainActor final class LidWays: ObservableObject {
+    @Published var of: [UUID: CGSize] = [:]
+}
+struct LidWay: ViewModifier {
+    @ObservedObject var ways: LidWays
+    let id: UUID
+    func body(content: Content) -> some View {
+        let way = ways.of[id] ?? .zero
+        return content.offset(x: way.width, y: way.height)
+    }
+}
+
+/// (12-22) A finger dragging one thing: one stuck on a lid (the pencil box's, the ice tray's, the egg carton's), or a
+/// pencil or one of the box's things in the open box. `begin` is asked at its first move (false: this drag is not followed); `ended` comes once
+/// for every drag that was, with its last value, however it ends. A DragGesture the system takes away (a second finger
+/// on the same thing, a call, the system's own swipe) has no onEnded: what was dragged hung where it was, and jumped
+/// back the next time anything was dragged.
+struct DragToItsEnd: ViewModifier {
+    var space: String
+    var on = true
+    /// The view is a button, with a touch of its own.
+    var onButton = false
+    var begin: (DragGesture.Value) -> Bool
+    var moved: (DragGesture.Value) -> Void
+    var ended: (DragGesture.Value) -> Void
+    @GestureState private var live = false
+    @State private var last: DragGesture.Value?
+    @State private var refused = false
+    /// How far a finger goes before it drags (PencilLayout.followed); on a button, whose touch may slip a little more.
+    static let least = 6.0, leastOnButton = 10.0
+
+    func body(content: Content) -> some View {
+        dragged(content)
+            .onChange(of: live) { _, now in
+                guard !now else { return }
+                // (after its own onEnded, where it has one)
+                DispatchQueue.main.async { if let last { end(last) } }
+            }
+            .onDisappear { if let last { end(last) } }
+    }
+    /// (A button keeps a finger to itself until it is lifted: the drag goes beside its touch, and the button's own
+    /// action asks whether there was one.)
+    @ViewBuilder private func dragged(_ content: Content) -> some View {
+        if onButton {
+            content.simultaneousGesture(drag, including: on ? .all : .subviews)
+        } else {
+            content.gesture(drag, including: on ? .all : .subviews)
+        }
+    }
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: onButton ? Self.leastOnButton : Self.least, coordinateSpace: .named(space))
+            .updating($live) { _, live, _ in live = true }
+            .onChanged { value in
+                let no = last == nil ? !begin(value) : refused
+                if no != refused { refused = no }
+                last = value
+                if !no { moved(value) }
+            }
+            .onEnded { value in end(value) }
+    }
+    private func end(_ value: DragGesture.Value) {
+        guard last != nil else { return }
+        let followed = !refused
+        last = nil
+        refused = false
+        if followed { ended(value) }
+    }
+}
+
+/// (12-22) Two fingers that turn one of a lid's things and change its size (LidFingers). `begin` is asked once, as they
+/// begin: false, they turn nothing until one of them is lifted. `turned`: how much bigger, how far round (radians) and
+/// how far across and down (the middle between them), but for the little that made them begin. `ended`: once, as one of
+/// them is lifted, or however else they go. The fingers themselves are followed, each from when it came down
+/// (SpatialEventGesture); a trackpad's two are not on the lid, and come as SwiftUI's own two gestures.
+struct TwoFingerTurn: ViewModifier {
+    typealias Fingers = LidFingers<SpatialEventCollection.Event.ID>
+    var space: String
+    var begin: (Fingers.Pair) -> Bool
+    var turned: (Double, Double, CGSize) -> Void
+    var ended: () -> Void
+    /// They begin from this much on: a finger that drags a thing has gone its six points before, and the drag is first.
+    private static let leastScale = 0.08, leastAngle = 5 * Double.pi / 180
+    private final class Down {
+        var fingers = Fingers()
+        /// The pair that turns something, and how much of its turn made it begin; the one that was told no.
+        var from: (number: Int, scale: Double, angle: Double)?
+        var refused: Int?
+    }
+    @State private var down = Down()
+    @GestureState private var touched = false
+    @GestureState private var pinched = false
+    private static let trackpad = -1
+
+    func body(content: Content) -> some View {
+        content
+            .simultaneousGesture(SpatialEventGesture(coordinateSpace: .named(space))
+                .updating($touched) { _, touched, _ in touched = true }
+                .onChanged { events in
+                    for event in events {
+                        if event.phase == .active { down.fingers.touch(event.id, at: event.location, time: event.timestamp, keep: down.from != nil) }
+                        else { down.fingers.lift(event.id) }
+                    }
+                    follow(down.fingers.pair)
+                }
+                .onEnded { _ in lifted() })
+            .simultaneousGesture(MagnifyGesture().simultaneously(with: RotateGesture())
+                .updating($pinched) { _, pinched, _ in pinched = true }
+                .onChanged { value in
+                    guard down.fingers.down.isEmpty, let at = value.first?.startLocation ?? value.second?.startLocation else { return }
+                    let still = Fingers.Finger(since: 0, from: at, at: at)
+                    follow(Fingers.Pair(number: Self.trackpad, one: still, other: still, scale: Double(value.first?.magnification ?? 1),
+                                        angle: value.second?.rotation.radians ?? 0, middle: at, way: .zero))
+                }
+                .onEnded { _ in if down.from?.number == Self.trackpad { end() } })
+            // (what the system took away has no onEnded)
+            .onChange(of: touched) { _, now in
+                guard !now else { return }
+                DispatchQueue.main.async { if !touched { lifted() } }
+            }
+            .onChange(of: pinched) { _, now in
+                guard !now else { return }
+                DispatchQueue.main.async { if !pinched, down.from?.number == Self.trackpad { end() } }
+            }
+            .onDisappear { lifted() }
+    }
+    private func follow(_ pair: Fingers.Pair?) {
+        guard let pair else { end(); return }
+        if let from = down.from {
+            guard from.number == pair.number else { end(); return }
+            turned(pair.scale / from.scale, pair.angle - from.angle, pair.way)
+            return
+        }
+        guard down.refused != pair.number, abs(pair.scale - 1) >= Self.leastScale || abs(pair.angle) >= Self.leastAngle else { return }
+        guard begin(pair) else { down.refused = pair.number; return }
+        // (from how the thing is: what there is of a turn or of a change of size below those is not made good later)
+        let from = (number: pair.number, scale: min(1 + Self.leastScale, max(1 - Self.leastScale, pair.scale)),
+                    angle: min(Self.leastAngle, max(-Self.leastAngle, pair.angle)))
+        down.from = from
+        turned(pair.scale / from.scale, pair.angle - from.angle, pair.way)
+    }
+    private func lifted() {
+        down.fingers.clear()
+        end()
+    }
+    private func end() {
+        let turning = down.from != nil
+        down.from = nil
+        down.refused = nil
+        if turning { ended() }
+    }
+}
+
 struct PencilBoxLid: View {
     var flipped = false
     var interfaceRotation: Double? = nil
@@ -40,6 +195,15 @@ struct PencilBoxLid: View {
     /// each thing upright); held on a bare place of the desk, `deskHeld` (its drawer pulled out) in place of the styles.
     var desk = false
     var deskHeld: (() -> Void)? = nil
+    /// (12-18) The desk: told when a close look comes up there (how dark it dims the rest of the desk round it) and
+    /// when it goes (nil), and nil when the lid goes. The program's own things drawn over the lid's (the shut box,
+    /// 打开盒盖, the drawer's front) are dimmed as much meanwhile and take no touches: a touch on them comes to the
+    /// dimmed desk under them, which puts the close look away.
+    var lookingChanged: ((Double?) -> Void)? = nil
+    /// A phone's shut box: its latch, in the middle of the lid's free edge (the right, as the cover shows it), opens it
+    /// (a tap, or pushed back toward the hinge). (12-22) Here, under the lid's things: laid over the lid it took every
+    /// touch on a thing put down there, and opened the box.
+    var latch: (() -> Void)? = nil
     @ObservedObject private var store = PencilBoxStore.shared
     @ObservedObject private var drafts = PencilDrafts.shared
     @State private var draftBox = UUID()
@@ -47,10 +211,13 @@ struct PencilBoxLid: View {
     /// The style and colour chosen in 主题 › 铅笔盒: the lid is that box's.
     @AppStorage(PencilBoxLook.key) private var lookID = PencilBoxLook.standard.id
     private static let space = "pencil-lid"
-    private struct Twist: Equatable { var scale: Double; var angle: Double }
+    private struct Twist: Equatable { var id: UUID; var along: Bool; var scale = 1.0; var angle = 0.0; var way = CGSize.zero }
     @State private var selected: UUID?
-    @State private var dragging: UUID?
-    @State private var shift: CGSize = .zero
+    /// (12-22) The things fingers carry, each how far with its own finger (points).
+    @State private var carried: Set<UUID> = []
+    @State private var ways = LidWays()
+    /// The thing two fingers turn: whether it goes along with them (they are on it, or round it); how much bigger, how
+    /// far round and how far along since they began.
     @State private var twist: Twist?
     @State private var menu: UUID?
     @State private var shown: UUID?
@@ -89,7 +256,7 @@ struct PencilBoxLid: View {
                 .rotationEffect(.degrees(placement.rotation))
                 .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
         }
-        .onDisappear { music.stop() }
+        .onDisappear { music.stop(); lookingChanged?(nil) }
         .sheet(item: $writing) { what in
             switch what {
             case .note(let id): PencilNoteEditor(id: id, typingFirst: true) { writing = nil }
@@ -99,6 +266,8 @@ struct PencilBoxLid: View {
         .onAppear { if hostsDrafts { drafts.arrive(draftBox) } }
         .onDisappear { drafts.leave(draftBox) }
         .onChange(of: choosing) { _, now in choosingChanged?(now) }
+        // (12-18: as the close look on the desk comes and goes, whichever way it goes: lookingChanged)
+        .onChange(of: lookingDim(shown)) { _, now in lookingChanged?(now) }
         .task(id: hostsDrafts ? drafts.waiting(for: draftBox, timetable: false) : nil) { await reopenDraft() }
     }
 
@@ -155,9 +324,31 @@ struct PencilBoxLid: View {
                     .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { menu = nil; shown = nil; selected = nil } }
                     // held on a bare place: the box's styles, beside the lid (on the desk: its drawer)
                     .simultaneousGesture(LongPressGesture(minimumDuration: 0.55, maximumDistance: 12).onEnded { _ in
-                        if desk { if dragging == nil { menu = nil; shown = nil; selected = nil; deskHeld?() } } else { startChoosing() }
+                        if desk { if carried.isEmpty { menu = nil; shown = nil; selected = nil; deskHeld?() } } else { startChoosing() }
                     })
                     .accessibilityHidden(true)
+                // (12-22) along its two sides a hold is a hand's that holds the device, and brings nothing
+                ForEach([0, Double(canvas.width) - PencilLayout.handRoom], id: \.self) { x in
+                    Color.clear
+                        .frame(width: PencilLayout.handRoom, height: canvas.height)
+                        .contentShape(Rectangle())
+                        .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { menu = nil; shown = nil; selected = nil } }
+                        .accessibilityHidden(true)
+                        .position(x: x + PencilLayout.handRoom / 2, y: Double(canvas.height) / 2)
+                }
+                ForEach(store.lid.sorted { $0.z < $1.z }) { piece in
+                    reachView(piece, u: u, canvas: canvas)
+                }
+                // (round 33: no latch while the styles are beside the lid)
+                if let latch, !choosing {
+                    Color.clear
+                        .frame(width: 70 * u, height: 150 * u)
+                        .contentShape(Rectangle())
+                        .onTapGesture { latch() }
+                        .gesture(DragGesture(minimumDistance: 10).onEnded { value in if value.translation.width < -12 { latch() } })
+                        .accessibilityHidden(true)
+                        .position(x: Double(canvas.width) - 22 * u, y: Double(canvas.height) / 2)
+                }
                 ForEach(store.lid.sorted { $0.z < $1.z }) { piece in
                     pieceView(piece, u: u, canvas: canvas)
                 }
@@ -194,7 +385,8 @@ struct PencilBoxLid: View {
         .frame(width: canvas.width, height: canvas.height, alignment: .topLeading)
         .clipped()
         .coordinateSpace(name: Self.space)
-        .simultaneousGesture(twistGesture)
+        .modifier(TwoFingerTurn(space: Self.space, begin: { pair in twistBegins(pair, u: u, canvas: canvas) },
+                                turned: { scale, angle, way in twisted(scale, angle, way, canvas: canvas) }, ended: { keepTwist(canvas: canvas) }))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("pencil-lid")
     }
@@ -276,7 +468,7 @@ struct PencilBoxLid: View {
     // MARK: The box's styles, beside the lid (11-16)
 
     private func startChoosing() {
-        guard dragging == nil, !choosing else { return }
+        guard carried.isEmpty, !choosing else { return }
         menu = nil; shown = nil; selected = nil
         withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { choosing = true }
         ConsoleHaptics.shared.play(.faceButton, .press)
@@ -301,43 +493,62 @@ struct PencilBoxLid: View {
 
     private struct Live { var x: Double; var y: Double; var angle: Double; var scale: Double }
     private func live(_ piece: PencilPiece, canvas: CGSize) -> Live {
-        var at: Live
-        if desk {
-            // (on the desk: where it is kept in the lid's upright frame, turned with the desk; itself upright; beside
-            // the shut box if the box would cover its middle)
-            let p = deskPoint(piece, canvas: canvas)
-            at = Live(x: Double(p.x), y: Double(p.y), angle: piece.angle, scale: piece.scale)
-        } else {
-            at = Live(x: piece.x * canvas.width, y: PencilLidPlacement.drawnY(piece.y, tall: tall) * canvas.height, angle: piece.angle, scale: piece.scale)
+        let p = lies(piece, canvas: canvas)
+        var at = Live(x: Double(p.x), y: Double(p.y), angle: piece.angle, scale: piece.scale)
+        if let twist, twist.id == piece.id {
+            at.angle += twist.angle
+            at.scale = PencilLayout.clampScale(at.scale * twist.scale)
+            at.x += Double(twist.way.width)
+            at.y += Double(twist.way.height)
         }
-        if dragging == piece.id { at.x += shift.width; at.y += shift.height }
-        if let twist, selected == piece.id { at.angle += twist.angle; at.scale = PencilLayout.clampScale(at.scale * twist.scale) }
         return at
+    }
+
+    /// What of a thing takes a finger, `k` screen points to a point of its picture: about what is drawn of it (the
+    /// picture's edges are its shadow's room).
+    private func touchSize(_ piece: PencilPiece, k: Double) -> CGSize {
+        CGSize(width: Double(piece.art.size.width) * k * 0.78, height: Double(piece.art.size.height) * k * 0.78)
+    }
+    /// What a finger does there: carries the thing, holds it for its menu, touches it.
+    private func touchArea(_ piece: PencilPiece, _ size: CGSize, turned: Double, u: Double, canvas: CGSize) -> some View {
+        Color.clear
+            .frame(width: size.width, height: size.height)
+            .contentShape(Rectangle())
+            .rotationEffect(.radians(turned))
+            .modifier(drag(piece, canvas: canvas))
+            .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in hold(piece) })
+            .gesture(SpatialTapGesture(coordinateSpace: .named(Self.space)).onEnded { value in tap(piece, at: value.location, u: u, canvas: canvas) })
+    }
+    /// (12-22) Round a thing smaller than a finger (a pencil, the ZERO tag, one made small): the bare lid a finger's
+    /// size about it takes the finger for it too. Under all the things: a touch on another one is that one's.
+    @ViewBuilder private func reachView(_ piece: PencilPiece, u: Double, canvas: CGSize) -> some View {
+        let at = live(piece, canvas: canvas), touch = touchSize(piece, k: u * at.scale), least = PencilLayout.leastTouch
+        if min(Double(touch.width), Double(touch.height)) < least {
+            touchArea(piece, CGSize(width: max(least, Double(touch.width)), height: max(least, Double(touch.height))), turned: at.angle, u: u, canvas: canvas)
+                .accessibilityHidden(true)
+                .position(x: at.x, y: at.y)
+                .modifier(LidWay(ways: ways, id: piece.id))
+        }
     }
 
     private func pieceView(_ piece: PencilPiece, u: Double, canvas: CGSize) -> some View {
         let at = live(piece, canvas: canvas)
         let art = piece.art
+        let held = carried.contains(piece.id)
         // Lifted, its shadow falls farther and softer.
-        let lift = dragging == piece.id ? 1.7 : 1.0
+        let lift = held ? 1.7 : 1.0
         let squeeze = turning == piece.id ? 0.04 : 1.0
         return ZStack {
             PencilPieceView(piece: piece, u: u, scale: at.scale, layer: .shadow)
                 .scaleEffect(x: squeeze, y: 1)
                 .rotationEffect(.radians(at.angle))
                 .offset(x: art.shadow.width * u * at.scale * lift, y: art.shadow.height * u * at.scale * lift)
-                .opacity(dragging == piece.id ? 0.8 : 1)
+                .opacity(held ? 0.8 : 1)
             PencilPieceView(piece: piece, u: u, scale: at.scale, layer: .face, played: played[piece.id])
                 .scaleEffect(x: squeeze, y: 1)
                 .rotationEffect(.radians(at.angle))
-                .scaleEffect(hopping == piece.id ? 1.1 : (dragging == piece.id ? 1.04 : 1))
-            Color.clear
-                .frame(width: art.size.width * u * at.scale * 0.78, height: art.size.height * u * at.scale * 0.78)
-                .contentShape(Rectangle())
-                .rotationEffect(.radians(at.angle))
-                .gesture(drag(piece, canvas: canvas))
-                .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in hold(piece) })
-                .gesture(SpatialTapGesture(coordinateSpace: .named(Self.space)).onEnded { value in tap(piece, at: value.location, u: u, canvas: canvas) })
+                .scaleEffect(hopping == piece.id ? 1.1 : (held ? 1.04 : 1))
+            touchArea(piece, touchSize(piece, k: u * at.scale), turned: at.angle, u: u, canvas: canvas)
                 .accessibilityElement()
                 .accessibilityLabel(Text(verbatim: piece.fullTitle))
                 .accessibilityValue(Text(verbatim: piece.kind == .postcard ? cardWords(piece) : noteWords(piece)))
@@ -354,6 +565,7 @@ struct PencilBoxLid: View {
                 .accessibilityAction(named: Text("摆正")) { store.set(piece.id, angle: 0, scale: piece.scale) }
         }
         .position(x: at.x, y: at.y)
+        .modifier(LidWay(ways: ways, id: piece.id))
     }
 
     /// A postcard read out: the side that is up; its back, with what is written on it.
@@ -367,66 +579,120 @@ struct PencilBoxLid: View {
     }
 
     private func nudge(_ piece: PencilPiece, _ dx: Double, _ dy: Double, canvas: CGSize) {
-        if desk {
-            // (on the desk: a move from where it shows, kept in the lid's frame; held across, a turned one)
-            let p = deskPoint(piece, canvas: canvas)
-            let to = PencilDesk.kept(Double(p.x / max(1, canvas.width)) + dx, Double(p.y / max(1, canvas.height)) + dy, turned: PencilDesk.turned(canvas))
-            store.move(piece.id, x: to.0, y: to.1)
-            return
-        }
-        store.move(piece.id, x: piece.x + dx, y: piece.y + dy)
+        let p = lies(piece, canvas: canvas)
+        put(piece, at: CGPoint(x: Double(p.x) + dx * Double(canvas.width), y: Double(p.y) + dy * Double(canvas.height)), canvas: canvas)
     }
     /// Where a thing shows on the desk (points): as it is kept, or beside the shut box lying over it.
     private func deskPoint(_ piece: PencilPiece, canvas: CGSize) -> CGPoint {
         PencilDesk.point(of: piece, on: canvas, style: PencilBoxLook(id: lookID).style)
     }
 
-    private func drag(_ piece: PencilPiece, canvas: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 6, coordinateSpace: .named(Self.space))
-            .onChanged { value in
-                if dragging != piece.id {
-                    dragging = piece.id
-                    selected = piece.id
-                    menu = nil
-                    shown = nil
-                    store.raise(piece.id)
-                    ConsoleHaptics.shared.play(.smallButton, .press)
-                }
-                shift = value.translation
-            }
-            .onEnded { value in
-                if desk {
-                    // (put down on the desk: from where it showed, kept in the lid's upright frame, PencilDesk.kept)
-                    let from = deskPoint(piece, canvas: canvas)
-                    let to = PencilDesk.kept(Double((from.x + value.translation.width) / max(1, canvas.width)),
-                                             Double((from.y + value.translation.height) / max(1, canvas.height)), turned: PencilDesk.turned(canvas))
-                    store.move(piece.id, x: to.0, y: to.1)
-                } else {
-                    let x = (piece.x * canvas.width + value.translation.width) / max(1, canvas.width)
-                    // (put down on the taller lid: kept as on the lid as drawn, PencilLidPlacement.keptY)
-                    let drawn = (PencilLidPlacement.drawnY(piece.y, tall: tall) * canvas.height + value.translation.height) / max(1, canvas.height)
-                    let y = PencilLidPlacement.keptY(drawn, tall: tall)
-                    store.move(piece.id, x: x, y: y)
-                }
-                dragging = nil
-                shift = .zero
-                ConsoleHaptics.shared.play(.smallButton, .release)
-                // put down: a magnet (a print's, a note's, a postcard's, a plastic letter) snaps onto the lid
-                ConsoleSounds.shared.play(piece.magnet != nil || piece.thing?.isMagnet == true ? .magnet : .click)
-            }
+    /// Where a thing lies with nothing carrying it (its middle, points of the lid as drawn here, or of the desk).
+    private func lies(_ piece: PencilPiece, canvas: CGSize) -> CGPoint {
+        // (on the desk: where it is kept in the lid's upright frame, turned with the desk; beside the shut box if the
+        // box would cover its middle)
+        if desk { return deskPoint(piece, canvas: canvas) }
+        return CGPoint(x: piece.x * Double(canvas.width), y: PencilLidPlacement.drawnY(of: piece, tall: tall) * Double(canvas.height))
+    }
+    /// Where it comes to lie for a finger that brings its middle to `p`, while it is carried and once it is put down.
+    private func spot(_ piece: PencilPiece, _ p: CGPoint, canvas: CGSize) -> CGPoint {
+        desk ? PencilDesk.spot(p, of: piece, on: canvas, style: PencilBoxLook(id: lookID).style) : PencilLayout.spot(p, on: canvas, tall: tall)
+    }
+    /// Put down there. On the desk it is kept in the lid's upright frame (PencilDesk.kept); on the taller lid as on the
+    /// lid as drawn (PencilLidPlacement.keptY), and in a band, which that lid does not have, where it was put too
+    /// (12-22: tallSpot).
+    private func put(_ piece: PencilPiece, at p: CGPoint, canvas: CGSize) {
+        let to = spot(piece, p, canvas: canvas)
+        let x = Double(to.x) / max(1, Double(canvas.width)), y = Double(to.y) / max(1, Double(canvas.height))
+        if desk {
+            let kept = PencilDesk.kept(x, y, turned: PencilDesk.turned(canvas))
+            store.move(piece.id, x: kept.0, y: kept.1)
+        } else {
+            store.move(piece.id, x: x, y: PencilLidPlacement.keptY(y, tall: tall), tallY: PencilLidPlacement.tallSpot(y, tall: tall))
+        }
     }
 
-    private var twistGesture: some Gesture {
-        MagnifyGesture().simultaneously(with: RotateGesture())
-            .onChanged { value in
-                guard selected != nil else { return }
-                twist = Twist(scale: Double(value.first?.magnification ?? 1), angle: value.second?.rotation.radians ?? 0)
-            }
-            .onEnded { value in
-                defer { twist = nil }
-                guard let id = selected, let piece = store.lid.first(where: { $0.id == id }) else { return }
-                store.set(id, angle: piece.angle + (value.second?.rotation.radians ?? 0), scale: piece.scale * Double(value.first?.magnification ?? 1))
-            }
+    /// A finger carrying a thing: lifted over the others, it goes with the finger, as far as it can be put down, and is
+    /// put down where it shows. (12-22) Each finger its own thing: with two fingers on two things the one lift there
+    /// was went from one to the other at every move of either, and both jumped about.
+    private func drag(_ piece: PencilPiece, canvas: CGSize) -> DragToItsEnd {
+        DragToItsEnd(space: Self.space, begin: { _ in
+            // (two fingers that turn a thing carry nothing)
+            guard twist == nil else { return false }
+            selected = piece.id
+            menu = nil
+            shown = nil
+            store.raise(piece.id)
+            ConsoleHaptics.shared.play(.smallButton, .press)
+            return true
+        }, moved: { value in
+            ways.of[piece.id] = way(piece, PencilLayout.followed(value.translation, from: DragToItsEnd.least), canvas: canvas)
+            if !carried.contains(piece.id) { carried.insert(piece.id) }
+        }, ended: { value in
+            let by = way(piece, PencilLayout.followed(value.translation, from: DragToItsEnd.least), canvas: canvas), from = lies(piece, canvas: canvas)
+            carried.remove(piece.id)
+            ways.of[piece.id] = nil
+            put(piece, at: CGPoint(x: from.x + by.width, y: from.y + by.height), canvas: canvas)
+            ConsoleHaptics.shared.play(.smallButton, .release)
+            // put down: a magnet (a print's, a note's, a postcard's, a plastic letter) snaps onto the lid
+            ConsoleSounds.shared.play(piece.magnet != nil || piece.thing?.isMagnet == true ? .magnet : .click)
+        })
+    }
+    /// How far a thing goes with a finger gone this far: as far as it can be put down (`spot`).
+    private func way(_ piece: PencilPiece, _ finger: CGSize, canvas: CGSize) -> CGSize {
+        let from = lies(piece, canvas: canvas)
+        let to = spot(piece, CGPoint(x: from.x + finger.width, y: from.y + finger.height), canvas: canvas)
+        return CGSize(width: to.x - from.x, height: to.y - from.y)
+    }
+
+    /// The thing a finger at `p` is on: the topmost of what is drawn there, else a small one near it (reachView).
+    private func thing(at p: CGPoint, u: Double, canvas: CGSize) -> UUID? {
+        let all = store.lid.sorted { $0.z > $1.z }
+        func on(_ piece: PencilPiece, least: Double) -> Bool {
+            let at = live(piece, canvas: canvas), touch = touchSize(piece, k: u * at.scale)
+            return PencilLayout.covers(p, thing: CGPoint(x: at.x, y: at.y), size: CGSize(width: max(least, Double(touch.width)), height: max(least, Double(touch.height))), turned: at.angle)
+        }
+        return (all.first { on($0, least: 0) } ?? all.first { on($0, least: PencilLayout.leastTouch) })?.id
+    }
+    /// Two fingers begin to turn a thing and change its size: the one they are on or round, or the one touched last
+    /// (PencilLayout.turned). (12-22) Not while a thing is carried, and not with a finger that only rests on the lid: it
+    /// was taken for the second of two, and what was dragged turned and changed its size all the way.
+    private func twistBegins(_ pair: TwoFingerTurn.Fingers.Pair, u: Double, canvas: CGSize) -> Bool {
+        guard carried.isEmpty, !choosing, shown == nil else { return false }
+        var round: UUID?, nearest = Double.infinity
+        for piece in store.lid {
+            let at = live(piece, canvas: canvas), k = u * at.scale
+            let size = CGSize(width: Double(piece.art.size.width) * k, height: Double(piece.art.size.height) * k)
+            let far = hypot(Double(pair.middle.x) - at.x, Double(pair.middle.y) - at.y)
+            if far < nearest, PencilLayout.isRound(pair.middle, thing: CGPoint(x: at.x, y: at.y), size: size) { round = piece.id; nearest = far }
+        }
+        let under = (thing(at: pair.one.from, u: u, canvas: canvas), thing(at: pair.other.from, u: u, canvas: canvas))
+        let last = store.lid.contains { $0.id == selected } ? selected : nil
+        guard let id = PencilLayout.turned(under: under, gone: (pair.one.gone, pair.other.gone), round: round, last: last, apart: pair.apart) else { return false }
+        selected = id
+        menu = nil
+        twist = Twist(id: id, along: id == under.0 || id == under.1 || id == round)
+        return true
+    }
+    /// They turn it, and carry it with them if they are on it or round it.
+    private func twisted(_ scale: Double, _ angle: Double, _ finger: CGSize, canvas: CGSize) {
+        guard var now = twist, var piece = store.lid.first(where: { $0.id == now.id }) else { return }
+        now.scale = scale
+        now.angle = angle
+        piece.scale = PencilLayout.clampScale(piece.scale * scale)
+        piece.angle += angle
+        if now.along { now.way = way(piece, finger, canvas: canvas) }
+        twist = now
+    }
+    /// The two fingers gone, however they went: the thing stays turned, as big and where it shows.
+    private func keepTwist(canvas: CGSize) {
+        guard let now = twist else { return }
+        twist = nil
+        guard let piece = store.lid.first(where: { $0.id == now.id }) else { return }
+        store.set(now.id, angle: piece.angle + now.angle, scale: piece.scale * now.scale)
+        guard now.way != .zero, let turned = store.lid.first(where: { $0.id == now.id }) else { return }
+        let from = lies(turned, canvas: canvas)
+        put(turned, at: CGPoint(x: from.x + now.way.width, y: from.y + now.way.height), canvas: canvas)
     }
 
     /// A touch on a piece, where it was on the lid. 11-22: a postcard with its back up, touched on its postcode's
@@ -482,7 +748,7 @@ struct PencilBoxLid: View {
     }
 
     private func hold(_ piece: PencilPiece) {
-        guard dragging == nil else { return }
+        guard carried.isEmpty, twist == nil else { return }
         selected = piece.id
         withAnimation(.easeOut(duration: 0.15)) { menu = piece.id; shown = nil }
         ConsoleHaptics.shared.play(.faceButton, .press)
@@ -500,8 +766,10 @@ struct PencilBoxLid: View {
         let own: Int = piece.kind == .postcard ? (ownFace ? 2 : 1) : (piece.kind == .photo || piece.kind == .note ? 1 : 0)
         let height = Double(5 + own) * 40 * u + 12 * u
         let below = at.y + piece.art.size.height * u * at.scale * 0.42 + height / 2
-        let y = below + height / 2 < canvas.height - 8 ? below : at.y - piece.art.size.height * u * at.scale * 0.42 - height / 2
+        let above = at.y - piece.art.size.height * u * at.scale * 0.42 - height / 2
+        let y = below + height / 2 < canvas.height - 8 ? below : above
         let x = min(max(at.x, width / 2 + 10 * u), canvas.width - width / 2 - 10 * u)
+        let spot = cardSpot(x: x, y: y, below: below, above: above, size: CGSize(width: width, height: height), canvas: canvas)
         return VStack(spacing: 0) {
             if piece.kind == .photo {
                 menuRow(String(localized: "换一张"), symbol: "photo.on.rectangle.angled", u: u) {
@@ -538,10 +806,33 @@ struct PencilBoxLid: View {
         .background(RoundedRectangle(cornerRadius: 12 * u, style: .continuous).fill(Color(red: 0.97, green: 0.94, blue: 0.87)))
         .overlay(RoundedRectangle(cornerRadius: 12 * u, style: .continuous).strokeBorder(Color(red: 0.23, green: 0.17, blue: 0.14), lineWidth: max(1, 1.6 * u)))
         .shadow(color: .black.opacity(0.25), radius: 6 * u, x: 2 * u, y: 3 * u)
-        .position(x: x, y: min(max(y, height / 2 + 8), canvas.height - height / 2 - 8))
+        .position(spot)
         .transition(.opacity)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("pencil-menu")
+    }
+
+    /// Where the held thing's card lies: under the thing, or over it where there is no room under it, within the lid.
+    /// (12-18) On the desk, clear of the shut box, which is drawn over the lid's things (an iPad's menu had its lower
+    /// rows under it, and a touch there opened the box): under or over the thing where that is clear of the box, else
+    /// moved out from under it (PencilDesk.clear).
+    private func cardSpot(x: Double, y: Double, below: Double, above: Double, size: CGSize, canvas: CGSize) -> CGPoint {
+        let h = Double(size.height)
+        func held(_ y: Double) -> CGPoint { CGPoint(x: x, y: min(max(y, h / 2 + 8), Double(canvas.height) - h / 2 - 8)) }
+        let laid = held(y)
+        guard desk else { return laid }
+        let box = deskBox(canvas)
+        func clear(_ p: CGPoint) -> Bool {
+            !CGRect(x: p.x - size.width / 2, y: p.y - size.height / 2, width: size.width, height: size.height).intersects(box)
+        }
+        if clear(laid) { return laid }
+        if let other = [held(below), held(above)].first(where: clear) { return other }
+        return PencilDesk.clear(laid, size: size, of: box, on: canvas)
+    }
+
+    /// (12-18) The shut box lying on the desk, in the lid's frame (the lid is as big as the desk's top it lies on).
+    private func deskBox(_ canvas: CGSize) -> CGRect {
+        PencilDesk.box(in: canvas, style: PencilBoxLook(id: lookID).style).rect
     }
 
     private func menuRow(_ title: String, symbol: String, u: Double, action: @escaping () -> Void) -> some View {
@@ -563,11 +854,49 @@ struct PencilBoxLid: View {
 
     // MARK: A photo or a note up close
 
+    /// (12-18) How dark a close look on the desk dims the rest of it: a photo's or a postcard's more than a note's.
+    static func closeUpDim(_ kind: PencilPiece.Kind) -> Double { kind == .photo || kind == .postcard ? 0.42 : 0.35 }
+    /// The close look up on the desk now (`shown`, if it is still on the lid), by how dark it dims the rest; nil, none.
+    private func lookingDim(_ id: UUID?) -> Double? {
+        guard desk, let id, let piece = store.lid.first(where: { $0.id == id }) else { return nil }
+        return Self.closeUpDim(piece.kind)
+    }
+
     @ViewBuilder private func closeUp(_ piece: PencilPiece, u: Double, canvas: CGSize) -> some View {
+        if desk {
+            // (12-18) On the desk: laid in the band the shut box leaves whole. The box is drawn over the lid's things,
+            // and a photo's 就用这张 and a note's foot came under it (a touch there opened the box). The rest of the lid
+            // dimmed as the close look dims its own band; a touch on it puts the close look away, as elsewhere.
+            let room = PencilDesk.clearRoom(in: canvas, box: deskBox(canvas))
+            let dim = Self.closeUpDim(piece.kind)
+            ZStack(alignment: .topLeading) {
+                Path { path in
+                    path.addRect(CGRect(origin: .zero, size: canvas))
+                    path.addRect(room)
+                }
+                .fill(Color.black.opacity(dim), style: FillStyle(eoFill: true))
+                .contentShape(Rectangle())
+                .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { shown = nil } }
+                .accessibilityHidden(true)
+                closeUpLaid(piece, u: u, canvas: room.size)
+                    .frame(width: room.width, height: room.height)
+                    .offset(x: room.minX, y: room.minY)
+            }
+            .frame(width: canvas.width, height: canvas.height, alignment: .topLeading)
+            .transition(.opacity)
+        } else {
+            closeUpLaid(piece, u: u, canvas: canvas)
+        }
+    }
+
+    @ViewBuilder private func closeUpLaid(_ piece: PencilPiece, u: Double, canvas: CGSize) -> some View {
         if piece.kind == .photo || piece.kind == .postcard {
             // (a postcard: its picture changed for one of one's own)
             PencilPhotoSwap(piece: piece, target: piece.kind == .postcard ? .cardFront : .photo) { withAnimation(.easeOut(duration: 0.15)) { shown = nil } }
                 .frame(width: canvas.width, height: canvas.height)
+                // (12-18) one element holding its own, as the note's close look is: given the identifier with no
+                // element of its own, every element inside took it (就用这张 was no longer pencil-photo-use)
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("pencil-close-up")
         } else {
             noteCloseUp(piece, u: u, canvas: canvas)
@@ -737,7 +1066,7 @@ struct PencilLidPicture: View {
                     PencilPieceView(piece: piece, u: u, scale: piece.scale, layer: .face)
                         .rotationEffect(.radians(piece.angle))
                 }
-                .position(desk ? deskAt(piece) : CGPoint(x: piece.x * canvas.width, y: PencilLidPlacement.drawnY(piece.y, tall: tall) * canvas.height))
+                .position(desk ? deskAt(piece) : CGPoint(x: piece.x * canvas.width, y: PencilLidPlacement.drawnY(of: piece, tall: tall) * canvas.height))
             }
         }
         .frame(width: canvas.width, height: canvas.height, alignment: .topLeading)

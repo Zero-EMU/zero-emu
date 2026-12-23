@@ -954,12 +954,15 @@ struct CampfirePainter {
 /// Reads the clearing's pictures when the scenery is shown, lets them go when another is.
 @MainActor final class CampfireKeptStore: ObservableObject {
     @Published private(set) var kept: CampfireKept?
+    /// Round 34: drawn over a large window on an iPad, the backs are made finer once they are read (FrameFine).
+    private let finer = FrameFineBacks()
     func prepare(light: Double, pixelWidth: Int) {
-        guard kept == nil else { return }
-        kept = CampfireKept.loaded()
+        if kept == nil { kept = CampfireKept.loaded() }
+        finer.want(kept?.backs, pixelWidth: pixelWidth) { [weak self] backs in self?.kept?.backs = backs }
     }
     /// The pictures let go (another scenery is showing).
     func release() {
+        finer.forget()
         guard kept != nil else { return }
         kept = nil
         TramArt.shared.forget()
@@ -986,8 +989,14 @@ struct PictureFrameScreen: View {
     /// Round 33: on the console's screen while a frame stands on the cover (the library's, under the lid shut over
     /// it): not drawn — nobody sees it, and it drew thirty times a second all night beside the one standing.
     private var covered: Bool { standCharging == nil && run.standingUp }
+    /// Round 34, an iPad: the frame is the whole window (PadPictureFrame, which says so here). The console's upper
+    /// screen under it is dark: nothing of the frame is drawn, heard or counted twice.
+    @Environment(\.padFrameWhole) private var whole
 
     var body: some View {
+        if PadLayoutGate.allowed && !whole { Color.black } else { scenery }
+    }
+    private var scenery: some View {
         GeometryReader { proxy in
             // The painters cover the screen (1000 × 600 scaled to fill it): the
             // kept pictures are made as wide as the scenery is drawn.
@@ -1045,7 +1054,10 @@ struct PictureFrameScreen: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: settings.scene.title))
+        #if DEBUG
+        // (12-16: the scenery's state for the tests — a debug build's; VoiceOver in a build for people says its name alone)
         .accessibilityValue(Text(verbatim: status))
+        #endif
         .accessibilityIdentifier("picture-frame-screen")
     }
     /// The scenery's sound as it should be now: on with 声音, off in the
@@ -1081,11 +1093,22 @@ struct PictureFrameScreen: View {
         default: store.prepare(light: light, pixelWidth: pixels)
         }
     }
-    /// For assistive access and the tests: the scenery, its light as a
+    /// For the tests (a debug build's accessibility value): the scenery, its light as a
     /// hundredth, and whether the frame has dimmed or gone dark.
     private var status: String {
         let light = Int((settings.light(at: Date()) * 100).rounded())
-        return "\(settings.scene.rawValue).\(light)" + (run.asleep ? ".asleep" : (run.dimmed ? ".dim" : ""))
+        return "\(settings.scene.rawValue).\(light)" + (run.asleep ? ".asleep" : (run.dimmed ? ".dim" : "")) + (fineShown ? ".fine" : "")
+    }
+    /// Round 34: the scenery showing is drawn from its finer backs (FrameFine: an iPad's whole window).
+    private var fineShown: Bool {
+        let back: CGImage?
+        switch settings.scene {
+        case .campfire: back = store.kept?.backs.first
+        case .roofs: back = roofsStore.kept?.backs.first
+        case .tramStop: back = tramStore.kept?.backs.first
+        case .airship: back = airshipStore.kept?.backs.first
+        }
+        return (back?.width ?? 0) > 1600
     }
     /// The picture's place moves a point or two over minutes, so that
     /// nothing of it stands on the same dots of the display for hours.
@@ -1186,11 +1209,24 @@ struct PictureFrameStand: View {
     #endif
 }
 
-/// A scenery small, standing still: what the lower screen offers to choose.
+/// A scenery small, standing still: what the lower screen offers to choose. Round 34: a small picture kept in
+/// the app (frame-thumb-<scenery>.jpg: the scenery's own painter drew it once, at the moment and in the light
+/// given below, by a render tool that is not part of this source), not the painter at work: the four painters read all
+/// twenty-three of the sceneries' pictures (some 80 ms on the main thread, 94 MB held) each time the small
+/// pictures were shown after a scenery had been let go. Where the small picture is missing, the painter still.
 private struct FrameThumbnail: View {
     var scene: FrameScene
     var s: Double
     var body: some View {
+        if let small = TramArt.shared.image("frame-thumb-\(scene.rawValue).jpg") {
+            Color(.sRGB, red: 0.05, green: 0.05, blue: 0.09, opacity: 1)
+                .overlay { Image(decorative: small, scale: 1).resizable().interpolation(.high).aspectRatio(contentMode: .fill) }
+                .clipped()
+        } else {
+            painted
+        }
+    }
+    private var painted: some View {
         ZStack {
             Color(.sRGB, red: 0.05, green: 0.05, blue: 0.09, opacity: 1)
             if scene == .campfire {
@@ -1245,12 +1281,15 @@ struct PictureFramePanel: View {
     static func sceneID(_ scene: FrameScene) -> String { "frame.scene.\(scene.rawValue)" }
 
     var body: some View {
+        // (Round 34, an iPad: the whole window is the frame, with a bar of its own (PadPictureFrame); the console's
+        // lower screen under it is dark, and tells the keys nothing.)
+        if PadLayoutGate.allowed { return AnyView(Color.black) }
         register()
-        return GeometryReader { proxy in
+        return AnyView(GeometryReader { proxy in
             // A phone's tall panel under the scenery: the sceneries to choose from larger.
             let tall = proxy.size.height > proxy.size.width * 0.8
             panel(tall: tall)
-        }
+        })
     }
 
     private func panel(tall: Bool) -> some View {
@@ -1290,7 +1329,7 @@ struct PictureFramePanel: View {
         .foregroundStyle(Self.ink)
         .environment(\.colorScheme, .dark)
         .onChange(of: box.arrived) { _, _ in
-            if let scene = box.lastArrived { model.say(String(localized: "铅笔盒里多了一张明信片：\(scene.title)")) }
+            if let scene = box.lastArrived { model.say(BoxKind.shown.postcardCame(scene.title)) }
         }
     }
 
@@ -1492,5 +1531,919 @@ struct PictureFramePanel: View {
         model.handlers = handlers
         model.adjusters = ["frame.sound": { _ in toggleSound() }, "frame.clock": { _ in toggleClock() }, "frame.sleep": { stepSleep($0) }]
         model.registered(initial: Self.sceneID(settings.scene))
+    }
+}
+
+// MARK: - 画框 on an iPad (round 34, the next version)
+
+/// The frame drawn is the iPad's whole window (PadPictureFrame): the scenery there is drawn; the console's two
+/// screens under it are not (PictureFrameScreen, PictureFramePanel).
+private struct PadFrameWholeKey: EnvironmentKey {
+    static let defaultValue = false
+}
+extension EnvironmentValues {
+    var padFrameWhole: Bool {
+        get { self[PadFrameWholeKey.self] }
+        set { self[PadFrameWholeKey.self] = newValue }
+    }
+}
+
+extension ConsoleApp {
+    /// A program that opens over the whole display wherever it runs, not on the console's two screens: 铅笔盒, and
+    /// on an iPad 画框 (the whole window is the frame).
+    var coversDisplay: Bool { self == .tinBox || (self == .pictureFrame && PadLayoutGate.allowed) }
+}
+
+/// 画框 on an iPad: the whole window is the frame, not the console's upper screen — the console is not drawn while
+/// it is up. A window on its side is the scenery from edge to edge with a small clock in its corner; a window
+/// upright has the scenery across its top and, on the dark under it, a desk clock: the time large enough to read
+/// across a room, the day, the scenery's name. 加框 hangs the scenery whole in a frame on a wall, in the look in
+/// use, a calendar card under it. Nothing else shows until the window is touched (or a pointer comes to its foot,
+/// or a key is pressed): then a bar comes up over its foot — 返回, the four sceneries, 声音, the light following the
+/// clock, the clock, 加框, 多久以后熄屏 — and goes again a few seconds after the last touch. A swipe across the
+/// scenery brings the next one. In the small hours, the light following the clock, all of it is drawn darker
+/// (PadFrameNight). A keyboard's space bar is 声音, and in the library its arrows change the scenery and Esc
+/// leaves (takeKeys). What the frame keeps and does is the frame's own everywhere (PictureFrameSettings,
+/// PictureFrameRun, PictureFrameScreen and its sounds and postcards); only where it is drawn is the iPad's
+/// (PadFrameLayout).
+struct PadPictureFrame: View {
+    @ObservedObject var model: ConsoleAppModel
+    @ObservedObject private var settings = PictureFrameSettings.shared
+    @ObservedObject private var run = PictureFrameRun.shared
+    /// A postcard come into 铅笔盒 is said here.
+    @ObservedObject private var box = PencilBoxStore.shared
+    /// The clock: over the scenery in a window on its side, under it in one upright, the calendar card of a frame.
+    @AppStorage(PadPictureFrame.clockKey) private var showsClock = true
+    /// 加框: the scenery whole, in a frame on a wall.
+    @AppStorage(PadPictureFrame.framedKey) private var framed = false
+    @CurrentStyle private var style
+    /// The bar is up; which showing of it this is (one that has been touched since stays).
+    @State private var barUp: Bool
+    @State private var barStamp = 0
+    /// (12-16) With VoiceOver or Switch Control running the bar stays up: they could not bring it (the touch that does is
+    /// no element of theirs), and it went away under them five seconds after it came.
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
+    /// (12-17) 加框 takes the scenery into its frame at once, not by a move of its size.
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var barShown: Bool { barUp || voiceOver || switchControl }
+    /// This frame among those that have asked for a keyboard's keys (takeKeys).
+    @State private var keysID = UUID()
+    static let clockKey = "FoldArc.frame.pad.clock"
+    static let framedKey = "FoldArc.frame.pad.framed"
+    /// How long the bar stays once nothing touches it (a debug build's `--foldarc-frame-bar-seconds=<n>`: so long, for
+    /// the tests that read its keys one by one).
+    static let barSeconds: Double = {
+        #if DEBUG
+        for argument in ProcessInfo.processInfo.arguments where argument.hasPrefix("--foldarc-frame-bar-seconds=") {
+            if let seconds = Double(argument.dropFirst("--foldarc-frame-bar-seconds=".count)), seconds > 0 { return seconds }
+        }
+        #endif
+        return 5
+    }()
+    private static let ink = Color(.sRGB, red: 0.96, green: 0.94, blue: 0.88, opacity: 1)
+    private static let gold = Color(.sRGB, red: 0.92, green: 0.81, blue: 0.53, opacity: 1)
+    /// 返回's capsule (12-16): a warm beige, no brighter than the scenery chosen beside it; its words in a dark ink.
+    private static let backFill = Color(.sRGB, red: 222 / 255, green: 208 / 255, blue: 184 / 255, opacity: 1)
+    private static let backInk = Color(.sRGB, red: 38 / 255, green: 34 / 255, blue: 32 / 255, opacity: 1)
+
+    /// `bar`: the bar up from the start, to stay until a touch (the render tool's pictures of it).
+    init(model: ConsoleAppModel, bar: Bool = false) {
+        _model = ObservedObject(wrappedValue: model)
+        _barUp = State(initialValue: bar)
+    }
+
+    var body: some View {
+        register()
+        return GeometryReader { safeProxy in
+            // (a window with the system's controls in its corner: the clocks and the frame start under them; the
+            // scenery still lies under them, edge to edge)
+            let safe = PadLayoutGate.underWindowControls(safeProxy.safeAreaInsets, proxy: safeProxy)
+            GeometryReader { proxy in
+                let layout = PadFrameLayout.calculate(size: proxy.size, top: Double(safe.top), bottom: Double(safe.bottom),
+                                                      leading: Double(safe.leading), trailing: Double(safe.trailing), clock: showsClock, framed: framed)
+                ZStack(alignment: .topLeading) {
+                    Color.black
+                    wall(layout)
+                    PictureFrameScreen(s: 1)
+                        .environment(\.padFrameWhole, true)
+                        .frame(width: layout.picture.width, height: layout.picture.height)
+                        .clipShape(RoundedRectangle(cornerRadius: PadFramePaint.corner(style, framed: layout.frame != nil), style: .continuous))
+                        .position(x: layout.picture.midX, y: layout.picture.midY)
+                    over(layout)
+                    if !run.asleep {
+                        if let desk = layout.desk { deskClock(desk, layout) }
+                        if let corner = layout.smallClock { smallClock(corner, layout) }
+                    }
+                    // (a frame gone dark: its wall with it)
+                    Color.black.opacity(run.asleep ? 1 : 0)
+                        .animation(.easeInOut(duration: 1.2), value: run.asleep)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    // (a touch anywhere but on the bar: the bar comes, or goes; a swipe across, the next scenery)
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { touched() }
+                        .gesture(DragGesture(minimumDistance: 30).onEnded { drag in
+                            let dx = drag.translation.width
+                            guard abs(dx) > 60, abs(dx) > abs(drag.translation.height) * 1.5 else { return }
+                            step(dx < 0 ? 1 : -1)
+                        })
+                        .accessibilityHidden(true)
+                    #if DEBUG
+                    if Self.keyButtons { debugKeys(width: Double(proxy.size.width), top: Double(safe.top)) }
+                    #endif
+                    if !run.asleep {
+                        if barShown { bar(layout).transition(.opacity) }
+                        words(top: Double(safe.top), width: Double(proxy.size.width))
+                    }
+                }
+                .frame(width: proxy.size.width, height: proxy.size.height)
+                #if os(iOS)
+                .onContinuousHover { phase in
+                    // (a pointer come to the window's foot brings the bar)
+                    if case .active(let point) = phase, Double(point.y) > Double(proxy.size.height) - 96, !barUp { showBar() }
+                }
+                #endif
+            }
+            .ignoresSafeArea()
+        }
+        .background(Color.black.ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
+        #if os(iOS)
+        .statusBarHidden(true).persistentSystemOverlays(.hidden)
+        #endif
+        // (a key of the console, a controller or a keyboard: the bar comes, the cursor on it)
+        .onChange(of: model.focus) { _, _ in if model.focusKeyed { showBar() } }
+        .onChange(of: model.focusKeyed) { _, keyed in if keyed { showBar() } }
+        .onChange(of: box.arrived) { _, _ in
+            if let scene = box.lastArrived { model.say(BoxKind.shown.postcardCame(scene.title)) }
+        }
+        .onAppear { takeKeys(true) }
+        .onDisappear { takeKeys(false) }
+        .accessibilityElement(children: .contain)
+        // (what is under the frame — the console, the library — is not there for VoiceOver either)
+        .accessibilityAddTraits(.isModal)
+        // (12-16: VoiceOver's escape, the two-finger scrub, does what 返回 does)
+        .accessibilityAction(.escape) { model.pop() }
+        .accessibilityIdentifier("pad-picture-frame")
+    }
+
+    // MARK: The wall, and what lies over the scenery
+
+    /// 加框: the wall with the frame hung on it, and the calendar card.
+    @ViewBuilder private func wall(_ layout: PadFrameLayout) -> some View {
+        if let hung = layout.frame, let mount = layout.mount {
+            PadFrameWall(style: style, frame: hung, mount: mount, picture: layout.picture)
+            if let card = layout.card, !run.asleep {
+                // (12-16: where the card meets the bar — a small window upright, or one on its side with no room past the
+                // bar's end — it gives way while the bar is up, and is no element for VoiceOver then)
+                calendarCard(card, layout)
+                    .opacity(barShown && layout.cardMeetsBar ? 0 : 1)
+                    .accessibilityHidden(barShown && layout.cardMeetsBar)
+                    .animation(.easeInOut(duration: 0.25), value: barShown)
+            }
+            // (where the frame hangs, for assistive access and the tests)
+            Color.clear
+                .frame(width: hung.width, height: hung.height)
+                .accessibilityElement()
+                .accessibilityLabel(Text("加框"))
+                .accessibilityIdentifier("pad-frame-hung")
+                .position(x: hung.midX, y: hung.midY)
+        }
+    }
+
+    /// Over the scenery: in a frame the card's edge round it, and by night the room's dark over all but the scenery;
+    /// the scenery's foot going into the dark over a desk clock; and in the small hours, the light following the
+    /// clock, the whole window a little darker.
+    @ViewBuilder private func over(_ layout: PadFrameLayout) -> some View {
+        if layout.frame != nil {
+            PadFrameCut(style: style, picture: layout.picture)
+            // (by night the wall, the frame and its card are in the dark of the room; the scenery has its own night)
+            if settings.followsClock {
+                PadFrameShade(hole: layout.picture, corner: PadFramePaint.corner(style, framed: true)) { date in
+                    0.5 * (1 - FrameLight.level(hour: settings.hour(at: date)))
+                }
+            }
+        } else if layout.desk != nil {
+            let fade = min(28.0, Double(layout.picture.height) * 0.06)
+            LinearGradient(colors: [Color.black.opacity(0), Color.black.opacity(0.9)], startPoint: .top, endPoint: .bottom)
+                .frame(width: layout.picture.width, height: fade)
+                .position(x: layout.picture.midX, y: Double(layout.picture.maxY) - fade / 2)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        if settings.followsClock {
+            PadFrameShade { date in 0.3 * PadFrameNight.deep(hour: settings.hour(at: date)) }
+        }
+    }
+
+    // MARK: The clocks
+
+    /// The time as a clock's large words: its digits at `size`, and where the iPad's clock says 上午 or 下午 (AM,
+    /// PM), that small beside them.
+    private func timeWords(_ date: Date, size: Double, weight: Font.Weight) -> Text {
+        // (the time as the system writes it, each part marked with what it is; the Mac preview's SDK target has the
+        // style under its earlier name)
+        #if os(macOS)
+        var words = date.formatted(Date.FormatStyle(date: .omitted, time: .shortened).attributed)
+        #else
+        var words = date.formatted(Date.FormatStyle(date: .omitted, time: .shortened).attributedStyle)
+        #endif
+        let small = Font.system(size: max(10, size * 0.3), weight: .medium, design: .rounded)
+        var ranges: [Range<AttributedString.Index>] = []
+        for run in words.runs {
+            let blank = String(words[run.range].characters).allSatisfy(\.isWhitespace)
+            if run.dateField == .amPM || (run.dateField == nil && blank) { ranges.append(run.range) }
+        }
+        for range in ranges { words[range].swiftUI.font = small }
+        return Text(words).font(.system(size: size, weight: weight, design: .rounded).monospacedDigit())
+    }
+    private func day(_ date: Date) -> String { date.formatted(.dateTime.month().day().weekday(.wide)) }
+    /// How bright a clock's words are at `date`: by night fainter (a clock beside a bed), whether or not the
+    /// scenery's light follows the hour.
+    private func clockLight(_ date: Date) -> Double {
+        0.5 + 0.5 * FrameLight.level(hour: settings.hour(at: date))
+    }
+
+    /// The desk clock of a window upright: the time, the day, the scenery's name, and, while the bar is away, how
+    /// to bring it. It stands a little elsewhere each minute.
+    private func deskClock(_ desk: CGRect, _ layout: PadFrameLayout) -> some View {
+        TimelineView(.everyMinute) { timeline in
+            let date = timeline.date, size = layout.deskTime
+            let minute = Calendar.current.component(.minute, from: date)
+            VStack(spacing: size * 0.05) {
+                timeWords(date, size: size, weight: .light)
+                    .lineLimit(1).minimumScaleFactor(0.5)
+                    .accessibilityIdentifier("frame-clock")
+                Text(day(date))
+                    .font(.system(size: max(15, size * 0.16), weight: .medium, design: .rounded))
+                    .opacity(0.86)
+                Text(verbatim: settings.scene.title)
+                    .font(.system(size: max(12, size * 0.105), weight: .regular, design: .rounded))
+                    .opacity(0.55)
+                Text("点一下换风景、调声音")
+                    .font(.system(size: max(11, size * 0.09), weight: .regular, design: .rounded))
+                    .opacity(barShown ? 0 : 0.34)
+                    .padding(.top, size * 0.3)
+                    .accessibilityHidden(true)
+            }
+            .foregroundStyle(Self.ink)
+            .opacity(clockLight(date))
+            .multilineTextAlignment(.center)
+            .frame(width: desk.width - 24)
+            .offset(x: Double(minute % 5 - 2) * 2, y: Double(minute % 3 - 1) * 2)
+            .position(x: desk.midX, y: Double(desk.minY) + Double(desk.height) * 0.44)
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// The small clock over the scenery of a window on its side: in its upper leading corner, or — over a scenery
+    /// whose moon hangs there (the roofs, the airship) — the upper trailing one.
+    private func smallClock(_ corner: CGPoint, _ layout: PadFrameLayout) -> some View {
+        let trailing = settings.scene == .roofs || settings.scene == .airship
+        return TimelineView(.everyMinute) { timeline in
+            let date = timeline.date, size = layout.smallTime
+            let minute = Calendar.current.component(.minute, from: date)
+            VStack(alignment: trailing ? .trailing : .leading, spacing: 1) {
+                timeWords(date, size: size, weight: .regular)
+                    .accessibilityIdentifier("frame-clock")
+                Text(day(date))
+                    .font(.system(size: max(11, size * 0.34), weight: .medium, design: .rounded))
+                    .opacity(0.88)
+            }
+            .foregroundStyle(Color.white)
+            .shadow(color: Color.black.opacity(0.55), radius: 5, x: 0, y: 1)
+            .opacity(0.55 + 0.45 * FrameLight.level(hour: settings.hour(at: date)))
+            .fixedSize()
+            .frame(width: max(0, Double(layout.size.width) - 2 * Double(corner.x)), alignment: trailing ? .topTrailing : .topLeading)
+            .offset(x: Double(corner.x) + Double(minute % 5 - 2) * 1.5, y: Double(corner.y) + Double(minute % 3 - 1) * 1.5)
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// 加框's calendar card on the wall: the time and the day, in the look's ink on its card.
+    private func calendarCard(_ card: CGRect, _ layout: PadFrameLayout) -> some View {
+        let paint = PadFramePaint.of(style)
+        return TimelineView(.everyMinute) { timeline in
+            let date = timeline.date, size = layout.cardTime
+            VStack(spacing: size * 0.06) {
+                timeWords(date, size: size, weight: .regular)
+                    .accessibilityIdentifier("frame-clock")
+                Text(day(date))
+                    .font(.system(size: max(10, size * 0.3), weight: .medium, design: .rounded))
+                    .opacity(0.72)
+            }
+            .foregroundStyle(paint.calendarInk)
+            .lineLimit(1).minimumScaleFactor(0.5)
+            .padding(.horizontal, 8)
+            .frame(width: card.width, height: card.height)
+            .background { PadFrameCalendarFace(style: style) }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("pad-frame-card")
+            .position(x: card.midX, y: card.midY)
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// The console's words (a postcard has come), at the window's top.
+    @ViewBuilder private func words(top: Double, width: Double) -> some View {
+        if let toast = model.toast {
+            Text(toast)
+                .font(.system(size: 14, weight: .semibold, design: .rounded))
+                .foregroundStyle(Self.gold)
+                .lineLimit(2).multilineTextAlignment(.center)
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .background(Capsule().fill(Color.black.opacity(0.66)))
+                .frame(maxWidth: max(120, width - 40))
+                .position(x: width / 2, y: max(top, 8) + 30)
+                .transition(.opacity)
+                .allowsHitTesting(false)
+                .accessibilityIdentifier("app-toast")
+        }
+    }
+
+    // MARK: The bar
+
+    private func bar(_ layout: PadFrameLayout) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        let r = layout.bar, gap = PadFrameLayout.gap
+        return VStack(spacing: 8) {
+            if layout.barRows == 2 { scenes(layout, titles: false) }
+            HStack(spacing: gap) {
+                // (12-16: 返回 is no switch — not a sign in a round like them: a capsule, a faint rule after it)
+                backKey(layout)
+                barRule
+                if layout.barRows == 1 {
+                    // (their names under them: one row has them 56 or more wide — an iPad mini upright 59, the capsule's
+                    // room taken — wide enough for names to be read)
+                    scenes(layout, titles: true)
+                        .padding(.horizontal, PadFrameLayout.scenesPad)
+                } else {
+                    Spacer(minLength: 0)
+                }
+                key("frame.sound", layout, symbol: settings.sound ? "speaker.wave.2.fill" : "speaker.slash.fill", title: Text("声音"),
+                    says: settings.sound ? String(localized: "开") : String(localized: "关"), on: settings.sound) { toggleSound() }
+                key("frame.clock", layout, symbol: settings.followsClock ? "sun.max.fill" : "moon.stars.fill", title: Text("光跟时间"),
+                    says: settings.followsClock ? String(localized: "开") : String(localized: "关"), on: settings.followsClock) { toggleLight() }
+                key("frame.pad.clock", layout, symbol: "clock", title: Text("时钟"),
+                    says: showsClock ? String(localized: "开") : String(localized: "关"), on: showsClock) { toggleClock() }
+                key("frame.pad.framed", layout, symbol: "photo.artframe", title: Text("加框"),
+                    says: framed ? String(localized: "开") : String(localized: "关"), on: framed) { toggleFramed() }
+                key("frame.sleep", layout, symbol: settings.sleepMinutes == 0 ? "sun.min" : "moon.zzz.fill", title: Text(verbatim: settings.sleepTitle),
+                    says: settings.sleepTitle, on: settings.sleepMinutes != 0, name: Text("多久以后熄屏")) { stepSleep(1) }
+            }
+        }
+        .padding(.horizontal, PadFrameLayout.pad).padding(.vertical, 8)
+        .frame(width: r.width, height: r.height)
+        .background(shape.fill(Color.black.opacity(0.58)))
+        .background(.ultraThinMaterial, in: shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+        .position(x: r.midX, y: r.midY)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("pad-frame-bar")
+    }
+
+    /// The four sceneries, the one showing with a gold edge (`titles`: each one's name under it).
+    private func scenes(_ layout: PadFrameLayout, titles: Bool) -> some View {
+        HStack(spacing: PadFrameLayout.gap) {
+            ForEach(FrameScene.allCases) { scene in
+                let id = PictureFramePanel.sceneID(scene)
+                let chosen = settings.scene == scene
+                let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+                Button { model.focus = id; choose(scene) } label: {
+                    VStack(spacing: 3) {
+                        FrameThumbnail(scene: scene, s: 1.4)
+                            .frame(width: layout.thumb.width, height: layout.thumb.height)
+                            .clipShape(shape)
+                            .overlay(shape.strokeBorder(chosen ? Self.gold : Color.white.opacity(0.22), lineWidth: chosen ? 2.5 : 1))
+                            .overlay { if model.focusKeyed, model.focus == id { shape.strokeBorder(Color.white, lineWidth: 2).padding(-3) } }
+                        if titles {
+                            Text(verbatim: scene.title)
+                                .font(.system(size: 10, weight: chosen ? .semibold : .regular, design: .rounded))
+                                .foregroundStyle(chosen ? Self.ink : Self.ink.opacity(0.7))
+                                .lineLimit(1).minimumScaleFactor(0.6)
+                                .frame(width: layout.thumb.width)
+                        }
+                    }
+                    // (12-16: touched a finger's height at least, whatever the window leaves the small picture)
+                    .frame(minHeight: PadFrameLayout.sceneLeast)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(MenuPressStyle())
+                .accessibilityLabel(Text(verbatim: scene.title))
+                .accessibilityAddTraits(chosen ? [.isSelected] : [])
+                .accessibilityIdentifier("app.\(id)")
+            }
+        }
+    }
+
+    /// 返回 (12-16): no switch, so not drawn as one — a capsule in a warm beige, "‹ 返回" on it in a dark ink, at the bar's
+    /// leading end. Touched over the bar's keys' whole height and `backWidth` across (PadFrameLayout); named and found as
+    /// before (VoiceOver: 返回; the tests: the bar's left).
+    private func backKey(_ layout: PadFrameLayout) -> some View {
+        let id = ConsoleAppModel.barLeft
+        let capsule = Capsule(style: .continuous)
+        let size = PadFrameLayout.backCapsule
+        let wide = min(Double(size.width), layout.backWidth - 8)
+        return Button { model.focus = id; model.pop(); showBar() } label: {
+            HStack(spacing: 5) {
+                // (the ‹ where the capsule has the room for it with the words: in any window from the least asked for up)
+                if wide >= 56 { Image(systemName: "chevron.left").font(.system(size: 15, weight: .bold)) }
+                Text("返回").font(.system(size: 17, weight: .bold, design: .rounded))
+                    .lineLimit(1).minimumScaleFactor(0.6)
+            }
+            .foregroundStyle(Self.backInk)
+            .padding(.horizontal, 8)
+            .frame(width: wide, height: size.height)
+            .background(capsule.fill(Self.backFill))
+            .overlay { if model.focusKeyed, model.focus == id { capsule.strokeBorder(Color.white, lineWidth: 2).padding(-3) } }
+            .frame(width: layout.backWidth, height: PadFrameLayout.key.height)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(MenuPressStyle())
+        .modifier(PadHover())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("返回"))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier(id)
+    }
+    /// The faint rule between 返回 and the rest of the bar (12-16): its line at the leading edge of its room.
+    private var barRule: some View {
+        Rectangle().fill(Color.white.opacity(0.22))
+            .frame(width: 1, height: 44)
+            .frame(width: PadFrameLayout.rule, alignment: .leading)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    /// A key of the bar: its sign in a round, its name under it; `on`, the sign is lit.
+    private func key(_ id: String, _ layout: PadFrameLayout, symbol: String, title: Text, says: String, on: Bool, name: Text? = nil,
+                     run action: @escaping () -> Void) -> some View {
+        Button { model.focus = id; action(); showBar() } label: {
+            VStack(spacing: 3) {
+                Image(systemName: symbol)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(on ? Self.ink : Self.ink.opacity(0.45))
+                    .frame(width: 38, height: 38)
+                    .background(Circle().fill(Color.white.opacity(on ? 0.16 : 0.07)))
+                    .overlay { if model.focusKeyed, model.focus == id { Circle().strokeBorder(Color.white, lineWidth: 2).padding(-3) } }
+                    .accessibilityHidden(true)
+                title
+                    .font(.system(size: 10, weight: .regular, design: .rounded))
+                    .foregroundStyle(on ? Self.ink.opacity(0.9) : Self.ink.opacity(0.55))
+                    .lineLimit(1).minimumScaleFactor(0.6)
+            }
+            .frame(width: layout.keyWidth, height: PadFrameLayout.key.height)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(MenuPressStyle())
+        .modifier(PadHover())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(name ?? title)
+        .accessibilityValue(Text(verbatim: says))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier(id == ConsoleAppModel.barLeft ? id : "app.\(id)")
+    }
+
+    // MARK: A keyboard's keys
+
+    /// The keys of a keyboard the frame takes by their own names, whatever key of the console each holds
+    /// (GameControllerInput.frameKeys): the space bar, 声音; and with no play view under the frame — it was opened in
+    /// the library, where a keyboard's keys are not the console's — left and right for the next scenery and Esc for
+    /// 返回 (over software those are the console's and the menu bar's already). Any key lights a frame gone dark.
+    private func takeKeys(_ on: Bool) {
+        let input = GameControllerInput.shared
+        if on {
+            input.frameKeysOwner = keysID
+            input.frameKeys = { code in pressed(code) }
+        } else if input.frameKeysOwner == keysID {
+            input.frameKeys = nil
+            input.frameKeysOwner = nil
+        }
+    }
+    /// A key of a keyboard (its HID usage) gone down: whether the frame took it.
+    private func pressed(_ code: Int) -> Bool {
+        if run.asleep {
+            run.touch()
+            return true
+        }
+        switch code {
+        case 0x2C:
+            toggleSound()
+            showBar()
+            return true
+        case 0x50 where !PadMenu.playing, 0x4F where !PadMenu.playing:
+            step(code == 0x4F ? 1 : -1)
+            return true
+        case KeyboardLayout.escape where !PadMenu.playing:
+            model.pop()
+            return true
+        default:
+            return false
+        }
+    }
+    #if DEBUG
+    /// `--foldarc-frame-key-buttons`: four small buttons at the window's top that press a keyboard's left, right,
+    /// space and Esc as GameControllerInput hears them — the tests' (an iPad under test has no keyboard).
+    private static let keyButtons = ProcessInfo.processInfo.arguments.contains("--foldarc-frame-key-buttons")
+    private func debugKeys(width: Double, top: Double) -> some View {
+        // (each: its name for the tests, the key's HID usage)
+        let codes = ["left": "50", "right": "4F", "space": "2C", "esc": "29"]
+        return HStack(spacing: 6) {
+            ForEach(["left", "right", "space", "esc"], id: \.self) { name in
+                Button { GameControllerInput.shared.debugKeyboardInput(codes[name] ?? "") } label: {
+                    Color.white.opacity(0.03).frame(width: 30, height: 30)
+                }
+                .accessibilityIdentifier("debug-frame-key-\(name)")
+            }
+        }
+        .position(x: width / 2, y: max(top, 8) + 60)
+    }
+    #endif
+
+    // MARK: What the keys and the touches do
+
+    /// A touch on the window away from the bar: a frame gone dark is lit again; else the bar comes, or goes.
+    private func touched() {
+        if run.asleep { run.touch(); return }
+        if barUp {
+            run.touch()
+            barStamp += 1
+            withAnimation(.easeIn(duration: 0.2)) { barUp = false }
+        } else {
+            showBar()
+        }
+    }
+    /// The bar up, to stay until `barSeconds` after this.
+    private func showBar() {
+        run.touch()
+        if !barUp { withAnimation(.easeOut(duration: 0.2)) { barUp = true } }
+        barStamp += 1
+        let stamp = barStamp
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.barSeconds) {
+            guard stamp == barStamp, barUp else { return }
+            withAnimation(.easeIn(duration: 0.3)) { barUp = false }
+        }
+    }
+    private func choose(_ scene: FrameScene) {
+        showBar()
+        guard scene.isReady else {
+            ConsoleHaptics.shared.play(.sliderStop, .press)
+            model.say(String(localized: "这一幅还在画"))
+            return
+        }
+        guard settings.scene != scene else { return }
+        ConsoleSounds.shared.play(.select)
+        settings.scene = scene
+    }
+    /// The next scenery (a swipe; left and right on a scenery in the bar).
+    private func step(_ delta: Int) {
+        run.touch()
+        ConsoleSounds.shared.play(.move)
+        settings.step(delta)
+        if model.focusKeyed { model.focus = PictureFramePanel.sceneID(settings.scene) }
+    }
+    private func toggleSound() {
+        ConsoleSounds.shared.play(.select)
+        settings.sound.toggle()
+    }
+    private func toggleLight() {
+        ConsoleSounds.shared.play(.select)
+        settings.followsClock.toggle()
+    }
+    private func toggleClock() {
+        ConsoleSounds.shared.play(.select)
+        showsClock.toggle()
+    }
+    private func toggleFramed() {
+        ConsoleSounds.shared.play(.select)
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.35)) { framed.toggle() }
+    }
+    private func stepSleep(_ delta: Int) {
+        ConsoleSounds.shared.play(.move)
+        settings.sleepMinutes = FrameSleep.choice(after: settings.sleepMinutes, by: delta)
+    }
+    /// What the page holds, for the keys: the sceneries (left and right bring the next and show it), the bar's keys
+    /// under them. (12-16) A on a bar not shown brings it and does nothing unseen; on the bar it does what the key does,
+    /// the bar staying. Left and right on 多久以后熄屏 move along the row, as on the other keys (A steps it).
+    private func register() {
+        guard model.page == .pictureFrame else { return }
+        let ids = FrameScene.allCases.map(PictureFramePanel.sceneID)
+        model.layout = [ids, [ConsoleAppModel.barLeft, "frame.sound", "frame.clock", "frame.pad.clock", "frame.pad.framed", "frame.sleep"]]
+        func seen(_ act: @escaping () -> Void) -> () -> Void { { if barShown { act() }; showBar() } }
+        var handlers: [String: () -> Void] = [ConsoleAppModel.barLeft: seen { model.pop() }, "frame.sound": seen { toggleSound() },
+                                              "frame.clock": seen { toggleLight() }, "frame.pad.clock": seen { toggleClock() },
+                                              "frame.pad.framed": seen { toggleFramed() }, "frame.sleep": seen { stepSleep(1) }]
+        var adjusters: [String: (Int) -> Void] = [:]
+        for scene in FrameScene.allCases {
+            let id = PictureFramePanel.sceneID(scene)
+            handlers[id] = seen { choose(scene) }
+            adjusters[id] = { step($0) }
+        }
+        model.handlers = handlers
+        model.adjusters = adjusters
+        model.registered(initial: PictureFramePanel.sceneID(settings.scene))
+    }
+}
+
+/// Black over what is under it, as deep as `depth` says for the time; looked at again each minute. `hole`: a part
+/// left clear of it (its corners so round).
+private struct PadFrameShade: View {
+    var hole: CGRect? = nil
+    var corner = 0.0
+    var depth: (Date) -> Double
+    var body: some View {
+        TimelineView(.everyMinute) { timeline in
+            let dark = Color.black.opacity(min(1, max(0, depth(timeline.date))))
+            if let hole {
+                Canvas { g, size in
+                    var path = Path(CGRect(origin: .zero, size: size))
+                    path.addRoundedRect(in: hole, cornerSize: CGSize(width: corner, height: corner), style: .continuous)
+                    g.fill(path, with: .color(dark), style: FillStyle(eoFill: true))
+                }
+            } else {
+                dark
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - 加框: the frame on the wall, in the four looks
+
+/// A colour by its three parts, to be made lighter or darker.
+private struct PadFrameTone {
+    var r: Double, g: Double, b: Double
+    init(_ rgb: UInt32) {
+        r = Double((rgb >> 16) & 255) / 255
+        g = Double((rgb >> 8) & 255) / 255
+        b = Double(rgb & 255) / 255
+    }
+    /// Toward white (`k` above 0) or toward black (under it).
+    func lit(_ k: Double) -> Color {
+        func part(_ v: Double) -> Double { k >= 0 ? v + (1 - v) * k : v * (1 + k) }
+        return Color(.sRGB, red: part(r), green: part(g), blue: part(b), opacity: 1)
+    }
+    var color: Color { lit(0) }
+}
+
+/// 加框's colours in a look: the wall, the moulding's four pieces as the light from the upper left finds them, the
+/// lines round it, the card, the frame's shadow on the wall, the calendar card.
+private struct PadFramePaint {
+    var wallTop: Color, wallFoot: Color
+    /// The moulding: its top, right, foot and left pieces, and how much lighter its outer edge is than its inner.
+    var wood: [PadFrameTone]
+    var woodRound: Double
+    /// The lines along the moulding's outer and inner edges, and at its corners.
+    var line: Color
+    var lineWidth: Double
+    /// How much of the moulding's width is drawn (白: a thin black frame, the card wider for it).
+    var woodPart: Double
+    var card: Color
+    /// The cut round the scenery: its bevel, and the line where the card's face ends.
+    var cut: Color, cutLine: Color
+    var shadow: Color, shadowDepth: Double
+    var calendar: Color, calendarInk: Color, calendarLine: Color
+
+    static func of(_ style: AppStyle) -> PadFramePaint {
+        switch style {
+        case .retro:
+            return PadFramePaint(wallTop: Color(shellRGB: 0xEBE3D5), wallFoot: Color(shellRGB: 0xDDD3C2),
+                                 wood: [PadFrameTone(0x7A5236), PadFrameTone(0x533523), PadFrameTone(0x452B1B), PadFrameTone(0x694630)], woodRound: 0.16,
+                                 line: Color(shellRGB: 0x24150C).opacity(0.75), lineWidth: 1, woodPart: 1,
+                                 card: Color(shellRGB: 0xF4EEE0), cut: Color(shellRGB: 0xFFFCF4), cutLine: Color(shellRGB: 0xC9BFAC),
+                                 shadow: Color.black, shadowDepth: 0.36,
+                                 calendar: Color(shellRGB: 0xFBF7EE), calendarInk: Color(shellRGB: 0x33291F), calendarLine: Color(shellRGB: 0xD3C9B8))
+        case .pencil:
+            return PadFramePaint(wallTop: StylePaint.paper, wallFoot: StylePaint.paper,
+                                 wood: [PadFrameTone(0xECC896), PadFrameTone(0xDDB07A), PadFrameTone(0xD3A46D), PadFrameTone(0xE6BD88)], woodRound: 0.06,
+                                 line: StylePaint.graphite, lineWidth: 1.6, woodPart: 1,
+                                 card: StylePaint.paper, cut: StylePaint.paper, cutLine: StylePaint.graphite,
+                                 shadow: StylePaint.pencilShadow, shadowDepth: 0.3,
+                                 calendar: StylePaint.paper, calendarInk: StylePaint.graphite, calendarLine: StylePaint.graphite)
+        case .white:
+            return PadFramePaint(wallTop: StylePaint.whiteGround, wallFoot: StylePaint.whiteGround,
+                                 wood: [PadFrameTone(0x1C1C1E), PadFrameTone(0x0E0E10), PadFrameTone(0x0B0B0C), PadFrameTone(0x151517)], woodRound: 0.05,
+                                 line: Color.black, lineWidth: 0.5, woodPart: 0.36,
+                                 card: Color.white, cut: Color.white, cutLine: Color(shellRGB: 0xDCDCDC),
+                                 shadow: Color.black, shadowDepth: 0.16,
+                                 calendar: Color.white, calendarInk: Color.black, calendarLine: Color.black)
+        case .glass:
+            return PadFramePaint(wallTop: StylePaint.glassGround, wallFoot: StylePaint.glassGroundDeep,
+                                 wood: [], woodRound: 0, line: StylePaint.navy.opacity(0.12), lineWidth: 0.75, woodPart: 1,
+                                 card: Color.white.opacity(0.66), cut: Color.white.opacity(0.9), cutLine: StylePaint.navy.opacity(0.10),
+                                 shadow: StylePaint.navy, shadowDepth: 0.2,
+                                 calendar: Color.white.opacity(0.82), calendarInk: Color(shellRGB: 0x1D1D1F), calendarLine: StylePaint.navy.opacity(0.12))
+        }
+    }
+    /// The scenery's corners: square in a wooden frame and with none, round in 玻璃's.
+    static func corner(_ style: AppStyle, framed: Bool) -> Double { framed && style == .glass ? 10 : 0 }
+}
+
+/// 加框: the wall, the frame hung on it and the card inside its moulding, in the look in use — 复古 a dark wooden
+/// moulding and a cream card on a warm wall; 彩铅 a wooden frame as a hand draws one, in coloured pencil on the
+/// drawing paper; 白 a thin black frame round a wide white card; 玻璃 one plate of frosted glass. The scenery is
+/// drawn over the card's middle afterwards (PadPictureFrame), and the card's cut over the scenery's edge
+/// (PadFrameCut).
+struct PadFrameWall: View {
+    var style: AppStyle
+    var frame: CGRect
+    var mount: CGRect
+    var picture: CGRect
+
+    var body: some View {
+        let paint = PadFramePaint.of(style)
+        return ZStack(alignment: .topLeading) {
+            ground(paint)
+            if style == .pencil {
+                // (a pencil's shadow under the frame's foot)
+                PencilShadow()
+                    .frame(width: frame.width * 0.94, height: max(10, (mount.minX - frame.minX) * 0.9))
+                    .opacity(0.5)
+                    .position(x: frame.midX + 3, y: frame.maxY + max(5, (mount.minX - frame.minX) * 0.38))
+            }
+            Canvas { context, _ in
+                if style == .glass { plate(context, paint) } else { wooden(context, paint) }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private func ground(_ paint: PadFramePaint) -> some View {
+        switch style {
+        case .pencil: PaperSheet()
+        case .glass: LibraryStyleGround(style: .glass)
+        case .retro, .white: LinearGradient(colors: [paint.wallTop, paint.wallFoot], startPoint: .top, endPoint: .bottom)
+        }
+    }
+
+    /// A wooden frame: its shadow on the wall, its four pieces mitred at the corners, each lit as it faces the
+    /// light, the lines round them, the card.
+    private func wooden(_ g: GraphicsContext, _ paint: PadFramePaint) {
+        let wide = Double(mount.minX - frame.minX)
+        // (白: the frame is the outer part of the moulding's room, the card the rest)
+        let inner = frame.insetBy(dx: wide * paint.woodPart, dy: wide * paint.woodPart)
+        let band = wide * paint.woodPart
+        if style != .pencil {
+            var shade = g
+            shade.addFilter(.blur(radius: max(4, wide * 0.7)))
+            shade.fill(Path(frame.offsetBy(dx: 0, dy: max(3, wide * 0.42)).insetBy(dx: 3, dy: 3)), with: .color(paint.shadow.opacity(paint.shadowDepth)))
+        }
+        // the card (under the moulding's inner edge)
+        g.fill(Path(inner), with: .color(paint.card))
+        // the four pieces: top, right, foot, left
+        let f = frame, m = inner
+        let corners: [(CGPoint, CGPoint, CGPoint, CGPoint, CGPoint, CGPoint)] = [
+            (CGPoint(x: f.minX, y: f.minY), CGPoint(x: f.maxX, y: f.minY), CGPoint(x: m.maxX, y: m.minY), CGPoint(x: m.minX, y: m.minY), CGPoint(x: f.midX, y: f.minY), CGPoint(x: f.midX, y: m.minY)),
+            (CGPoint(x: f.maxX, y: f.minY), CGPoint(x: f.maxX, y: f.maxY), CGPoint(x: m.maxX, y: m.maxY), CGPoint(x: m.maxX, y: m.minY), CGPoint(x: f.maxX, y: f.midY), CGPoint(x: m.maxX, y: f.midY)),
+            (CGPoint(x: f.maxX, y: f.maxY), CGPoint(x: f.minX, y: f.maxY), CGPoint(x: m.minX, y: m.maxY), CGPoint(x: m.maxX, y: m.maxY), CGPoint(x: f.midX, y: f.maxY), CGPoint(x: f.midX, y: m.maxY)),
+            (CGPoint(x: f.minX, y: f.maxY), CGPoint(x: f.minX, y: f.minY), CGPoint(x: m.minX, y: m.minY), CGPoint(x: m.minX, y: m.maxY), CGPoint(x: f.minX, y: f.midY), CGPoint(x: m.minX, y: f.midY))]
+        for (index, piece) in corners.enumerated() where index < paint.wood.count {
+            var path = Path()
+            path.move(to: piece.0)
+            path.addLine(to: piece.1)
+            path.addLine(to: piece.2)
+            path.addLine(to: piece.3)
+            path.closeSubpath()
+            let tone = paint.wood[index], k = paint.woodRound
+            // (across the piece from its outer edge in: a bead catching the light, the flat, the step down to the card)
+            let across = Gradient(stops: [.init(color: tone.lit(k * 0.6), location: 0), .init(color: tone.lit(k), location: 0.14), .init(color: tone.color, location: 0.36),
+                                          .init(color: tone.lit(-k * 0.35), location: 0.8), .init(color: tone.lit(-k * 1.4), location: 1)])
+            g.fill(path, with: .linearGradient(across, startPoint: piece.4, endPoint: piece.5))
+        }
+        if style == .pencil { grain(g, f: f, m: m, band: band) }
+        // the lines: at the corners, round the outside, round the card
+        var mitres = Path()
+        for (a, b) in [(CGPoint(x: f.minX, y: f.minY), CGPoint(x: m.minX, y: m.minY)), (CGPoint(x: f.maxX, y: f.minY), CGPoint(x: m.maxX, y: m.minY)),
+                       (CGPoint(x: f.maxX, y: f.maxY), CGPoint(x: m.maxX, y: m.maxY)), (CGPoint(x: f.minX, y: f.maxY), CGPoint(x: m.minX, y: m.maxY))] {
+            mitres.move(to: a)
+            mitres.addLine(to: b)
+        }
+        let join = StrokeStyle(lineWidth: paint.lineWidth, lineCap: .round, lineJoin: .round)
+        g.stroke(mitres, with: .color(paint.line.opacity(style == .pencil ? 0.8 : 0.45)), style: StrokeStyle(lineWidth: max(0.5, paint.lineWidth * 0.75), lineCap: .round))
+        g.stroke(Path(f.insetBy(dx: paint.lineWidth / 2, dy: paint.lineWidth / 2)), with: .color(paint.line), style: join)
+        g.stroke(Path(m), with: .color(paint.line), style: join)
+        if style == .pencil {
+            // (a second, lighter pass of the pencil, a little off the first: a line drawn by hand)
+            let off = StrokeStyle(lineWidth: 0.8, lineCap: .round, lineJoin: .round)
+            g.stroke(Path(f.insetBy(dx: 2.4, dy: 2.2)), with: .color(paint.line.opacity(0.3)), style: off)
+            g.stroke(Path(m.insetBy(dx: -1.8, dy: -2)), with: .color(paint.line.opacity(0.3)), style: off)
+        }
+    }
+
+    /// 彩铅: the wood's grain, a coloured pencil's strokes along each piece (the same every time).
+    private func grain(_ g: GraphicsContext, f: CGRect, m: CGRect, band: Double) {
+        var random = FrameRandom(2713)
+        let brown = Color(shellRGB: 0xA66E36)
+        var strokes = Path()
+        let rows = max(3, Int(band / 3.2))
+        for row in 0..<rows {
+            let across = (Double(row) + 0.5) / Double(rows)
+            // top and foot: strokes along the width; left and right: along the height (each inside its mitres)
+            for (horizontal, near, far) in [(true, Double(f.minY), Double(m.minY)), (true, Double(f.maxY), Double(m.maxY)),
+                                            (false, Double(f.minX), Double(m.minX)), (false, Double(f.maxX), Double(m.maxX))] {
+                let at = near + (far - near) * across
+                let inset = band * across + 2
+                let from = (horizontal ? Double(f.minX) : Double(f.minY)) + inset, to = (horizontal ? Double(f.maxX) : Double(f.maxY)) - inset
+                var cursor = from + random.next() * 14
+                while cursor < to - 6 {
+                    let length = min(to - cursor, 18 + random.next() * 46)
+                    let wobble = (random.next() - 0.5) * 1.2
+                    if horizontal {
+                        strokes.move(to: CGPoint(x: cursor, y: at + wobble))
+                        strokes.addLine(to: CGPoint(x: cursor + length, y: at - wobble))
+                    } else {
+                        strokes.move(to: CGPoint(x: at + wobble, y: cursor))
+                        strokes.addLine(to: CGPoint(x: at - wobble, y: cursor + length))
+                    }
+                    cursor += length + 5 + random.next() * 22
+                }
+            }
+        }
+        g.stroke(strokes, with: .color(brown.opacity(0.42)), style: StrokeStyle(lineWidth: 1, lineCap: .round))
+    }
+
+    /// 玻璃: one plate of frosted glass round the scenery — its shadow, its face lighter toward the top, a hairline
+    /// round it.
+    private func plate(_ g: GraphicsContext, _ paint: PadFramePaint) {
+        let edge = Double(picture.minX - frame.minX)
+        let radius = min(28, max(12, edge * 0.42))
+        let shape = Path(roundedRect: frame, cornerRadius: radius, style: .continuous)
+        var shade = g
+        shade.addFilter(.blur(radius: max(8, edge * 0.5)))
+        shade.fill(Path(roundedRect: frame.offsetBy(dx: 0, dy: max(4, edge * 0.26)).insetBy(dx: 6, dy: 6), cornerRadius: radius, style: .continuous),
+                   with: .color(paint.shadow.opacity(paint.shadowDepth)))
+        g.fill(shape, with: .color(paint.card))
+        g.fill(shape, with: .linearGradient(Gradient(colors: [Color.white.opacity(0.55), Color.white.opacity(0)]),
+                                            startPoint: CGPoint(x: frame.midX, y: frame.minY), endPoint: CGPoint(x: frame.midX, y: frame.minY + frame.height * 0.5)))
+        g.stroke(Path(roundedRect: frame.insetBy(dx: 0.75, dy: 0.75), cornerRadius: radius, style: .continuous), with: .color(Color.white.opacity(0.9)), lineWidth: 1.5)
+        g.stroke(shape, with: .color(paint.line), lineWidth: paint.lineWidth)
+    }
+}
+
+/// 加框: the card's cut round the scenery, drawn over the scenery's edge — a wooden frame's card throws a little
+/// shadow onto the picture under it and shows its bevel; 彩铅 a pencil line; 白 a hairline; 玻璃 the plate's inner
+/// edge.
+struct PadFrameCut: View {
+    var style: AppStyle
+    var picture: CGRect
+
+    var body: some View {
+        let paint = PadFramePaint.of(style)
+        return Canvas { g, _ in
+            let p = picture
+            switch style {
+            case .retro:
+                // the card's shadow on the picture, along its top and its left; the bevel round it
+                let deep: CGFloat = 5
+                g.fill(Path(CGRect(x: p.minX, y: p.minY, width: p.width, height: deep)),
+                       with: .linearGradient(Gradient(colors: [Color.black.opacity(0.3), Color.black.opacity(0)]), startPoint: CGPoint(x: p.midX, y: p.minY), endPoint: CGPoint(x: p.midX, y: p.minY + deep)))
+                g.fill(Path(CGRect(x: p.minX, y: p.minY, width: deep, height: p.height)),
+                       with: .linearGradient(Gradient(colors: [Color.black.opacity(0.24), Color.black.opacity(0)]), startPoint: CGPoint(x: p.minX, y: p.midY), endPoint: CGPoint(x: p.minX + deep, y: p.midY)))
+                g.stroke(Path(p.insetBy(dx: -1.5, dy: -1.5)), with: .color(paint.cut), lineWidth: 3)
+                g.stroke(Path(p.insetBy(dx: -3.25, dy: -3.25)), with: .color(paint.cutLine), lineWidth: 0.5)
+                g.stroke(Path(p.insetBy(dx: 0.25, dy: 0.25)), with: .color(Color.black.opacity(0.28)), lineWidth: 0.5)
+            case .pencil:
+                g.stroke(Path(p.insetBy(dx: -0.6, dy: -0.6)), with: .color(paint.cutLine), style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+                g.stroke(Path(p.insetBy(dx: -3, dy: -2.6)), with: .color(paint.cutLine.opacity(0.28)), style: StrokeStyle(lineWidth: 0.8, lineCap: .round, lineJoin: .round))
+            case .white:
+                g.stroke(Path(p.insetBy(dx: -0.5, dy: -0.5)), with: .color(paint.cutLine), lineWidth: 1)
+            case .glass:
+                let radius = PadFramePaint.corner(.glass, framed: true)
+                g.stroke(Path(roundedRect: p.insetBy(dx: -0.75, dy: -0.75), cornerRadius: radius + 0.75, style: .continuous), with: .color(Color.white.opacity(0.9)), lineWidth: 1.5)
+                g.stroke(Path(roundedRect: p.insetBy(dx: 0.25, dy: 0.25), cornerRadius: radius, style: .continuous), with: .color(paint.cutLine), lineWidth: 0.5)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// 加框's calendar card: a card of the look's on the wall.
+struct PadFrameCalendarFace: View {
+    var style: AppStyle
+    var body: some View {
+        let paint = PadFramePaint.of(style)
+        switch style {
+        case .pencil:
+            ZStack {
+                SketchShape.rounded(9).fill(paint.calendar)
+                SketchShape.rounded(9).stroke(paint.calendarLine, lineWidth: 1.5).padding(0.75)
+            }
+        case .glass:
+            RoundedRectangle(cornerRadius: 14, style: .continuous).fill(paint.calendar)
+                .shadow(color: StylePaint.navy.opacity(0.14), radius: 9, x: 0, y: 4)
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(paint.calendarLine, lineWidth: 0.75))
+        case .white:
+            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(paint.calendar)
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(paint.calendarLine, lineWidth: 1).padding(0.5))
+        case .retro:
+            RoundedRectangle(cornerRadius: 5, style: .continuous).fill(paint.calendar)
+                .shadow(color: Color.black.opacity(0.22), radius: 6, x: 0, y: 3)
+                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).stroke(paint.calendarLine, lineWidth: 0.5))
+        }
     }
 }

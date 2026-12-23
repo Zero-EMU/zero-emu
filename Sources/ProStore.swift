@@ -58,14 +58,17 @@ struct ProStoreFailure: LocalizedError {
     /// What is owned, when the store can say it at once (the pretend one
     /// can; the App Store has to be asked: nil).
     var known: ProHoldings? { get }
-    func buy(_ plan: ProPlan) async -> ProPurchaseOutcome
+    /// (12-18) A purchase that went through is delivered first (`deliver`: the store asked again, what it opens
+    /// taken, its card on the shelf), and only then finished (Transaction.finish) and `.bought`.
+    func buy(_ plan: ProPlan, deliver: @MainActor () async -> Void) async -> ProPurchaseOutcome
     /// 恢复购买: the store is asked again what this Apple account owns.
     func restore() async throws
     /// 管理订阅: the system's own page for it.
     func manage() async throws
     /// Told when something changed outside a purchase made here (a renewal,
-    /// a refund, a purchase on another device).
-    func listen(_ changed: @escaping @MainActor () -> Void)
+    /// a refund, a purchase on another device). (12-18: awaited: a transaction
+    /// the store sent is finished only once what it changed has been taken.)
+    func listen(_ changed: @escaping @MainActor () async -> Void)
     /// "Nothing owned" where something was is asked once more before it is
     /// believed (the App Store, which may answer too early after a launch
     /// or a restore; the pretend store's answer is its own and final).
@@ -100,6 +103,9 @@ struct ProRestoreCancelled: Error {}
     /// Which asking of the store is the latest (an older answer that comes
     /// in after a newer one is dropped).
     private var asked = 0
+    /// (12-18) The asking whose answer was taken last: refresh() and refreshNow() take an answer by one rule
+    /// (ProAccess.takesAnswer), so that an older answer never stands over a newer one, whichever of them asked.
+    private var takenAsking = 0
     /// Asks again when the subscription owned runs out with the app open
     /// (nothing is sent then: a subscription not renewed just ends).
     private var expiryCheck: Task<Void, Never>?
@@ -138,7 +144,7 @@ struct ProRestoreCancelled: Error {}
         started = true
         NSLog("[pro] store: %@; last known: %@", backend.name, isPro ? "Pro" : "free")
         if let now = backend.known { take(now) } else { settleChoices() }
-        backend.listen { [weak self] in Task { await self?.refresh() } }
+        backend.listen { [weak self] in await self?.refreshNow() }
         Task { await refresh() }
     }
 
@@ -151,14 +157,27 @@ struct ProRestoreCancelled: Error {}
             try? await Task.sleep(for: .seconds(2))
             now = await backend.holdings()
         }
-        guard mine == asked else { return }
+        guard ProAccess.takesAnswer(mine, latest: asked, taken: takenAsking, waitedOn: false) else { return }
+        takenAsking = mine
         take(now)
     }
     /// The store's answer taken at once, whatever else is being asked: after
-    /// a purchase or 恢复购买, what is said next goes by it.
+    /// a purchase or 恢复购买, what is said next goes by it. (12-18: unless a
+    /// later asking's answer was taken first: that one stands, asked after
+    /// this one began, and is no older.)
     private func refreshNow() async {
         asked += 1
-        take(await backend.holdings())
+        let mine = asked
+        var now = await backend.holdings()
+        // (12-17: as refresh(): "nothing owned" where something was is asked once more before it is believed;
+        // a purchase is not slowed, the wait comes only where something was owned and the answer is nothing)
+        if backend.asksAgainBeforeLoss, isPro, !now.isPro {
+            try? await Task.sleep(for: .seconds(2))
+            now = await backend.holdings()
+        }
+        guard ProAccess.takesAnswer(mine, latest: asked, taken: takenAsking, waitedOn: true) else { return }
+        takenAsking = mine
+        take(now)
     }
     /// The rest of the app goes by ProAccess.isPro, written here; choices
     /// only Pro has are put aside, or come back.
@@ -166,7 +185,9 @@ struct ProRestoreCancelled: Error {}
         if holdings != now { holdings = now }
         expiryCheck?.cancel()
         expiryCheck = nil
-        if let end = now.expires, end > Date(), !now.plans.contains(.lifetime) {
+        // (12-18) with 永久 as well: Pro stays then, but the subscription's own card (铜, 银) goes with it; the store
+        // is asked again at its end, and the card goes only if the store says so (a billing grace period keeps it)
+        if let end = now.expires, end > Date() {
             expiryCheck = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(end.timeIntervalSinceNow + 5))
                 if !Task.isCancelled { await self?.refresh() }
@@ -216,9 +237,9 @@ struct ProRestoreCancelled: Error {}
         buying = plan
         defer { buying = nil }
         NSLog("[pro] buying %@", plan.rawValue)
-        let outcome = await backend.buy(plan)
+        // (12-18) what was bought is taken (deliver) before the store is told it was delivered (Transaction.finish)
+        let outcome = await backend.buy(plan, deliver: { [weak self] in await self?.refreshNow() })
         NSLog("[pro] %@: %@", plan.rawValue, String(describing: outcome))
-        if outcome == .bought { await refreshNow() }
         return outcome
     }
 
@@ -305,7 +326,7 @@ struct ProRestoreCancelled: Error {}
         catalog = .loading
         offersAt = nil
         NSLog("[pro] store: %@", backend.name)
-        backend.listen { [weak self] in Task { await self?.refresh() } }
+        backend.listen { [weak self] in await self?.refreshNow() }
         if let now = backend.known { take(now) }
         Task { await refresh() }
     }
@@ -390,7 +411,7 @@ struct ProLockBadge: View {
         return now
     }
 
-    func buy(_ plan: ProPlan) async -> ProPurchaseOutcome {
+    func buy(_ plan: ProPlan, deliver: @MainActor () async -> Void) async -> ProPurchaseOutcome {
         guard AppStore.canMakePayments else { return .failed(PadLayoutGate.says(String(localized: "这台 iPad 现在不允许 App 内购买（屏幕使用时间里的限制）"), else: String(localized: "这台 iPhone 现在不允许 App 内购买（屏幕使用时间里的限制）"))) }
         do {
             if products[plan] == nil { _ = try await offers() }
@@ -406,6 +427,9 @@ struct ProLockBadge: View {
                 guard case .verified(let transaction) = verification else {
                     return .failed(String(localized: "这笔购买没有通过 App Store 的校验"))
                 }
+                // (12-18) delivered before it is finished: what it opens is taken first; a purchase cut short by the
+                // app's end is sent again at the next launch (Transaction.updates) and taken then
+                await deliver()
                 await transaction.finish()
                 return .bought
             case .userCancelled: return .cancelled
@@ -430,12 +454,14 @@ struct ProLockBadge: View {
         try await AppStore.showManageSubscriptions(in: scene)
     }
 
-    func listen(_ changed: @escaping @MainActor () -> Void) {
+    func listen(_ changed: @escaping @MainActor () async -> Void) {
         updates?.cancel()
         updates = Task {
             for await result in Transaction.updates {
+                // (12-18) what it brings is taken first (the store asked again, the card on the shelf), then it is
+                // finished: one left unfinished by the app's end is sent again at the next launch, and only asks again
+                await changed()
                 if case .verified(let transaction) = result { await transaction.finish() }
-                changed()
             }
         }
     }
@@ -454,10 +480,10 @@ struct ProLockBadge: View {
     func offers() async throws -> [ProOffer] { [] }
     func holdings() async -> ProHoldings { ProHoldings(plans: ProAccess.isPro ? [.lifetime] : []) }
     var known: ProHoldings? { nil }
-    func buy(_ plan: ProPlan) async -> ProPurchaseOutcome { .cancelled }
+    func buy(_ plan: ProPlan, deliver: @MainActor () async -> Void) async -> ProPurchaseOutcome { .cancelled }
     func restore() async throws {}
     func manage() async throws {}
-    func listen(_ changed: @escaping @MainActor () -> Void) {}
+    func listen(_ changed: @escaping @MainActor () async -> Void) {}
 }
 #endif
 
@@ -485,7 +511,7 @@ struct ProLockBadge: View {
     private let hasOffers: Bool
     private let buyResult: String?
     private let restoreResult: String?
-    private var changed: (@MainActor () -> Void)?
+    private var changed: (@MainActor () async -> Void)?
 
     /// (The last one given counts: a test's own after the ones every test has.)
     static func argument(_ name: String) -> String? {
@@ -537,7 +563,7 @@ struct ProLockBadge: View {
         return now
     }
 
-    func buy(_ plan: ProPlan) async -> ProPurchaseOutcome {
+    func buy(_ plan: ProPlan, deliver: @MainActor () async -> Void) async -> ProPurchaseOutcome {
         try? await Task.sleep(for: .milliseconds(700))
         switch buyResult {
         case "cancel": return .cancelled
@@ -550,6 +576,7 @@ struct ProLockBadge: View {
         owned.insert(plan)
         boughtAt = Date()
         remember()
+        await deliver()
         return .bought
     }
 
@@ -565,7 +592,7 @@ struct ProLockBadge: View {
         throw ProStoreFailure(message: String(localized: "调试商店没有订阅管理：真的商店会在这里打开系统的那一页"))
     }
 
-    func listen(_ changed: @escaping @MainActor () -> Void) { self.changed = changed }
+    func listen(_ changed: @escaping @MainActor () async -> Void) { self.changed = changed }
 
     func clear() {
         owned = []
@@ -610,6 +637,11 @@ extension ProStore {
     private static func read(_ key: String) -> Any? { keepsNothing ? run[key] : UserDefaults.standard.object(forKey: key) }
     private static func write(_ value: Any, _ key: String) { if keepsNothing { run[key] = value } else { UserDefaults.standard.set(value, forKey: key) } }
     static func since(_ cartridge: Cartridge) -> Date? { read(sinceKey(cartridge)) as? Date }
+    /// (12-15) The card's films played once to their end: 金卡带's strip shows its last shot's lit screens from then
+    /// on (before, they would give the ending away).
+    private static func endKey(_ cartridge: Cartridge) -> String { "FoldArc.cartridge.\(cartridge.rawValue).seenEnd" }
+    static func seenEnd(_ cartridge: Cartridge) -> Bool { read(endKey(cartridge)) as? Bool == true }
+    static func noteEnd(_ cartridge: Cartridge) { if !seenEnd(cartridge) { write(true, endKey(cartridge)) } }
     /// What is owned now: a card not seen before is dated (the store's date if
     /// it has one; an earlier date the store gives later takes its place).
     static func note(_ holdings: ProHoldings) {
@@ -622,11 +654,15 @@ extension ProStore {
             }
         }
     }
-    /// Whether this is the card's first opening (and from now on it is not).
+    /// Whether this is the card's first opening: its 「这盘卡带是你的了」 not yet seen. (12-18: asked as the opening
+    /// begins, noted only once it has been shown — noteWelcomed: played through, or put aside by the player — so
+    /// that an opening cut short, its screen or the app gone, says it again the next time.)
     static func firstOpening(_ cartridge: Cartridge) -> Bool {
-        guard read(welcomedKey(cartridge)) as? Bool != true else { return false }
-        write(true, welcomedKey(cartridge))
-        return true
+        read(welcomedKey(cartridge)) as? Bool != true
+    }
+    /// (12-18) The card's first opening has said 「这盘卡带是你的了」: not again.
+    static func noteWelcomed(_ cartridge: Cartridge) {
+        if firstOpening(cartridge) { write(true, welcomedKey(cartridge)) }
     }
     /// 入手: the date as the 卡带证 and the opening print it.
     static func sinceText(_ cartridge: Cartridge) -> String {
@@ -655,11 +691,13 @@ extension Cartridge {
         case .gold: return String(localized: "金卡带")
         }
     }
-    /// What its films are, under the name on the card.
+    /// What its films are, under the name on the card. (12-15: 金卡带's is its own film's name; it said 小时候,
+    /// 银卡带's, from the days it played those.)
     var subtitle: String {
         switch self {
         case .bronze: return String(localized: "课间十分钟")
-        case .silver, .gold: return String(localized: "小时候")
+        case .silver: return String(localized: "小时候")
+        case .gold: return GoldFilm.name
         }
     }
     /// The words along the label's band.
@@ -707,6 +745,9 @@ extension Cartridge {
     @Published private(set) var welcome = false
     /// The last film has played: its last picture stays (it does not go dark).
     @Published private(set) var ended = false
+    /// (12-15) The film came straight after the opening: the opening's picture stays over it while it comes up out
+    /// of black (OpeningHold), so there is no dark moment between.
+    @Published private(set) var fromOpening = false
     /// The wind over the film (ReelWind): a finger's gusts across the lower screen, and a breath's on the
     /// microphone while it lasts.
     @Published private(set) var wind = ReelWind()
@@ -724,6 +765,9 @@ extension Cartridge {
     /// One more each time the film is put somewhere, stopped or let go on:
     /// the player goes where the reel says then.
     @Published private(set) var cue = 0
+    /// (12-16) 金卡带's film watched toward its end (ReelEndWatch): its end is noted as seen only when it came while
+    /// the film played on from before the screens light, not by a shot chosen near the end or a leap of the clock.
+    private var endWatch = ReelEndWatch(from: GoldFilm.endTold, end: GoldFilm.endAt)
     /// 银卡带's seasons in the order the card plays them: spring, summer,
     /// autumn, winter (11-23: always so; it used to begin with the season it was).
     @Published private(set) var seasons = SilverSeason.allCases
@@ -771,13 +815,19 @@ extension Cartridge {
     func jump(_ to: Int) {
         index = max(0, min(count - 1, to))
         began = Date()
+        // (12-18) a film chosen while the opening showed (L, R) puts it aside: its welcome counts as seen
+        if opening != nil, welcome { CartridgeRecord.noteWelcomed(cartridge) }
         opening = nil
         ended = false
+        fromOpening = false
         if playsVideo {
-            offset = isFilm ? GoldFilm.shots[index].start : 0
+            // (12-15: 金卡带's shot from where its own picture stands alone, not through the last of the one before;
+            // 12-16: its first shot from the very start, as the film comes up out of black — 从头再放 too)
+            offset = isFilm && index > 0 ? GoldFilm.cleanStart(index) : 0
             pausedAt = nil
             cue += 1
             dusted = [:]
+            if isFilm { endWatch.put(at: offset) }
         }
         NSLog("[gold] %@ film %d of %d: %@", cartridge.rawValue, index + 1, count, key)
     }
@@ -789,12 +839,14 @@ extension Cartridge {
         let now = Date()
         opening = now
         welcome = CartridgeRecord.firstOpening(cartridge)
+        fromOpening = true
         began = now.addingTimeInterval(Self.openingSeconds)
         ended = false
         offset = 0
         pausedAt = nil
         cue += 1
         dusted = [:]
+        endWatch.put(at: 0)
         NSLog("[gold] %@ cartridge %@ plays: %@%@", cartridge.rawValue, plan.code,
               cartridge == .bronze ? plan.games.map(\.rawValue).joined(separator: ", ")
                 : (cartridge == .gold ? "its film, \(GoldFilm.shots.count) shots" : seasons.map(\.rawValue).joined(separator: ", ")),
@@ -804,6 +856,8 @@ extension Cartridge {
     func skipOpening() {
         guard opening != nil else { return }
         opening = nil
+        // (12-18) put aside by the player: its welcome counts as seen
+        if welcome { CartridgeRecord.noteWelcomed(cartridge) }
         began = Date()
         if playsVideo { cue += 1 }
         NSLog("[gold] the opening skipped")
@@ -820,19 +874,33 @@ extension Cartridge {
             wind = ReelWind()
             NSLog("[gold] the wind has died down")
         }
-        if let opening, now.timeIntervalSince(opening) >= Self.openingSeconds { self.opening = nil }
+        if let opening, now.timeIntervalSince(opening) >= Self.openingSeconds {
+            self.opening = nil
+            // (12-18) played through: its welcome has been seen
+            if welcome { CartridgeRecord.noteWelcomed(cartridge) }
+        }
+        // (12-15: the opening's picture held over the film's start has gone: let go of it. 12-16: by the player's own
+        // time, as OpeningHold fades by it — a player slow to start keeps the picture there; the reel's clock only
+        // if the player never comes)
+        if fromOpening, opening == nil, pausedAt == nil, GoldFilmClock.shared.time() > GoldFilm.openingHold.gone + 0.2 || filmTime(now) > 5 {
+            fromOpening = false
+        }
         guard opening == nil, !ended else { return }
         if isFilm {
             guard pausedAt == nil else { return }
             let t = filmTime(now)
+            // (12-16) every look counts toward the end watched (ReelEndWatch); only an end so watched is noted as seen
+            let watched = endWatch.saw(t)
             let shot = GoldFilm.shot(at: t)
             if shot != index {
                 index = shot
                 NSLog("[gold] gold film: shot %d of %d (%@) at %.1f s", index + 1, count, key, t)
             }
-            if t >= GoldFilm.length - 0.05 {
+            if t >= GoldFilm.endAt {
+                if watched { CartridgeRecord.noteEnd(cartridge) }
                 ended = true
-                NSLog("[gold] gold: the film has played; its last picture stays, the dust drifting")
+                NSLog("[gold] gold: the film has played; its last picture stays, the dust drifting%@",
+                      watched ? " (watched to its end: the strip's last shot lit from now on)" : " (not watched to its end: the strip's last shot stays dark)")
             }
             return
         }
@@ -846,15 +914,20 @@ extension Cartridge {
                 NSLog("[gold] silver: %@ has played; the next season", key)
                 step(1)
             } else if t >= SilverSeason.holdAt {
+                CartridgeRecord.noteEnd(cartridge)
                 ended = true
                 NSLog("[gold] silver: the last season has played (%@); its last picture stays", key)
             }
             return
         }
-        guard now.timeIntervalSince(began) >= GoldReelPlan.seconds(cartridge) else { return }
-        if index + 1 < count {
+        // (12-18) the last film ends where its picture is held, before it would go dark, as 银卡带's fourth season does
+        // (it went into black over its last 0.8 s, and only then did its held picture come back, at once)
+        let last = index + 1 >= count
+        guard now.timeIntervalSince(began) >= (last ? GoldReelPlan.holdAt(cartridge) : GoldReelPlan.seconds(cartridge)) else { return }
+        if !last {
             step(1)
         } else {
+            CartridgeRecord.noteEnd(cartridge)
             ended = true
             NSLog("[gold] %@: the last film has played; its picture stays", cartridge.rawValue)
         }
@@ -1079,9 +1152,10 @@ struct ReelSheet {
         }
         context.stroke(route, with: .color(color), style: StrokeStyle(lineWidth: width * unit, lineCap: .round, lineJoin: .round))
     }
-    /// Small print, its top left corner at (x, y), `size` of the sheet's units high.
-    func smallPrint(_ text: String, _ x: Double, _ y: Double, _ size: Double, _ color: Color) {
-        context.draw(Text(verbatim: text).font(.system(size: size * unit, weight: .regular, design: .serif)).foregroundColor(color), at: point(x, y), anchor: .topLeading)
+    /// Small print, its top left corner at (x, y), `size` of the sheet's units high (12-16: or another corner of it
+    /// there, as `anchor` says).
+    func smallPrint(_ text: String, _ x: Double, _ y: Double, _ size: Double, _ color: Color, anchor: UnitPoint = .topLeading) {
+        context.draw(Text(verbatim: text).font(.system(size: size * unit, weight: .regular, design: .serif)).foregroundColor(color), at: point(x, y), anchor: anchor)
     }
     /// A box going from one colour at its top to another at its foot.
     func fade(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ top: ReelRGB, _ low: ReelRGB) {
@@ -2007,6 +2081,12 @@ private struct FlipPencil {
     func dot(_ x: Double, _ y: Double, _ radius: Double = 0.42) {
         sheet.disc(x + dx, y + dy, radius, Self.lead.color.opacity(0.9))
     }
+    /// (12-16) A dot of ink, darker than the lead, lying a hair off with its page as everything drawn does.
+    static let inkColour = ReelRGB(0.12, 0.11, 0.15)
+    func ink(_ x: Double, _ y: Double, _ radius: Double, _ alpha: Double) {
+        guard alpha > 0.005, radius > 0 else { return }
+        sheet.disc(x + dx, y + dy, radius, Self.inkColour.color.opacity(min(1, alpha)))
+    }
 }
 
 /// 铜卡带's films: the corner of a schoolbook's page, where someone has
@@ -2022,6 +2102,9 @@ struct FlipBookPainter {
     /// A gust under the page's lower outer corner: 0 lying flat … 1 lifted most (GoldFilm.windLevel's
     /// flutter); the pages riffle there.
     var wind = 0.0
+    /// (12-17) The film comes up out of black as it begins; not where the opening has shown its first page
+    /// already (GoldReelScreen: under the opening's words and straight after them).
+    var comesUp = true
 
     /// Pages flipped a second.
     static let pagesASecond = 12.0
@@ -2056,10 +2139,12 @@ struct FlipBookPainter {
         let dx = lie.either(0.22), dy = lie.either(0.22)
         page(near, number: 37 + 2 * turned, book: book, shade: 1 - Self.smooth(within / 0.45))
         var pencil = FlipPencil(sheet: near, page: turned, dx: dx, dy: dy)
-        let ground = 90.5
+        // (12-16: the people and their ground half a head higher and further in, clear of the edges of the pages
+        // under this one — FlipPage)
+        let ground = FlipPage.ground
         switch game {
         case .jumpRope:
-            jumpRope(&pencil, cx: 114, ground: ground, t: shown, girl: girl)
+            jumpRope(&pencil, cx: FlipPage.standsAt(.jumpRope), ground: ground, t: shown, girl: girl)
             // A sun someone drew, and a flower beside the jumper.
             pencil.ring(88, 68, 2.4, 0.42)
             for i in 0..<8 {
@@ -2073,37 +2158,40 @@ struct FlipBookPainter {
                 pencil.ring(141 + 2.1 * cos(angle), ground - 8.3 + 2.1 * sin(angle), 1.0, 0.32)
             }
         case .shuttlecock:
-            let kicks = shuttlecock(&pencil, cx: 106, ground: ground, t: shown)
-            tally(&pencil, x: 128, y: 64, count: kicks + 1)
+            let strokes = shuttlecock(&pencil, cx: FlipPage.standsAt(.shuttlecock), ground: ground, t: shown)
+            tally(&pencil, x: FlipKick.tally.x, y: FlipKick.tally.y, count: strokes)
             // A kite someone drew earlier.
             pencil.line([(86, 68), (90, 64), (94, 68), (90, 72), (86, 68)], 0.38, wobble: 0.09)
             pencil.line([(90, 72), (89.2, 76), (90.8, 79), (89.6, 82)], 0.30, wobble: 0.1)
         }
-        if wind > 0.01 { riffle(near, number: 37 + 2 * turned, lift: min(1, wind)) }
+        // (12-16: its corner stands turned up a little with no wind too; a gust takes it from there)
+        riffle(near, number: 37 + 2 * turned, lift: min(1, max(0, wind)))
         // The film comes up out of black and goes back into it.
         let whole = ReelSheet(context: clipped, unit: unit, origin: origin)
-        let fade = max(0, 1 - t / 0.8) + max(0, (t - (GoldReelPlan.seconds(.bronze) - 0.8)) / 0.8)
+        let fade = (comesUp ? max(0, 1 - t / 0.8) : 0) + max(0, (t - (GoldReelPlan.seconds(.bronze) - 0.8)) / 0.8)
         if fade > 0.01 { whole.box(0, 0, ReelSheet.width, ReelSheet.height, Color.black.opacity(min(1, fade))) }
     }
 
     /// The wind gets under the pages' lower outer corner and blows them up: the top page's corner
     /// curls up and over a fold, showing its back, and under it the next pages lift too, each a little
     /// less than the one above and each fluttering in its own time, with the corner of the page beneath
-    /// (and its number) bared where they were. (Page units: the page is 160 by 96, its corner at the
+    /// (and its number) bared where they were. (12-16: at the top page's own corner, inside the edges of the
+    /// pages under it, FlipPage; with no wind that corner stands turned up a little, its printed side toward us,
+    /// and a gust lays it over and lifts it from there.) (Page units: the page is 160 by 96, its corner at the
     /// bottom right; the film shows (78, 48) to (158, 96) of it.)
     private func riffle(_ d: ReelSheet, number: Int, lift: Double) {
-        let width = ReelSheet.width, height = ReelSheet.height
-        let corner = (width, height)
         typealias P = (Double, Double)
-        // The fold for a page lifted `lev`: from the foot of the page to its outer edge.
-        func fold(_ lev: Double) -> (P, P) { ((width - 50 * lev, height), (width, height - 38 * lev)) }
-        // The corner turned over the fold, partly: the more it lifts, the further over it comes.
-        func turned(_ p: P, _ a: P, _ b: P, _ lev: Double) -> P {
+        let corner: P = (FlipPage.corner.x, FlipPage.corner.y)
+        // The fold for a page under the top one lifted `lev`: from its foot to its outer edge.
+        func fold(_ lev: Double) -> (P, P) {
+            ((corner.0 - FlipPage.windFold.along * lev, corner.1), (corner.0, corner.1 - FlipPage.windFold.up * lev))
+        }
+        // The corner turned over the fold, partly (0.5: standing straight up; 1: laid flat over the fold).
+        func turned(_ p: P, _ a: P, _ b: P, _ over: Double) -> P {
             let fx = b.0 - a.0, fy = b.1 - a.1, length = max(0.001, (fx * fx + fy * fy).squareRoot())
             let ux = fx / length, uy = fy / length
             let along = (p.0 - a.0) * ux + (p.1 - a.1) * uy
             let foot = (a.0 + ux * along, a.1 + uy * along)
-            let over = 0.58 + 0.3 * lev   // (0.5: standing straight up; 1: laid flat over the fold)
             return (p.0 + 2 * (foot.0 - p.0) * over, p.1 + 2 * (foot.1 - p.1) * over)
         }
         // A page's free edge is not quite straight: it bows as the paper curls.
@@ -2118,31 +2206,49 @@ struct FlipBookPainter {
         let back = ReelRGB(0.79, 0.75, 0.65), backLit = ReelRGB(0.985, 0.965, 0.90)
         // Four pages, the top one lifting most; each flutters a little out of step with the others.
         let parts = [0.3, 0.52, 0.76, 1.0]
-        let levels = parts.enumerated().map { i, part in
+        let winds = parts.enumerated().map { i, part in
             lift * part * (0.82 + 0.18 * sin(t * 2 * .pi * 3.1 + Double(i) * 1.9))
+        }
+        // Each page's fold, how far over it is turned and how far it is lifted (for its shade): the top page's from
+        // its corner turned up at rest.
+        typealias Fold = (a: P, b: P, over: Double, lev: Double)
+        var folds: [Fold] = []
+        for (i, w) in winds.enumerated() {
+            if i == winds.count - 1 {
+                let top = FlipPage.fold(wind: w)
+                folds.append((a: (top.foot.x, top.foot.y), b: (top.edge.x, top.edge.y), over: top.over, lev: max(w, 0.12)))
+            } else {
+                let (a, b) = fold(w)
+                folds.append((a: a, b: b, over: 0.58 + 0.3 * w, lev: w))
+            }
         }
         // Where each page's corner was, from the top page's down: the page beneath, a little in the
         // shadow of the one over it, with its own number at its corner.
-        for (i, lev) in levels.enumerated().reversed() {
-            let (a, b) = fold(lev)
-            let bared = [a, b, corner]
+        for (i, f) in folds.enumerated().reversed() where f.lev > 0.005 {
+            let bared = [f.a, f.b, corner]
             d.shape(bared, Self.paper)
             let under = d.clipped(to: bared)
-            under.smallPrint(String(number + 2 * (4 - i)), 146.0, 90.4, 3.0, Self.printed.color.opacity(0.75))
-            for k in 0..<6 {
-                under.box(width - 3.2 + Double(k) * 0.55, 0, 0.16, height, ReelRGB(0.55, 0.50, 0.42).color.opacity(0.35 - Double(k) * 0.04))
-            }
-            under.glow((a.0 + b.0) / 2, (a.1 + b.1) / 2, 16 * lev, Color.black.opacity(0.24 * lev))
+            under.smallPrint(String(number + 2 * (4 - i)), FlipPage.number.right, FlipPage.number.y, FlipPage.number.size, Self.printed.color.opacity(0.75), anchor: .topTrailing)
+            under.glow((f.a.0 + f.b.0) / 2, (f.a.1 + f.b.1) / 2, 16 * f.lev, Color.black.opacity(0.24 * f.lev))
+            // (a corner standing up shades the page under it)
+            if f.over < 0.5 { under.shape(bared, ReelRGB(0.55, 0.47, 0.38).color.opacity(0.06 + (0.5 - f.over))) }
         }
         // Then the pages' turned-up corners, the deepest first (the top page's is nearest).
-        for (i, lev) in levels.enumerated() where lev > 0.02 {
-            let (a, b) = fold(lev)
-            let tip = turned(corner, a, b, lev)
-            let edge: [P] = bowed(a, tip, 0.06 + 0.03 * Double(i)) + bowed(tip, b, -0.05).dropFirst()
-            // its shadow on the page below, then the page's back, lit toward its tip
-            d.shape([a, (tip.0 + 1.6 * lev, tip.1 + 2.6 * lev), b], Color.black.opacity(0.16 + 0.12 * lev))
-            d.shape(edge, from: ((a.0 + b.0) / 2, (a.1 + b.1) / 2), back.color, to: tip, backLit.color)
-            d.path(edge, FlipPencil.lead.color.opacity(0.6), 0.28)
+        for (i, f) in folds.enumerated() where f.lev > 0.02 {
+            let tip = turned(corner, f.a, f.b, f.over)
+            let middle: P = ((f.a.0 + f.b.0) / 2, (f.a.1 + f.b.1) / 2)
+            let edge: [P] = bowed(f.a, tip, 0.06 + 0.03 * Double(i)) + bowed(tip, f.b, -0.05).dropFirst()
+            if f.over < 0.5 {
+                // standing up toward us: its printed side, a little darker toward the fold
+                d.shape(edge, from: middle, Self.paper.scaled(0.92).color, to: tip, Self.paper.color)
+            } else {
+                // its shadow on the page below, then the page's back, lit toward its tip
+                d.shape([f.a, (tip.0 + 1.6 * f.lev, tip.1 + 2.6 * f.lev), f.b], Color.black.opacity(0.16 + 0.12 * f.lev))
+                d.shape(edge, from: middle, back.color, to: tip, backLit.color)
+            }
+            // (its edge as paper's edge while it stands up, drawn round in pencil once the wind lays it over)
+            let laid = Self.smooth((f.over - 0.4) / 0.2)
+            d.path(edge, ReelRGB(0.63, 0.57, 0.47).mixed(FlipPencil.lead, laid).color.opacity(0.75 - 0.15 * laid), 0.2 + 0.08 * laid)
         }
     }
 
@@ -2190,7 +2296,7 @@ struct FlipBookPainter {
             d.box(x + 11, 15.5, 6, 1.2, Self.printed.color.opacity(0.3))
         }
         // The page's number in the outer corner.
-        d.smallPrint(String(number), 146.0, 90.4, 3.0, Self.printed.color.opacity(0.75))
+        d.smallPrint(String(number), FlipPage.number.right, FlipPage.number.y, FlipPage.number.size, Self.printed.color.opacity(0.75), anchor: .topTrailing)
         // The outer edge: the pages under this one.
         let width = ReelSheet.width, height = ReelSheet.height
         for i in 0..<6 {
@@ -2199,6 +2305,17 @@ struct FlipBookPainter {
         d.fade(width - 3.4, 0, 3.4, height, ReelRGB(0.80, 0.74, 0.62), ReelRGB(0.74, 0.68, 0.56))
         for i in 0..<6 {
             d.box(width - 3.2 + Double(i) * 0.55, 0, 0.16, height, ReelRGB(0.45, 0.40, 0.33).color.opacity(0.5))
+        }
+        // (12-16) The edges of the pages under this one, showing at its foot and its outer edge, each a little
+        // beyond the one over it: this page's own the darkest, with the soft shadow it lays on the next (FlipPage).
+        let tones = [ReelRGB(0.745, 0.698, 0.596), ReelRGB(0.792, 0.745, 0.643), ReelRGB(0.839, 0.792, 0.690)]
+        let feet = FlipPage.feet, edges = FlipPage.edges
+        let shadow = ReelRGB(0.55, 0.47, 0.36).color.opacity(0.07)
+        d.box(0, feet[0], edges[0] + 0.45, 0.45, shadow)
+        d.box(edges[0], 0, 0.45, feet[0], shadow)
+        for k in (0..<min(tones.count, feet.count, edges.count)).reversed() {
+            d.box(0, feet[k] - 0.1, edges[k] + 0.1, 0.2, tones[k])
+            d.box(edges[k] - 0.1, 0, 0.2, feet[k] + 0.1, tones[k])
         }
         if shade > 0 { d.glow(width + 10, height * 0.55, 95, ReelRGB(0.20, 0.16, 0.10).color.opacity(0.34 * shade)) }
     }
@@ -2224,20 +2341,27 @@ struct FlipBookPainter {
         p.line(smile, 0.36, wobble: 0.05)
     }
 
-    /// Skipping, seen from in front: a little under two turns of the rope a second.
+    /// Skipping, seen from in front: a little under two turns of the rope a second. (12-16: on the last turn the
+    /// jump comes late and low, the right foot put forward; from the catch on, FlipSkip's end: skipEnd.)
     private func jumpRope(_ p: inout FlipPencil, cx: Double, ground: Double, t: Double, girl: Bool) {
-        let period = 0.56
+        if let step = FlipSkip.step(at: t) {
+            skipEnd(&p, cx: cx, ground: ground, step: step, girl: girl)
+            return
+        }
+        let period = FlipSkip.period
         let phase = (t / period).truncatingRemainder(dividingBy: 1.0)
         // -0.5 ... 0.5, 0 as the rope passes under the feet.
         let u = phase < 0.5 ? phase : phase - 1.0
+        let late = Self.smooth((t - (FlipSkip.catchAt - FlipSkip.late)) / FlipSkip.late)
+        let forward = Self.smooth((t - (FlipSkip.catchAt - 0.2)) / 0.2)
         let rise = u / 0.23
-        let jump = 5.2 * max(0.0, 1 - rise * rise)
+        let jump = 5.2 * max(0.0, 1 - rise * rise) * (1 - 0.8 * late)
         let between = (abs(u) - 0.5) / 0.10
         let hop = 1.1 * max(0.0, 1 - between * between)
         let up = jump + hop
         // The knees give on landing.
         let bend = 1.5 * Self.smooth((abs(u) - 0.20) / 0.07) * Self.smooth((0.40 - abs(u)) / 0.08)
-        let hip: Point = (cx, ground - 9.0 - up + bend)
+        let hip: Point = (cx + 0.3 * forward, ground - 9.0 - up + bend + 0.4 * forward)
         let neck: Point = (cx + 0.1, hip.1 - 7.6)
         let head: Point = (cx + 0.1, neck.1 - 3.3)
         let turn = 2 * Double.pi * phase
@@ -2249,8 +2373,9 @@ struct FlipBookPainter {
             let hand: Point = (elbow.0 + side * 2.6 + 0.8 * cos(turn) * side, elbow.1 + 0.6 + 0.8 * sin(turn))
             arms.append((elbow, hand))
             hands.append(hand)
-            let foot: Point = (cx + side * 1.3, ground - up)
-            let knee: Point = (cx + side * (1.45 + 0.9 * bend), (hip.1 + foot.1) / 2 + 0.2)
+            let put = side > 0 ? forward : 0.0
+            let foot: Point = (cx + side * 1.3 + 2.1 * put, ground - up - 2.3 * put)
+            let knee: Point = (cx + side * (1.45 + 0.9 * bend) + 1.0 * put, (hip.1 + foot.1) / 2 + 0.2 - 1.0 * put)
             legs.append((knee, foot))
         }
         // The rope: under the feet at 0, over the head half a turn later.
@@ -2266,8 +2391,7 @@ struct FlipBookPainter {
         let behind = sin(turn) < 0
         if behind { p.line(rope, 0.42, wobble: 0.12, alpha: 0.5) }
         // The ground, and a puff of dust at the landing.
-        let floor: [Point] = [(cx - 13, ground + 0.7), (cx - 4, ground + 0.5), (cx + 5, ground + 0.75), (cx + 13, ground + 0.6)]
-        p.line(floor, 0.4, wobble: 0.1, alpha: 0.6)
+        skipGround(&p, cx: cx, ground: ground)
         if abs(u) > 0.23 && abs(u) < 0.34 {
             for side in [-1.0, 1.0] {
                 p.line([(cx + side * 3.2, ground - 0.3), (cx + side * 4.6, ground - 1.2)], 0.34, wobble: 0.1, alpha: 0.6)
@@ -2276,30 +2400,222 @@ struct FlipBookPainter {
         person(&p, head: head, neck: neck, hip: hip, arms: arms, legs: legs, face: 0, look: (0, up > 2 ? -0.2 : 0.1))
         if girl {
             // Two short plaits that fly up on the way down.
-            let fly = max(-1.0, min(1.0, u * 6)) * (jump > 0 ? 1.0 : 0.3)
-            for side in [-1.0, 1.0] {
-                let plait: [Point] = [(head.0 + side * 2.4, head.1 - 0.6), (head.0 + side * 3.9, head.1 + 0.4 - 1.6 * fly), (head.0 + side * 4.4, head.1 + 1.6 - 2.6 * fly)]
-                p.line(plait, 0.5)
-            }
+            plaits(&p, head: head, fly: max(-1.0, min(1.0, u * 6)) * (jump > 0 ? 1.0 : 0.3))
         }
         if !behind { p.line(rope, 0.46, wobble: 0.12) }
     }
 
-    /// Keeping a shuttlecock up with the side of the foot, seen from the
-    /// side. Gives how many kicks there have been.
+    private func skipGround(_ p: inout FlipPencil, cx: Double, ground: Double) {
+        let reach = FlipSkip.floor
+        let floor: [Point] = [(cx + reach.left, ground + 0.7), (cx - 4, ground + 0.5), (cx + 5, ground + 0.75), (cx + reach.right, ground + 0.6)]
+        p.line(floor, 0.4, wobble: 0.1, alpha: 0.6)
+    }
+
+    private func plaits(_ p: inout FlipPencil, head: Point, fly: Double) {
+        for side in [-1.0, 1.0] {
+            let plait: [Point] = [(head.0 + side * 2.4, head.1 - 0.6), (head.0 + side * 3.9, head.1 + 0.4 - 1.6 * fly), (head.0 + side * 4.4, head.1 + 1.6 - 2.6 * fly)]
+            p.line(plait, 0.5)
+        }
+    }
+
+    /// (12-16) 跳绳's end, key by key (FlipSkip.keys), each from where the person stands on its line: the hip, the
+    /// lean of all above it (radians, to the right), knees and feet, elbows and hands from the shoulder, the rope's
+    /// shape, the handles once let go (the rope's end, the outer end), where the eyes look and how the plaits fly.
+    private enum SkipRope {
+        /// from the hands to the toe of the foot put forward
+        case toe
+        /// hanging from the hands, its lowest point here
+        case loop(Point)
+        /// these points between its two ends
+        case lying([Point])
+        /// lying in its ring (FlipSkip.ring) beside the feet, these points before it
+        case ring([Point])
+    }
+    private struct SkipKey {
+        var hip: Point
+        var lean: Double
+        var knees: [Point]
+        var feet: [Point]
+        var elbows: [Point]
+        var hands: [Point]
+        var rope: SkipRope
+        var handles: [(end: Point, outer: Point)]
+        var look: Point
+        var fly: Double
+    }
+    private static let skipKeys: [SkipKey] = {
+        let feet = FlipSkip.standing
+        let stand: [Point] = [(-feet, 0), (feet, 0)], standKnees: [Point] = [(-feet + 0.05, -4.4), (feet, -4.4)]
+        let l = FlipSkip.leftHandle, r = FlipSkip.rightHandle
+        let leftHandle: (end: Point, outer: Point) = ((l.end.dx, l.end.dy), (l.outer.dx, l.outer.dy))
+        let rightHandle: (end: Point, outer: Point) = ((r.end.dx, r.end.dy), (r.outer.dx, r.outer.dy))
+        // (the handles taken together at the right hip: the rope down from them, the rest of it lying on the ground
+        // in front of the line, round from its near side to its far side; then, let go, a ring slacker than the one it
+        // settles in)
+        let lying: [Point] = [(2.0, -6.4), (2.9, -3.4), (4.0, -0.2), (5.4, 2.4), (7.6, 2.95), (10.6, 2.85), (13.2, 2.2),
+                              (14.2, 1.5), (12.4, 1.0), (9.0, 0.95), (6.2, 1.1), (4.6, -1.6), (3.6, -5.6)]
+        let slackRing: [Point] = FlipSkip.ring(middle: (9.6, 1.75), size: (a: 5.3, b: 1.0, tilt: 0.02, wobble: 0.12, far: 0.9), count: 13).map { ($0.x, $0.y) }
+        var keys: [SkipKey] = []
+        // caught: the rope's foot on the toe of the right foot put forward; hands pulled down, tipping (held a page)
+        let caught = SkipKey(hip: (0.4, -8.5), lean: 0.10, knees: [(-1.35, -4.3), (2.3, -5.5)], feet: [(-1.4, 0), (3.4, -2.3)],
+                             elbows: [(-3.0, 3.6), (2.8, 3.9)], hands: [(-4.6, 5.4), (4.3, 5.8)], rope: .toe, handles: [],
+                             look: (0.4, 0.9), fly: 0.5)
+        keys.append(caught)
+        keys.append(caught)
+        // stumbling forward: the right foot down a step on, one arm flung up, the rope off the foot
+        keys.append(SkipKey(hip: (1.1, -8.7), lean: 0.22, knees: [(-0.8, -4.6), (2.8, -4.4)], feet: [(-0.9, -0.3), (3.6, 0)],
+                            elbows: [(-2.9, -1.6), (3.4, 1.4)], hands: [(-4.6, -3.8), (6.6, 2.0)], rope: .loop((1.4, -0.8)), handles: [],
+                            look: (0.5, 0.5), fly: 1.0))
+        // the balance caught back: leaning back, feet apart, both arms out
+        keys.append(SkipKey(hip: (0.3, -8.0), lean: -0.12, knees: [(-2.4, -4.0), (2.8, -4.0)], feet: [(-2.9, 0), (3.3, 0)],
+                            elbows: [(-3.5, 1.8), (3.5, 1.8)], hands: [(-7.2, 2.6), (7.2, 2.6)], rope: .loop((0.3, -1.0)), handles: [],
+                            look: (-0.2, 0.2), fly: -0.7))
+        // standing steady, the rope's foot on the ground
+        keys.append(SkipKey(hip: (0.1, -8.9), lean: 0, knees: [(-1.6, -4.4), (1.9, -4.4)], feet: [(-1.7, 0), (2.0, 0)],
+                            elbows: [(-3.2, 3.0), (3.2, 3.0)], hands: [(-5.8, 4.6), (5.8, 4.6)], rope: .loop((0.2, 0.35)), handles: [],
+                            look: (0, 0.4), fly: 0.2))
+        // both handles taken together at the right hip and lowered: the rope down from them, the rest lying beside the feet
+        keys.append(SkipKey(hip: (0, -9.0), lean: 0, knees: standKnees, feet: stand,
+                            elbows: [(-0.6, 3.6), (2.0, 3.4)], hands: [(1.6, 6.4), (2.9, 6.3)], rope: .lying(lying), handles: [],
+                            look: (0.4, 0.8), fly: 0))
+        // the hands open: the handles slip from them
+        var slack = lying
+        slack[0] = (2.1, -5.6)
+        slack[12] = (3.6, -5.0)
+        keys.append(SkipKey(hip: (0, -9.0), lean: 0, knees: standKnees, feet: stand,
+                            elbows: [(-0.5, 3.4), (2.1, 3.2)], hands: [(1.9, 5.9), (3.2, 5.8)], rope: .lying(slack),
+                            handles: [((2.0, -8.6), (1.7, -10.2)), ((3.1, -8.7), (3.3, -10.3))], look: (0.4, 0.8), fly: 0))
+        // the handles on the ground at the rope's end, the rope slack on the ground; the arms down
+        keys.append(SkipKey(hip: (0, -9.0), lean: 0, knees: standKnees, feet: stand,
+                            elbows: [(-1.7, 3.4), (1.8, 3.4)], hands: [(-2.6, 6.0), (2.7, 6.0)],
+                            rope: .lying(slackRing),
+                            handles: [leftHandle, rightHandle], look: (0.4, 0.9), fly: 0))
+        // lying in its ring
+        keys.append(SkipKey(hip: (0, -9.0), lean: 0, knees: standKnees, feet: stand,
+                            elbows: [(-1.9, 3.3), (1.9, 3.3)], hands: [(-2.9, 6.0), (2.9, 6.0)],
+                            rope: .ring([]), handles: [leftHandle, rightHandle], look: (0.7, 0.8), fly: 0))
+        return keys
+    }()
+
+    /// The rope's fifteen points for a key, from its end at the left hand (or handle) to the right.
+    private static func ropePoints(_ key: SkipKey, cx: Double, ground: Double, hands: [Point], feet: [Point], ends: [Point]) -> [Point] {
+        func placed(_ q: Point) -> Point { (cx + q.0, ground + q.1) }
+        switch key.rope {
+        case .toe:
+            let toe: Point = (feet[1].0 + 1.3, feet[1].1 + 0.1)
+            let first: [Point] = (0..<8).map { i in
+                let s = Double(i) / 7
+                return (mix(hands[0].0, toe.0, s), mix(hands[0].1, toe.1, s) + 0.6 * sin(Double.pi * s))
+            }
+            let second: [Point] = (1..<8).map { i in
+                let s = Double(i) / 7
+                return (mix(toe.0, hands[1].0, s), mix(toe.1, hands[1].1, s) + 0.5 * sin(Double.pi * s))
+            }
+            return first + second
+        case .loop(let lowest):
+            let foot = placed(lowest)
+            let middle: Point = ((hands[0].0 + hands[1].0) / 2, (hands[0].1 + hands[1].1) / 2)
+            let pull: Point = (2 * foot.0 - middle.0, 2 * foot.1 - middle.1)
+            return (0..<15).map { i in
+                let s = Double(i) / 14, a = (1 - s) * (1 - s), b = 2 * s * (1 - s), c = s * s
+                return (a * hands[0].0 + b * pull.0 + c * hands[1].0, a * hands[0].1 + b * pull.1 + c * hands[1].1)
+            }
+        case .lying(let between):
+            return [ends[0]] + between.map(placed) + [ends[1]]
+        case .ring(let before):
+            let ring: [Point] = FlipSkip.ring(middle: FlipSkip.ringMiddle, size: FlipSkip.ringSize, count: 13 - before.count).map { ($0.x, $0.y) }
+            return [ends[0]] + (before + ring).map(placed) + [ends[1]]
+        }
+    }
+
+    /// (12-16) 跳绳's end (FlipSkip): the rope caught on the foot put forward, a stumble, standing steady; the hands
+    /// down so the rope lies on the ground, the hands open and the handles drop; the rope settles in a ring a little
+    /// askew beside the feet and lies there.
+    private func skipEnd(_ p: inout FlipPencil, cx: Double, ground: Double, step: (from: Int, to: Int, u: Double), girl: Bool) {
+        let a = Self.skipKeys[step.from], b = Self.skipKeys[step.to]
+        let e = Self.smooth(step.u)
+        // (the handles fall as things fall)
+        let fall = step.u * step.u
+        func mixed(_ x: Point, _ y: Point, _ k: Double) -> Point { (Self.mix(x.0, y.0, k), Self.mix(x.1, y.1, k)) }
+        func placed(_ q: Point) -> Point { (cx + q.0, ground + q.1) }
+        let lean = Self.mix(a.lean, b.lean, e)
+        let hip = placed(mixed(a.hip, b.hip, e))
+        func leaned(_ q: Point) -> Point {
+            let x = q.0 - hip.0, y = q.1 - hip.1
+            return (hip.0 + x * cos(lean) - y * sin(lean), hip.1 + x * sin(lean) + y * cos(lean))
+        }
+        let neck = leaned((hip.0 + 0.1, hip.1 - 7.6))
+        let head = leaned((hip.0 + 0.1, hip.1 - 10.9))
+        let shoulder: Point = (hip.0 + 0.1, hip.1 - 6.7)
+        var arms: [Limb] = [], legs: [Limb] = [], hands: [Point] = [], feet: [Point] = []
+        for i in 0..<2 {
+            let elbow = mixed(a.elbows[i], b.elbows[i], e), hand = mixed(a.hands[i], b.hands[i], e)
+            let placedHand = leaned((shoulder.0 + hand.0, shoulder.1 + hand.1))
+            arms.append((leaned((shoulder.0 + elbow.0, shoulder.1 + elbow.1)), placedHand))
+            hands.append(placedHand)
+            let foot = placed(mixed(a.feet[i], b.feet[i], e))
+            legs.append((placed(mixed(a.knees[i], b.knees[i], e)), foot))
+            feet.append(foot)
+        }
+        // The handles once let go, and the rope's ends: in the hands till then.
+        var handles: [(Point, Point)] = []
+        if !b.handles.isEmpty {
+            for i in 0..<2 {
+                let from = a.handles.isEmpty ? b.handles[i] : a.handles[i], to = b.handles[i]
+                handles.append((placed(mixed(from.end, to.end, fall)), placed(mixed(from.outer, to.outer, fall))))
+            }
+        }
+        let ends: [Point] = handles.count == 2 ? [handles[0].0, handles[1].0] : hands
+        let fromRope = Self.ropePoints(a, cx: cx, ground: ground, hands: hands, feet: feet, ends: a.handles.isEmpty ? hands : ends)
+        let toRope = Self.ropePoints(b, cx: cx, ground: ground, hands: hands, feet: feet, ends: ends)
+        var rope: [Point] = []
+        for i in 0..<min(fromRope.count, toRope.count) { rope.append(mixed(fromRope[i], toRope[i], e)) }
+        if let first = rope.first, let last = rope.last, rope.count > 1 {
+            rope[0] = handles.count == 2 ? ends[0] : first
+            rope[rope.count - 1] = handles.count == 2 ? ends[1] : last
+        }
+        skipGround(&p, cx: cx, ground: ground)
+        // a puff of dust where the stumbling foot comes down
+        let s = FlipSkip.keys[step.from] + (FlipSkip.keys[step.to] - FlipSkip.keys[step.from]) * step.u
+        if s > 0.22 && s < 0.36 {
+            for side in [-1.0, 1.0] {
+                p.line([(feet[1].0 + side * 1.9, ground - 0.3), (feet[1].0 + side * 3.1, ground - 1.1)], 0.34, wobble: 0.1, alpha: 0.6)
+            }
+        }
+        person(&p, head: head, neck: neck, hip: hip, arms: arms, legs: legs, face: 0, look: mixed(a.look, b.look, e))
+        if girl { plaits(&p, head: head, fly: Self.mix(a.fly, b.fly, e)) }
+        p.line(rope, 0.46, wobble: 0.12)
+        for handle in handles { p.line([handle.0, handle.1], 0.78, wobble: 0.05) }
+    }
+
+    /// Keeping a shuttlecock up with the side of the foot, seen from the side. Gives how many strokes the tally
+    /// has. (12-16: the tenth kick sends it high, over the type; it hangs at the top, comes down beside the tally
+    /// and stays there a dot of ink — FlipKick; the person follows it with an arm, then stands, arms down.)
     private func shuttlecock(_ p: inout FlipPencil, cx: Double, ground: Double, t: Double) -> Int {
-        let period = 0.98
+        let period = FlipKick.period
         let kicks = Int(t / period)
         let phase = (t / period).truncatingRemainder(dividingBy: 1.0)
         var each = FlipRandom(kicks &* 31 &+ 7)
         let height = 19.5 + each.either(1.8)
-        let y = ground - 5.0 - height * 4 * phase * (1 - phase)
-        let x = cx + 5.2 + 0.9 * sin(Double(kicks) * 2.1) * (1 - 2 * abs(phase - 0.5))
+        var y = ground - 5.0 - height * 4 * phase * (1 - phase)
+        var x = cx + 5.2 + 0.9 * sin(Double(kicks) * 2.1) * (1 - 2 * abs(phase - 0.5))
         // The kicking leg comes up to meet it, and goes down again.
-        let lift = phase > 0.5 ? Self.smooth((phase - 0.80) / 0.20) : 1 - Self.smooth(phase / 0.26)
-        let give = 0.9 * lift
+        var lift = phase > 0.5 ? Self.smooth((phase - 0.80) / 0.20) : 1 - Self.smooth(phase / 0.26)
+        let flight = FlipKick.flight(at: t)
+        var point = 0.0, still = 0.0
+        if let flight {
+            // the last kick follows through higher, then the leg comes down to stand; an arm goes up after it and,
+            // once it has come down, both arms down
+            let s = t - FlipKick.high
+            lift = s < 0.1 ? Self.mix(1, 1.3, Self.smooth(s / 0.1)) : 1.3 * (1 - Self.smooth((s - 0.1) / 0.4))
+            still = Self.smooth((t - FlipKick.landAt) / 0.3)
+            point = Self.smooth((s - 0.3) / 0.35) * (1 - still)
+            x = flight.x
+            y = flight.y
+        }
+        let give = 0.9 * min(1, lift)
         let hip: Point = (cx - 0.6 * lift, ground - 9.2 + give)
-        let neck: Point = (hip.0 - 1.0 * lift, hip.1 - 7.5)
+        let neck: Point = (hip.0 - 1.0 * min(1, lift), hip.1 - 7.5)
         let head: Point = (neck.0 - 0.2, neck.1 - 3.3)
         let standingKnee: Point = (hip.0 - 0.4 - 0.9 * give, (hip.1 + ground) / 2)
         let standingFoot: Point = (cx - 0.8, ground)
@@ -2307,15 +2623,20 @@ struct FlipBookPainter {
         let foot: Point = (hip.0 + Self.mix(1.0, 5.2, lift), Self.mix(ground, ground - 5.0, lift))
         let legs: [Limb] = [(standingKnee, standingFoot), (knee, foot)]
         // Arms out for balance, the far one up as the leg lifts.
-        let farElbow: Point = (neck.0 - 3.2, neck.1 + 2.6 - 1.2 * lift)
-        let farHand: Point = (neck.0 - 5.6, neck.1 + 1.0 - 2.4 * lift)
-        let nearElbow: Point = (neck.0 + 2.8, neck.1 + 3.6)
-        let nearHand: Point = (neck.0 + 4.8, neck.1 + 2.2 + 1.6 * lift)
+        func mixed(_ a: Point, _ b: Point, _ k: Double) -> Point { (Self.mix(a.0, b.0, k), Self.mix(a.1, b.1, k)) }
+        let farElbow = mixed((neck.0 - 3.2, neck.1 + 2.6 - 1.2 * lift), (neck.0 - 1.3, neck.1 + 3.8), still)
+        let farHand = mixed((neck.0 - 5.6, neck.1 + 1.0 - 2.4 * lift), (neck.0 - 1.7, neck.1 + 7.2), still)
+        let nearElbow = mixed(mixed((neck.0 + 2.8, neck.1 + 3.6), (neck.0 + 1.9, neck.1 - 1.4), point), (neck.0 + 1.3, neck.1 + 3.8), still)
+        let nearHand = mixed(mixed((neck.0 + 4.8, neck.1 + 2.2 + 1.6 * lift), (neck.0 + 3.4, neck.1 - 4.6), point), (neck.0 + 1.8, neck.1 + 7.2), still)
         let arms: [Limb] = [(farElbow, farHand), (nearElbow, nearHand)]
         let floor: [Point] = [(cx - 12, ground + 0.7), (cx - 3, ground + 0.5), (cx + 6, ground + 0.75), (cx + 14, ground + 0.6)]
         p.line(floor, 0.4, wobble: 0.1, alpha: 0.6)
         let look: Point = (0.9, max(-1.0, min(1.0, (y - head.1) / 9.0)))
         person(&p, head: head, neck: neck, hip: hip, arms: arms, legs: legs, face: 0.7, look: look)
+        if let flight {
+            shuttlecockFlying(&p, flight, kickedFor: t - FlipKick.high, t: t)
+            return FlipKick.strokes(at: t)
+        }
         // The shuttlecock: a coin for its foot, three feathers that trail behind its going.
         let falling = -(4 * height * (1 - 2 * phase))
         let tilt = 0.5 * sin(Double(kicks) * 1.3 + phase * 6.0)
@@ -2340,7 +2661,61 @@ struct FlipBookPainter {
                 p.line([from, to], 0.3, wobble: 0.06, alpha: 0.6)
             }
         }
-        return kicks
+        return FlipKick.strokes(at: t)
+    }
+
+    /// (12-16) The shuttlecock after the last kick (FlipKick.flight): its feathers behind its going (to the left
+    /// while it hangs at the top, up once it has come down), going into the page as it becomes a dot of ink.
+    private func shuttlecockFlying(_ p: inout FlipPencil, _ flight: FlipKick.Flight, kickedFor s: Double, t: Double) {
+        let x = flight.x, y = flight.y
+        var fx = 1.0, fy = 0.0
+        if let heading = flight.heading {
+            fx = heading.x
+            fy = -heading.y
+        }
+        // hanging at the top it tips, its feathers coming up a little behind it, and comes round again as it glides
+        let tip = 0.6
+        if flight.stage == .hanging {
+            let a = tip * Self.smooth((t - FlipKick.topAt) / FlipKick.hang)
+            fx = cos(a)
+            fy = -sin(a)
+        } else if flight.stage == .gliding {
+            let k = 1 - Self.smooth((t - FlipKick.glideAt) / (FlipKick.glide * 0.35))
+            fx = Self.mix(fx, cos(tip), k)
+            fy = Self.mix(fy, -sin(tip), k)
+            let length = max(0.0001, (fx * fx + fy * fy).squareRoot())
+            fx /= length
+            fy /= length
+        }
+        if flight.stage == .landed {
+            fx = 0
+            fy = -1
+        }
+        let ink = flight.ink
+        if ink < 1 {
+            p.dot(x, y, Self.mix(0.75, FlipKick.dot, ink))
+            for spread in [-0.42, 0.0, 0.42] {
+                let ca = cos(spread), sa = sin(spread)
+                let ax = fx * ca - fy * sa, ay = fx * sa + fy * ca
+                let reach = 3.4 * (1 - ink)
+                p.line([(x, y), (x - ax * reach, y + ay * reach)], 0.36, wobble: 0.08, alpha: 0.86 * (1 - 0.6 * ink))
+            }
+        }
+        if ink > 0 {
+            // the dot of ink, a drop beside it, and the paper slowly drinking it in
+            let soaked = Self.smooth((t - FlipKick.dotAt) / 0.5)
+            p.ink(x, y, FlipKick.dot + 0.32 * soaked, 0.10 * soaked)
+            p.ink(x, y, FlipKick.dot * Self.mix(0.8, 1, ink), 0.95 * ink)
+            p.ink(x - 0.75, y + 0.48, 0.27 * ink, 0.95 * ink)
+        }
+        if s < 0.15 {
+            // The knock of the last kick, harder.
+            for angle in [0.2, 0.8, 1.4, 2.0] {
+                let from: Point = (x + 1.6 * cos(angle) + 0.8, y + 2.2 + 1.3 * sin(angle))
+                let to: Point = (x + 3.3 * cos(angle) + 0.8, y + 2.2 + 3.0 * sin(angle))
+                p.line([from, to], 0.32, wobble: 0.06, alpha: 0.65)
+            }
+        }
     }
 
     /// Counting in 正: five strokes to a character.
@@ -2363,8 +2738,8 @@ struct GoldReelScreen: View {
     var s: Double
     @ObservedObject private var reel = GoldReel.shared
     private let clock = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
-    /// Where a film's last picture is held (before it would go dark).
-    private static func holdAt(_ cartridge: Cartridge) -> Double { GoldReelPlan.seconds(cartridge) - 1.4 }
+    /// Where a film's last picture is held (before it would go dark; 12-18: where the reel ends it, GoldReelPlan.holdAt).
+    private static func holdAt(_ cartridge: Cartridge) -> Double { GoldReelPlan.holdAt(cartridge) }
     var body: some View {
         if reel.isFilm {
             GoldFilmScreen(s: s)
@@ -2381,6 +2756,8 @@ struct GoldReelScreen: View {
         let title = reel.title, key = reel.key
         let gameNumbers = reel.plan.random(for: game)
         let began = reel.began, opening = reel.opening, ended = reel.ended
+        // (12-17) straight after the opening its first page is there already: it does not come up out of black again
+        let afterOpening = reel.fromOpening
         let wind = reel.wind
         return ZStack {
             ZStack(alignment: .bottom) {
@@ -2391,19 +2768,23 @@ struct GoldReelScreen: View {
                     let now = timeline.date
                     let openingAge = opening.map { now.timeIntervalSince($0) } ?? 99
                     let inOpening = openingAge < GoldReel.openingSeconds
-                    // (the still goes dark as the opening ends: the film comes up out of black)
-                    let scrim = 0.66 + 0.34 * min(1, max(0, (openingAge - (GoldReel.openingSeconds - 0.5)) / 0.5))
-                    // In the opening, a picture of the first film stands dim behind the words.
-                    let t = inOpening ? 4.0 : (ended ? Self.holdAt(cartridge) : max(0, now.timeIntervalSince(began)))
+                    // (12-15: the picture comes up as the opening's words go, and the film runs straight on from it;
+                    // it went dark first)
+                    let scrim = 0.66 * (1 - min(1, max(0, (openingAge - (GoldReel.openingSeconds - 0.6)) / 0.6)))
+                    // In the opening, the first film's first moment stands dim behind the words.
+                    let t = inOpening ? 0.0 : (ended ? Self.holdAt(cartridge) : max(0, now.timeIntervalSince(began)))
                     let blows = wind.blows(at: now), strongest = wind.strongest(at: now)
                     Canvas { context, size in
                         // (a gust blows the book's pages up at their corner and holds them up while it
                         // lasts — a breath's as long as the breath — swaying; each page flutters on its own as well)
                         let lift = inOpening ? 0 : strongest.map { abs(GoldFilm.windLevel("sway", age: $0.age, right: $0.right, strength: $0.strength)) } ?? 0
-                        FlipBookPainter(game: game, random: gameNumbers, t: t, wind: lift).draw(context, size: size)
-                        // the wind's white lines (the pages answer the wind)
+                        FlipBookPainter(game: game, random: gameNumbers, t: t, wind: lift, comesUp: !(inOpening || afterOpening)).draw(context, size: size)
+                        // the wind's white lines (the pages answer the wind); (12-18) over the film's picture only, as
+                        // 金卡带's and 银卡带's are: the band beside it stays dark (the page is 5:3, as their pictures are)
+                        var lines = context
+                        lines.clip(to: Path(filmPictureRect(in: size)))
                         for blow in blows where blow.age < ReelGust.seconds {
-                            ReelGust(age: blow.age, right: blow.right, streaksOnly: true, strength: blow.left).draw(context, size: size)
+                            ReelGust(age: blow.age, right: blow.right, streaksOnly: true, strength: blow.left).draw(lines, size: size)
                         }
                         if inOpening { context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(red: 0.08, green: 0.05, blue: 0.04).opacity(scrim))) }
                     }
@@ -2502,9 +2883,11 @@ struct GoldFilmScreen: View {
                 if let opening {
                     TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
                         let age = timeline.date.timeIntervalSince(opening)
-                        let scrim = 0.66 + 0.34 * min(1, max(0, (age - (GoldReel.openingSeconds - 0.5)) / 0.5))
+                        // (12-15: the picture comes up as the words go, and the film follows on from it; it went
+                        // dark first. Shown whole, as the film is.)
+                        let scrim = 0.66 * (1 - min(1, max(0, (age - (GoldReel.openingSeconds - 0.6)) / 0.6)))
                         ZStack {
-                            GoldFilmPicture(file: GoldFilm.opening)
+                            GoldFilmPicture(file: GoldFilm.opening, whole: true)
                             Color(red: 0.08, green: 0.05, blue: 0.04).opacity(scrim)
                         }
                     }
@@ -2518,6 +2901,7 @@ struct GoldFilmScreen: View {
                         GoldFilmHold()
                             .transition(.opacity)
                     }
+                    if reel.fromOpening, !ended { OpeningHold(file: GoldFilm.opening) }
                 }
                 // (from 落灰 on, the dust lying on the box and the console)
                 if opening == nil, ended || reel.index >= GoldFilmDustPainter.firstShot {
@@ -2581,9 +2965,10 @@ struct SilverFilmScreen: View {
                 if let opening {
                     TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
                         let age = timeline.date.timeIntervalSince(opening)
-                        let scrim = 0.66 + 0.34 * min(1, max(0, (age - (GoldReel.openingSeconds - 0.5)) / 0.5))
+                        // (12-15: as 金卡带's: up as the words go, shown whole)
+                        let scrim = 0.66 * (1 - min(1, max(0, (age - (GoldReel.openingSeconds - 0.6)) / 0.6)))
                         ZStack {
-                            GoldFilmPicture(file: season.opening)
+                            GoldFilmPicture(file: season.opening, whole: true)
                             Color(red: 0.08, green: 0.05, blue: 0.04).opacity(scrim)
                         }
                     }
@@ -2594,6 +2979,7 @@ struct SilverFilmScreen: View {
                     #else
                     GoldFilmPicture(file: season.picture, whole: true)
                     #endif
+                    if reel.fromOpening, !ended { OpeningHold(file: season.opening) }
                     if ended {
                         GoldFilmPicture(file: season.held, whole: true)
                             .transition(.opacity)
@@ -2639,21 +3025,37 @@ private func filmPictureRect(in size: CGSize) -> CGRect {
 struct SilverSeasonName: View {
     var title: String
     var s: Double
+    /// A render: shown this much (0 … 1), whatever the film's time.
+    var still: Double? = nil
     @ObservedObject private var reel = GoldReel.shared
     var body: some View {
         GeometryReader { proxy in
             let rect = filmPictureRect(in: proxy.size)
             TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
                 let t = reel.filmTime(timeline.date)
-                let shown = min(1, max(0, (t - 0.5) / 0.6)) * min(1, max(0, (4.2 - t) / 0.8))
-                Text(title)
-                    .font(.system(size: 12 * s, weight: .semibold, design: .serif)).tracking(2 * s)
-                    .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.6), radius: 3 * s)
-                    .padding(.horizontal, 12 * s).padding(.vertical, 10 * s)
-                    .opacity(shown)
-                    .frame(width: rect.width, height: rect.height, alignment: .bottomLeading)
-                    .position(x: rect.midX, y: rect.midY)
+                let shown = still ?? (min(1, max(0, (t - 0.5) / 0.6)) * min(1, max(0, (4.2 - t) / 0.8)))
+                // 12-10: read on a pale picture too (冬's snow: white on white, and the one soft shadow
+                // was not enough): a close dark edge round the letters, the soft shadow under them, and
+                // the picture a little darker behind the name — 12-16: an even shade out of the picture's
+                // lower corner, smooth to nothing (a blurred capsule there read as a smudge on the snow).
+                ZStack(alignment: .bottomLeading) {
+                    EllipticalGradient(stops: [Gradient.Stop(color: .black.opacity(0.40), location: 0),
+                                               Gradient.Stop(color: .black.opacity(0.34), location: 0.25),
+                                               Gradient.Stop(color: .black.opacity(0.20), location: 0.5),
+                                               Gradient.Stop(color: .black.opacity(0.06), location: 0.75),
+                                               Gradient.Stop(color: .black.opacity(0), location: 1)],
+                                       center: .bottomLeading, startRadiusFraction: 0, endRadiusFraction: 1)
+                        .frame(width: rect.width * 0.45, height: rect.height * 0.37)
+                    Text(title)
+                        .font(.system(size: 12 * s, weight: .semibold, design: .serif)).tracking(2 * s)
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.7), radius: 0.7 * s)
+                        .shadow(color: .black.opacity(0.6), radius: 3 * s)
+                        .padding(.horizontal, 12 * s).padding(.vertical, 10 * s)
+                }
+                .opacity(shown)
+                .frame(width: rect.width, height: rect.height, alignment: .bottomLeading)
+                .position(x: rect.midX, y: rect.midY)
             }
         }
         .allowsHitTesting(false)
@@ -2678,6 +3080,21 @@ struct SilverFilmGust: View {
                 // (each gust's own things on their way across; a breath's die down with it)
                 for blow in blows { ReelGust(age: blow.age, right: blow.right, season: season, strength: blow.left).draw(c, size: rect.size) }
             }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// (12-15) Straight after the opening, its picture over the film while the film comes up out of black (by the film's
+/// own time, from the player: a slow start keeps it there), going once the film's own picture is all there.
+struct OpeningHold: View {
+    var file: String
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { _ in
+            let t = GoldFilmClock.shared.time(), hold = GoldFilm.openingHold
+            let k = min(1, max(0, (t - hold.until) / (hold.gone - hold.until)))
+            if k < 1 { GoldFilmPicture(file: file, whole: true).opacity(1 - k * k * (3 - 2 * k)) }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -2824,6 +3241,10 @@ struct GoldFilmWindLayer {
         let w = Double(size.width), h = Double(size.height)
         let scale = min(w / GoldFilm.pictureSize.width, h / GoldFilm.pictureSize.height)
         let left = (w - GoldFilm.pictureSize.width * scale) / 2, top = (h - GoldFilm.pictureSize.height * scale) / 2
+        // (12-18) over the film's picture only, as the wind's white lines are (GoldFilmStreaks): a place reaching past
+        // its camera's window, or dust stirred up past it, is not drawn on the band beside the picture
+        var context = context
+        context.clip(to: Path(filmPictureRect(in: size)))
         // (the film laid its pictures one over another: each place is laid as much as its picture shows)
         let total = layers.filter { !$0.places.isEmpty }.reduce(0) { $0 + $1.weight }
         var above = total
@@ -2973,6 +3394,9 @@ struct GoldFilmDustLayer {
         let w = Double(size.width), h = Double(size.height)
         let scale = min(w / GoldFilm.pictureSize.width, h / GoldFilm.pictureSize.height)
         let left = (w - GoldFilm.pictureSize.width * scale) / 2, top = (h - GoldFilm.pictureSize.height * scale) / 2
+        // (12-18) over the film's picture only: the grains a gust blows off fly past its edge, not onto the band beside it
+        var context = context
+        context.clip(to: Path(filmPictureRect(in: size)))
         for layer in layers {
             let k = GoldFilm.pictureSize.width / layer.camera.w
             func at(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: left + (x - layer.camera.x) * k * scale, y: top + (y - layer.camera.y) * k * scale) }
@@ -3137,6 +3561,14 @@ struct ReelGust {
         let w = Double(size.width), h = Double(size.height)
         var random = ReelRandom(seed: 0x6A75_7374)
         let fade = min(1, age / 0.25) * min(1, max(0, (Self.seconds - age) / 0.5)) * min(1, max(0, strength))
+        // A line that comes in from nothing at its tail, holds, and eases off at its head (12-16).
+        func thinning(_ color: Color, _ opacity: Double, tail: CGPoint, head: CGPoint) -> GraphicsContext.Shading {
+            .linearGradient(Gradient(stops: [Gradient.Stop(color: color.opacity(0), location: 0),
+                                             Gradient.Stop(color: color.opacity(opacity), location: 0.45),
+                                             Gradient.Stop(color: color.opacity(opacity), location: 0.9),
+                                             Gradient.Stop(color: color.opacity(0), location: 1)]),
+                            startPoint: tail, endPoint: head)
+        }
         // the streaks
         for k in 0..<5 {
             let y = h * (0.15 + 0.17 * Double(k) + 0.05 * random.unit())
@@ -3145,10 +3577,21 @@ struct ReelGust {
             guard u > 0, u < 1.2 else { continue }
             let head = -0.2 * w + u * 1.4 * w, length = 0.3 * w
             var path = Path()
+            var front = CGPoint.zero, back = CGPoint.zero
             for i in 0...16 {
                 let x = head - length * Double(i) / 16
                 let point = CGPoint(x: right ? x : w - x, y: y + sin(x / w * 7 + Double(k)) * h * 0.025)
-                if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                if i == 0 { path.move(to: point); front = point } else { path.addLine(to: point) }
+                if i == 16 { back = point }
+            }
+            if !streaksOnly, season == .winter {
+                // (12-15: over winter's white the cream streak was all but lost: a soft cool line under it.
+                // 12-16: one width and one strength read as a rod across the picture: both lines thin out toward the tail)
+                var under = context
+                under.translateBy(x: 0, y: max(1, h * 0.004))
+                under.stroke(path, with: thinning(Color(red: 0.44, green: 0.53, blue: 0.68), 0.34 * fade, tail: back, head: front), style: StrokeStyle(lineWidth: max(1.5, h * 0.009), lineCap: .round))
+                context.stroke(path, with: thinning(Color(red: 1, green: 0.97, blue: 0.88), 0.5 * fade, tail: back, head: front), style: StrokeStyle(lineWidth: max(1, h * 0.006), lineCap: .round))
+                continue
             }
             context.stroke(path, with: .color(Color(red: 1, green: 0.97, blue: 0.88).opacity(0.5 * fade)), style: StrokeStyle(lineWidth: max(1, h * 0.006), lineCap: .round))
         }

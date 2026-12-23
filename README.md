@@ -15,9 +15,9 @@ Zero EMU 不附带任何游戏、密钥、固件或系统文件，也不提供�
 
 ## Source code / 源码
 
-This repository holds the source code of Zero EMU 1.1.0 (19), the version on the App Store, under the GNU General Public License v3.0. The source of earlier versions is in the history (1.0.2 (11) and 1.0.1 (7); version 1.0 (6) was built from the same code as 1.0.1 (7)). The release of each version on the Releases page also carries its complete corresponding source as one archive, with the emulation core and Zero EMU's patches to it applied.
+This repository holds the source code of Zero EMU 1.2.0 (22), the version on the App Store, under the GNU General Public License v3.0. The source of earlier versions is in the history (1.1.0 (19), 1.0.2 (11) and 1.0.1 (7); version 1.0 (6) was built from the same code as 1.0.1 (7)). The release of each version on the Releases page also carries its complete corresponding source as one archive, with the emulation core and Zero EMU's patches to it applied.
 
-这里是 App Store 上 Zero EMU 1.1.0 (19) 的源码，以 GNU 通用公共许可证第 3 版发布。以前的版本在提交历史里（1.0.2 (11)、1.0.1 (7)；1.0 (6) 和 1.0.1 (7) 用的是同一份代码）。Releases 页面里每个版本另附一份完整对应源码包，包括打好 Zero EMU 补丁的模拟核心。
+这里是 App Store 上 Zero EMU 1.2.0 (22) 的源码，以 GNU 通用公共许可证第 3 版发布。以前的版本在提交历史里（1.1.0 (19)、1.0.2 (11)、1.0.1 (7)；1.0 (6) 和 1.0.1 (7) 用的是同一份代码）。Releases 页面里每个版本另附一份完整对应源码包，包括打好 Zero EMU 补丁的模拟核心。
 
 The pages at the top level (`index.html`, `support.html`, `privacy.html`, `terms.html`, `style.css`) are the website above, published with GitHub Pages.
 

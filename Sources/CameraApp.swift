@@ -574,6 +574,8 @@ struct CameraKept: Equatable {
         doodle = nil
         darkroom = nil
         importLoading = false
+        // (12-18: a picture from Photos still being read is not taken when it comes back.)
+        importRequest += 1
         doodleFromCamera = false
         justTaken = nil
         confirmingDelete = false
@@ -867,7 +869,11 @@ struct CameraKept: Equatable {
     /// "no picture" while the lens sees light): with a paired Mac's remote
     /// view of the iPhone stopped, the camera worked.
     static func blankWording(_ message: String, captured: Bool) -> String {
-        guard message.hasPrefix("摄像头没有送来画面") else { return message }
+        // (12-17) The feed's own words for "no picture" (CameraFeed.checkBlank), in the language shown: told by
+        // their Chinese beginning, in English the two wordings below were never said.
+        let noPicture = [String(localized: "摄像头没有送来画面\n（iPad 自带的相机也黑的话，重启 iPad 再试）"),
+                         String(localized: "摄像头没有送来画面\n（iPhone 自带的相机也黑的话，重启 iPhone 再试）")]
+        guard noPicture.contains(message) else { return message }
         if captured { return PadLayoutGate.says(String(localized: "屏幕正在被录制或远程查看\n这时 iPad 会清空相机画面，停掉就有了"), else: String(localized: "屏幕正在被录制或远程查看\n这时 iPhone 会清空相机画面，停掉就有了")) }
         return PadLayoutGate.says(String(localized: "摄像头没有送来画面\n电脑在远程查看这台 iPad 时会这样（右上角紫色图标，点它停掉）；不是的话重启 iPad"), else: String(localized: "摄像头没有送来画面\n电脑在远程查看这台 iPhone 时会这样（右上角紫色图标，点它停掉）；不是的话重启 iPhone"))
     }
@@ -1795,7 +1801,7 @@ struct CameraKept: Equatable {
         sheetPictures = []
         sheetShots = 0
         ConsoleSounds.shared.play(.back)
-        say(String(localized: "这一张重新拼"))
+        say(String(localized: "已拍的几格不要了，这一整张重新拼"))
     }
     private func restartMerge() {
         mergeFirst = nil
@@ -2248,25 +2254,32 @@ struct CameraKept: Equatable {
         return nil
     }
     private var canImport: Bool { phase == .album && doodle == nil && darkroom == nil && !importLoading && !confirmingDelete }
+    /// 12-18: the newest pick from Photos (`importStarted`; leaving the camera moves it on too): what comes back for an
+    /// earlier pick (its bytes, or its picture once read, both slow for a large one) is not taken.
+    private var importRequest = 0
     /// 导入 with the test picture (see `importTest`).
     func importTestPicture() {
         guard canImport, let kind = Self.importTest, let street = CameraTestScene.frame(side: .outer, time: 0) else { return }
         let image = kind == "upright" ? street.cropping(to: CGRect(x: 140, y: 0, width: 360, height: 480)) ?? street : street
         beginDarkroom(CameraImport(image: image, taken: Date(timeIntervalSince1970: 1_086_091_200)))
     }
-    /// A picture was chosen in Photos: it is being read.
-    func importStarted() {
-        guard canImport else { return }
+    /// A picture was chosen in Photos: it is being read. Returns the pick's number, which its bytes come back with
+    /// (nil: nothing can be brought in now).
+    @discardableResult func importStarted() -> Int? {
+        guard canImport else { return nil }
         importLoading = true
+        importRequest += 1
         ConsoleSounds.shared.play(.select)
+        return importRequest
     }
-    /// The chosen picture's bytes (nil: Photos gave none).
-    func importPicked(_ data: Data?) {
-        guard importLoading else { return }
+    /// The chosen picture's bytes (nil: Photos gave none), for the pick `request`: taken only while it is the newest
+    /// pick (12-18), and its picture, once read, only if it still is.
+    func importPicked(_ data: Data?, request: Int) {
+        guard importLoading, request == importRequest else { return }
         guard let data else { importLoading = false; say(String(localized: "这张照片没能读出来")); return }
         Task { [weak self] in
             let source = await Task.detached(priority: .userInitiated) { CameraImport(data: data) }.value
-            guard let self else { return }
+            guard let self, self.importRequest == request else { return }
             self.importLoading = false
             self.beginDarkroom(source)
         }
@@ -3107,10 +3120,52 @@ private struct CameraAlbumTop: View {
 
 // MARK: - The touch screen
 
+/// 12-10: how far a screen's display goes on under it (the camera over a
+/// phone's whole display: the home indicator's strip under its touch screen,
+/// the screen's own paper drawn there). The dim behind a card of that screen
+/// goes down over the strip too: it stopped at the screen's foot, and the
+/// strip under it stayed light.
+private struct ScreenFootKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+extension EnvironmentValues {
+    var screenFoot: CGFloat {
+        get { self[ScreenFootKey.self] }
+        set { self[ScreenFootKey.self] = newValue }
+    }
+}
+
+/// A screen's own rectangle and what is under it to the display's foot.
+private struct ScreenToFoot: Shape {
+    var foot: CGFloat
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height + foot))
+    }
+}
+
+/// The dim behind a card of the camera's touch screen, down to the display's
+/// foot; a touch on it puts the card away.
+private struct CameraDim: View {
+    /// How dark in the first drawing (the looks' is lighter: StylePanelFace.dim).
+    var first: Double
+    var action: () -> Void
+    @ScreenStyle private var style
+    @Environment(\.screenFoot) private var foot
+    var body: some View {
+        Color.black.opacity(StylePanelFace.dim(style, first: first))
+            .padding(.bottom, -foot)
+            .onTapGesture(perform: action)
+            .accessibilityHidden(true)
+    }
+}
+
 struct CameraBottomScreen: View {
     @ObservedObject var model: CameraAppModel
     /// A controller connected: its keys can be named on the whole display too.
     @ObservedObject private var pads = GameControllerInput.shared
+    /// What is under this screen to the display's foot (CameraFullScreen):
+    /// a dim over the screen is drawn over that too, so it is not cut there.
+    @Environment(\.screenFoot) private var foot
     var body: some View {
         GeometryReader { proxy in
             let s = max(0.45, proxy.size.width / 400)
@@ -3150,7 +3205,7 @@ struct CameraBottomScreen: View {
                     .accessibilityHidden(true)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
-            .clipped()
+            .clipShape(ScreenToFoot(foot: foot), style: FillStyle(antialiased: false))
             .foregroundStyle(FixedMenuStyle.ink)
             .tint(FixedMenuStyle.accent)
             .environment(\.colorScheme, .light)
@@ -3772,7 +3827,7 @@ private struct CameraBodyPanel: View {
     @ScreenStyle private var style
     var body: some View {
         ZStack {
-            Color.black.opacity(StylePanelFace.dim(style, first: 0.35)).onTapGesture { model.closeBodies() }.accessibilityHidden(true)
+            CameraDim(first: 0.35) { model.closeBodies() }
             VStack(alignment: .leading, spacing: 6 * s) {
                 HStack {
                     Image(systemName: "camera.on.rectangle").font(.system(size: 11 * s, weight: .bold))
@@ -3940,14 +3995,21 @@ struct CameraBodyCard: View {
     /// The first eight are everybody's; the rest wear a small lock until
     /// Pro is open.
     @ObservedObject private var pro = ProStore.shared
+    /// The star's square at the card's top trailing corner: its side, at s = 1.
+    static let starSide = 24.0
+    /// 12-14: the card's own width, to tell where a touch fell (the star's square is at its trailing end).
+    @State private var width = 0.0
     var body: some View {
         let inUse = model.body == candidate
         let spoken: Text = candidate.machineLine.map { Text("机型：\(candidate.title)，\($0)") } ?? Text("机型：\(candidate.title)")
         let underCursor = model.bodyCursor == candidate
         let pinned = model.pinnedBodies.contains(candidate)
         let locked = !(candidate.isFree || pro.isPro)
+        let hasStar = candidate != .native && showsPin
         return ZStack(alignment: .topTrailing) {
-        Button { model.chooseBody(candidate) } label: {
+        // (12-14: a touch is the whole card's, below: this button is how the card looks pressed, and assistive
+        // access's way to choose it)
+        Button(action: {}) {
             VStack(alignment: .leading, spacing: 3 * s) {
                 // What this body makes of the picture before the camera (its
                 // two colours until that has come).
@@ -4014,6 +4076,7 @@ struct CameraBodyCard: View {
         .accessibilityValue(locked ? String(localized: "典藏卡带") : (inUse ? String(localized: "在用") : (pinned ? String(localized: "固定在镜头栏") : candidate.blurb)))
         .accessibilityAddTraits(inUse ? [.isSelected] : [])
         .accessibilityIdentifier(bodyID + candidate.rawValue)
+        .accessibilityAction { model.chooseBody(candidate) }
         // The star beside the card, not inside its button (895: on the
         // phone a tap on it went to the card).
         if candidate != .native, !showsPin, pinned {
@@ -4025,23 +4088,38 @@ struct CameraBodyCard: View {
                 .padding(7 * s)
                 .accessibilityHidden(true)
         }
-        if candidate != .native, showsPin {
-            Button { model.togglePin(candidate) } label: {
+        if hasStar {
+            Button(action: {}) {
                 // (On a small dark disc: it lies over the sample picture.)
                 Image(systemName: pinned ? "star.fill" : "star")
                     .font(.system(size: 8.5 * s, weight: .bold))
                     .foregroundStyle(pinned ? Color(red: 1.0, green: 0.8, blue: 0.25) : .white.opacity(0.92))
                     .frame(width: 15 * s, height: 15 * s)
                     .background(Circle().fill(.black.opacity(0.32)))
-                    .frame(width: 24 * s, height: 24 * s)
+                    .frame(width: Self.starSide * s, height: Self.starSide * s)
                     .contentShape(Rectangle())
             }
             .buttonStyle(MenuPressStyle())
             .accessibilityLabel(pinned ? "取消固定：\(candidate.title)" : "固定到镜头栏：\(candidate.title)")
             .accessibilityAddTraits(pinned ? [.isSelected] : [])
             .accessibilityIdentifier(pinID + candidate.rawValue)
+            .accessibilityAction { model.togglePin(candidate) }
         }
         }
+        // 12-14: one touch, one place. The touch's own middle decides: in the star's square the star, anywhere
+        // else the card. Left to the two buttons, one lying over the other, the system gives a touch to the
+        // button under most of the finger, not to the one under its middle: in the square's inner corner that
+        // was the card (the body chosen, nothing pinned). So the buttons do nothing by themselves any more
+        // (they are pressed, and assistive access works them), and the card as a whole takes the touch.
+        .onGeometryChange(for: Double.self, of: { Double($0.size.width) }) { width = $0 }
+        .simultaneousGesture(SpatialTapGesture().onEnded { tap in
+            let side = Self.starSide * s
+            if hasStar, width > 0, Double(tap.location.x) >= width - side, Double(tap.location.y) <= side {
+                model.togglePin(candidate)
+            } else {
+                model.chooseBody(candidate)
+            }
+        })
         // The body in use: its card a little larger than the rest, as well
         // as the outline — it fills its place and the others stand a little
         // back from theirs (nothing reaches over the grid's edge, where a
@@ -4202,7 +4280,7 @@ private struct CameraManualPanel: View {
     @ScreenStyle private var style
     var body: some View {
         ZStack {
-            Color.black.opacity(StylePanelFace.dim(style, first: 0.35)).onTapGesture { model.closeManual() }.accessibilityHidden(true)
+            CameraDim(first: 0.35) { model.closeManual() }
             VStack(alignment: .leading, spacing: 7 * s) {
                 HStack {
                     Text("手动调整 · \(model.lens.title)").font(.system(size: 12.5 * s, weight: .heavy, design: .rounded))
@@ -4257,7 +4335,8 @@ private struct CameraManualPanel: View {
                 CameraShootingRow(model: model, s: s, idPrefix: "camera-", style: style)
                     .frame(height: 40 * s)
                 HStack(spacing: 8 * s) {
-                    CameraPill(title: String(localized: "重置"), symbol: "arrow.counterclockwise", color: FixedMenuStyle.inkSoft, s: s, identifier: "camera-manual-reset") { model.resetManual() }
+                    // (12-18: named for what it resets, this lens; 还原 above is the settings of every lens)
+                    CameraPill(title: String(localized: "重置这个镜头"), symbol: "arrow.counterclockwise", color: FixedMenuStyle.inkSoft, s: s, identifier: "camera-manual-reset") { model.resetManual() }
                     Spacer(minLength: 0)
                     CameraPill(title: String(localized: "完成"), symbol: "checkmark", color: FixedMenuStyle.go, main: true, s: s, identifier: "camera-manual-done") { model.closeManual() }
                 }
@@ -4442,10 +4521,14 @@ private struct CameraAlbumBottom: View {
                 ZStack {
                     Rectangle().fill(FixedMenuStyle.tile)
                     if let image {
+                        // (12-18) Filled, its frame runs past the tile (only the drawing is cut): no touches of its own.
                         Image(decorative: image, scale: 1).resizable().scaledToFill()
+                            .allowsHitTesting(false)
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // (12-18) Both bounds: the tile's own size. With maxima alone the frame took the width of a picture
+                // wider than 4:3 (a 16:9 one), drawn over the tiles beside it, its marks off the tile.
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
             }
         }
         .overlay(alignment: .bottomLeading) {
@@ -4526,10 +4609,11 @@ private struct CameraImportPill: View {
             .onChange(of: item) { _, chosen in
                 guard let chosen else { return }
                 item = nil
-                model.importStarted()
+                // (12-18: the pick's number goes with its bytes, so that an earlier pick's, coming back late, is not taken.)
+                guard let request = model.importStarted() else { return }
                 Task { @MainActor in
                     let data = try? await chosen.loadTransferable(type: Data.self)
-                    model.importPicked(data)
+                    model.importPicked(data, request: request)
                 }
             }
         }
@@ -4652,7 +4736,7 @@ private struct CameraDeleteDialog: View {
     @ScreenStyle private var style
     var body: some View {
         ZStack {
-            Color.black.opacity(StylePanelFace.dim(style, first: 0.45)).onTapGesture { model.confirmingDelete = false }.accessibilityHidden(true)
+            CameraDim(first: 0.45) { model.confirmingDelete = false }
             VStack(alignment: .leading, spacing: 8 * s) {
                 Text("删除这张照片？").font(.system(size: 13 * s, weight: .bold, design: .rounded))
                 Text((model.photos.indices.contains(model.albumIndex) ? model.photos[model.albumIndex].name + " " : "") + String(localized: "删除后不能恢复。"))
@@ -4683,23 +4767,34 @@ private struct CameraDeleteDialog: View {
 struct CameraFullScreen: View {
     @ObservedObject var model: CameraAppModel
     @ScreenStyle private var style
+    /// 12-10: Zero EMU Pro's page over the camera stands between its own
+    /// bands, as it does over the whole display by itself
+    /// (ConsoleAppFullScreen): its status strip's colour over it and its
+    /// bar's under it. They were the camera's: black over it, and the
+    /// camera's paper showing under its bar.
+    @AppStorage(LibraryTheme.storageKey) private var themeID = LibraryTheme.cream.rawValue
     var body: some View {
         GeometryReader { proxy in
             let insets = proxy.safeAreaInsets
             let topHeight = min(proxy.size.height * 0.42, proxy.size.width * 0.6)
+            let page = model.proPage != nil
+            let palette = MenuPalette.of(style) ?? LibraryTheme(rawValue: themeID)?.menu ?? MenuPalette.current
+            let over: Color = page ? (style.isDrawn ? palette.paper : palette.status) : Color.black
+            let under: Color = style.isDrawn ? palette.paper : palette.bar
             VStack(spacing: 0) {
                 // (The display's width, not the safe area's: see GameNotesFullScreen.)
                 CameraTopScreen(model: model)
                     .frame(maxWidth: .infinity)
                     .frame(height: topHeight)
                     .padding(.top, insets.top)
-                    .background(Color.black)
-                if style.isDrawn { MenuHairline(style: style) } else { Rectangle().fill(FixedMenuStyle.bar).frame(height: 4) }
+                    .background(over)
+                if style.isDrawn { MenuHairline(style: style) } else { Rectangle().fill(page ? palette.bar : FixedMenuStyle.bar).frame(height: 4) }
                 // (Under the controls to the display's foot: their own paper, not
                 // a dark band.)
                 CameraBottomScreen(model: model)
                     .padding(.bottom, insets.bottom)
-                    .background { SystemMenuBackdrop(palette: FixedMenuStyle.backdrop) }
+                    .background { if page { under } else { SystemMenuBackdrop(palette: FixedMenuStyle.backdrop) } }
+                    .environment(\.screenFoot, insets.bottom)
             }
             .ignoresSafeArea()
         }
@@ -5375,13 +5470,13 @@ private struct CameraDeckFace: View {
     // scroll, over the rows beside the picture.
     private var bodyMenu: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: "camera.on.rectangle").font(.system(size: 11, weight: .bold))
-                Text("切换机型").font(.system(size: 12.5, weight: .heavy, design: .rounded))
-                Text(model.body.blurb).font(.system(size: 10, weight: .semibold, design: .rounded)).lineLimit(1).opacity(0.75).layoutPriority(-1)
-                Spacer(minLength: 0)
-                CameraStrengthStepper(model: model, s: 1, idPrefix: "camera-deck-", target: CoverDeckLayout.target)
-                pill(String(localized: "收起"), "chevron.down", FixedMenuStyle.bar, "camera-deck-bodies-close") { model.closeBodies() }
+            // (12-18) The header tried looser to tighter, the first that fits drawn (as the notes' tool row is):
+            // the row as it was squeezed 收起 round its words on a 6.1-inch phone (bodyMenuHeader).
+            ViewThatFits(in: .horizontal) {
+                bodyMenuHeader(tight: 0)
+                bodyMenuHeader(tight: 1)
+                // (The tightest is drawn whether it fits or not.)
+                bodyMenuHeader(tight: 2)
             }
             // Two rows, column by column (not lazy: every card is there to be
             // found, the ones scrolled out too).
@@ -5407,6 +5502,55 @@ private struct CameraDeckFace: View {
             .shadow(color: .black.opacity(0.35), radius: 6, y: 3))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("camera-deck-bodies-panel")
+    }
+    /// The 机型 menu's header: the glyph and 切换机型, 浓淡 and 收起 (every key 44 points or more).
+    /// (12-18) Three ways, looser to tighter. 0, as it was, where it fits with the blurb's slot reckoned at
+    /// 34 points: the slot and 收起 share what the row leaves over, so there 收起 is its words' width and 5
+    /// points or more either side (55 points on a 6.9-inch phone, about 60 on the Duo's cover over a body's
+    /// own back). On a 6.1-inch phone's back, 280 points inside the panel, 60 were left over: 收起 took its
+    /// 44-point least round 41 points of words (they ran into its round ends, as if it were cut off) and the
+    /// empty slot the other 16, which put 浓淡 and 收起 7 points right of 1.1.0's. 1, no slot: 收起 first
+    /// (measured at 56 points; as wide as it asks, up to its own 69) and 切换机型 takes what is over — over
+    /// the deck's own rows on the Duo's cover too (314 points inside: 收起 had 47). 2, tighter (the deck's
+    /// own rows on a 6.1-inch phone, 238 points inside; the English words on a small phone): no glyph, 4
+    /// points apart, 切换机型 on two lines if it must.
+    @ViewBuilder private func bodyMenuHeader(tight: Int) -> some View {
+        let title = Text("切换机型").font(.system(size: 12.5, weight: .heavy, design: .rounded))
+        let strength = CameraStrengthStepper(model: model, s: 1, idPrefix: "camera-deck-", target: CoverDeckLayout.target)
+        let close = pill(String(localized: "收起"), "chevron.down", FixedMenuStyle.bar, "camera-deck-bodies-close") { model.closeBodies() }
+        switch tight {
+        case 0:
+            HStack(spacing: 6) {
+                Image(systemName: "camera.on.rectangle").font(.system(size: 11, weight: .bold))
+                title.fixedSize()
+                // 12-10: what the body is like — whole where there is room for it, cut short where a few
+                // words of it still show, else not at all (beside the row's spacer it was given the least
+                // it could do with: a lone "…" on a Duo's cover).
+                let blurb = Text(model.body.blurb).font(.system(size: 10, weight: .semibold, design: .rounded)).lineLimit(1).opacity(0.75)
+                ViewThatFits(in: .horizontal) {
+                    blurb.fixedSize()
+                    blurb.frame(idealWidth: 96, maxWidth: .infinity, alignment: .leading)
+                    Color.clear.frame(width: 0, height: 1)
+                }
+                // (12-18: the ideal width counts only where the header's ways are measured)
+                .frame(idealWidth: 34, maxWidth: .infinity, alignment: .leading)
+                strength
+                close
+            }
+        case 1:
+            HStack(spacing: 6) {
+                Image(systemName: "camera.on.rectangle").font(.system(size: 11, weight: .bold))
+                title.fixedSize().frame(maxWidth: .infinity, alignment: .leading)
+                strength
+                close.frame(idealWidth: 56).layoutPriority(1)
+            }
+        default:
+            HStack(spacing: 4) {
+                title.lineLimit(2).fixedSize(horizontal: false, vertical: true).layoutPriority(2)
+                strength.frame(maxWidth: .infinity, alignment: .trailing)
+                close.layoutPriority(1)
+            }
+        }
     }
     private func bodyCard(_ item: CameraBody) -> some View {
         // Where the menu is high enough (the deck held upright) the cards
@@ -5505,6 +5649,9 @@ private struct CameraDeckFace: View {
                             Image(systemName: "arrow.counterclockwise").font(.system(size: 14, weight: .heavy))
                             Text(again).font(.system(size: 12, weight: .bold, design: .rounded)).lineLimit(1)
                         }
+                        // (12-10: never cut short — the pill's room is its old small picture's and the
+                        // word's, a little under these two: the word was "…".)
+                        .fixedSize()
                         .foregroundStyle(Color.white)
                     }
                 } else {
@@ -5633,6 +5780,9 @@ private struct CameraDeckFace: View {
                     Image(decorative: image, scale: 1).resizable().scaledToFill()
                         .frame(width: 46, height: 32).clipped()
                         .clipShape(RoundedRectangle(cornerRadius: 3))
+                        // (12-18) Filled, its frame runs past the tile (only the drawing is cut): it takes no
+                        // touches, or the keys beside the tile would lose them to it.
+                        .allowsHitTesting(false)
                 } else {
                     ShellGlyphView(glyph: .album, size: 22, ink: FixedMenuStyle.ink)
                 }
@@ -9702,7 +9852,9 @@ private struct ClamGallery: View {
             ZStack(alignment: .bottomLeading) {
                 Color(white: 0.14)
                 if let image = thumbnails.images[photo.url] {
-                    Color.clear.overlay(Image(decorative: image, scale: 1).resizable().scaledToFill())
+                    // (12-18) Filled, the picture runs past the cell (only its drawing is cut): it takes no touches,
+                    // or the cells above, under and beside it would lose them (the grey under it is the cell's).
+                    Color.clear.overlay(Image(decorative: image, scale: 1).resizable().scaledToFill().allowsHitTesting(false))
                 }
                 if !chosen { Color(red: 0.031, green: 0.039, blue: 0.063).opacity(0.22) }
                 if photo.isVideo {
@@ -13126,7 +13278,9 @@ private struct DigiPlayback: View {
             ZStack(alignment: .bottomLeading) {
                 Color(white: 0.14)
                 if let image = thumbnails.images[photo.url] {
-                    Color.clear.overlay(Image(decorative: image, scale: 1).resizable().scaledToFill())
+                    // (12-18) Filled, the picture runs past the cell (only its drawing is cut): it takes no touches,
+                    // or the cells above, under and beside it would lose them (the grey under it is the cell's).
+                    Color.clear.overlay(Image(decorative: image, scale: 1).resizable().scaledToFill().allowsHitTesting(false))
                 }
                 if !chosen { Color(red: 0.031, green: 0.039, blue: 0.063).opacity(0.25) }
                 if photo.isVideo {
@@ -22925,7 +23079,9 @@ private struct VcdMenuCell: View {
             ZStack(alignment: .bottomTrailing) {
                 Color(white: 0.2)
                 if let image {
-                    Color.clear.overlay(Image(decorative: image, scale: 1).resizable().scaledToFill())
+                    // (12-18) Filled, the picture runs past the cell (only its drawing is cut): it takes no touches,
+                    // or the cells above, under and beside it would lose them (the grey under it is the cell's).
+                    Color.clear.overlay(Image(decorative: image, scale: 1).resizable().scaledToFill().allowsHitTesting(false))
                 }
                 if video {
                     VcdLengthTag(length: length).padding(3)
@@ -25704,7 +25860,9 @@ private struct Mp4Viewer: View {
             ZStack(alignment: .bottomLeading) {
                 Color(white: 0.14)
                 if let image = thumbnails.images[photo.url] {
-                    Color.clear.overlay(Image(decorative: image, scale: 1).resizable().scaledToFill())
+                    // (12-18) Filled, the picture runs past the cell (only its drawing is cut): it takes no touches,
+                    // or the cells above, under and beside it would lose them (the grey under it is the cell's).
+                    Color.clear.overlay(Image(decorative: image, scale: 1).resizable().scaledToFill().allowsHitTesting(false))
                 }
                 if photo.isVideo {
                     HStack(spacing: 2) {

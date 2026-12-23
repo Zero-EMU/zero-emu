@@ -122,6 +122,98 @@
 		0000000000000000000003B3 /* pencilbox-pencil-stub.png in Resources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000003B2 /* pencilbox-pencil-stub.png */; };
 		0000000000000000000003B5 /* pencilbox-pencil-stub-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000003B4 /* pencilbox-pencil-stub-shadow.png */; };
 		0000000000000000000003B7 /* pencilbox-thermos.png in Resources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000003B6 /* pencilbox-thermos.png */; };
+		000000000000000000000A3C /* icetray-abacus-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A3B /* icetray-abacus-shadow.png */; };
+		000000000000000000000A3E /* icetray-abacus.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A3D /* icetray-abacus.png */; };
+		000000000000000000000A40 /* icetray-bicycle-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A3F /* icetray-bicycle-shadow.png */; };
+		000000000000000000000A42 /* icetray-bicycle.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A41 /* icetray-bicycle.png */; };
+		000000000000000000000A44 /* icetray-biscuit-tin-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A43 /* icetray-biscuit-tin-shadow.png */; };
+		000000000000000000000A46 /* icetray-biscuit-tin.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A45 /* icetray-biscuit-tin.png */; };
+		000000000000000000000A48 /* icetray-enamel-mug-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A47 /* icetray-enamel-mug-shadow.png */; };
+		000000000000000000000A4A /* icetray-enamel-mug.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A49 /* icetray-enamel-mug.png */; };
+		000000000000000000000A4C /* icetray-exercise-book-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A4B /* icetray-exercise-book-shadow.png */; };
+		000000000000000000000A4E /* icetray-exercise-book.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A4D /* icetray-exercise-book.png */; };
+		000000000000000000000A50 /* icetray-flower-stamp-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A4F /* icetray-flower-stamp-shadow.png */; };
+		000000000000000000000A52 /* icetray-flower-stamp.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A51 /* icetray-flower-stamp.png */; };
+		000000000000000000000A54 /* icetray-ginkgo-leaf-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A53 /* icetray-ginkgo-leaf-shadow.png */; };
+		000000000000000000000A56 /* icetray-ginkgo-leaf.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A55 /* icetray-ginkgo-leaf.png */; };
+		000000000000000000000A58 /* icetray-ink-bottle-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A57 /* icetray-ink-bottle-shadow.png */; };
+		000000000000000000000A5A /* icetray-ink-bottle.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A59 /* icetray-ink-bottle.png */; };
+		000000000000000000000A5C /* icetray-lollipop-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A5B /* icetray-lollipop-shadow.png */; };
+		000000000000000000000A5E /* icetray-lollipop.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A5D /* icetray-lollipop.png */; };
+		000000000000000000000A60 /* icetray-marble-jar-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A5F /* icetray-marble-jar-shadow.png */; };
+		000000000000000000000A62 /* icetray-marble-jar.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A61 /* icetray-marble-jar.png */; };
+		000000000000000000000A64 /* icetray-music-box-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A63 /* icetray-music-box-shadow.png */; };
+		000000000000000000000A66 /* icetray-music-box.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A65 /* icetray-music-box.png */; };
+		000000000000000000000A68 /* icetray-pencil-stub-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A67 /* icetray-pencil-stub-shadow.png */; };
+		000000000000000000000A6A /* icetray-pencil-stub.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A69 /* icetray-pencil-stub.png */; };
+		000000000000000000000A6C /* icetray-pinwheel-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A6B /* icetray-pinwheel-shadow.png */; };
+		000000000000000000000A6E /* icetray-pinwheel.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A6D /* icetray-pinwheel.png */; };
+		000000000000000000000A70 /* icetray-rotary-phone-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A6F /* icetray-rotary-phone-shadow.png */; };
+		000000000000000000000A72 /* icetray-rotary-phone.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A71 /* icetray-rotary-phone.png */; };
+		000000000000000000000A74 /* icetray-rubber-ball-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A73 /* icetray-rubber-ball-shadow.png */; };
+		000000000000000000000A76 /* icetray-rubber-ball.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A75 /* icetray-rubber-ball.png */; };
+		000000000000000000000A78 /* icetray-school-bag-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A77 /* icetray-school-bag-shadow.png */; };
+		000000000000000000000A7A /* icetray-school-bag.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A79 /* icetray-school-bag.png */; };
+		000000000000000000000A7C /* icetray-shuttlecock-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A7B /* icetray-shuttlecock-shadow.png */; };
+		000000000000000000000A7E /* icetray-shuttlecock.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A7D /* icetray-shuttlecock.png */; };
+		000000000000000000000A80 /* icetray-skipping-rope-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A7F /* icetray-skipping-rope-shadow.png */; };
+		000000000000000000000A82 /* icetray-skipping-rope.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A81 /* icetray-skipping-rope.png */; };
+		000000000000000000000A84 /* icetray-soda-bottle-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A83 /* icetray-soda-bottle-shadow.png */; };
+		000000000000000000000A86 /* icetray-soda-bottle.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A85 /* icetray-soda-bottle.png */; };
+		000000000000000000000A88 /* icetray-spinning-top-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A87 /* icetray-spinning-top-shadow.png */; };
+		000000000000000000000A8A /* icetray-spinning-top.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A89 /* icetray-spinning-top.png */; };
+		000000000000000000000A8C /* icetray-thermos-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A8B /* icetray-thermos-shadow.png */; };
+		000000000000000000000A8E /* icetray-thermos.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A8D /* icetray-thermos.png */; };
+		000000000000000000000A90 /* icetray-tin-frog-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A8F /* icetray-tin-frog-shadow.png */; };
+		000000000000000000000A92 /* icetray-tin-frog.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A91 /* icetray-tin-frog.png */; };
+		000000000000000000000A94 /* icetray-tin-pencil-box-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A93 /* icetray-tin-pencil-box-shadow.png */; };
+		000000000000000000000A96 /* icetray-tin-pencil-box.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A95 /* icetray-tin-pencil-box.png */; };
+		000000000000000000000AA2 /* eggcarton-abacus-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AA1 /* eggcarton-abacus-shadow.png */; };
+		000000000000000000000AA4 /* eggcarton-abacus.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AA3 /* eggcarton-abacus.png */; };
+		000000000000000000000AA6 /* eggcarton-bicycle-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AA5 /* eggcarton-bicycle-shadow.png */; };
+		000000000000000000000AA8 /* eggcarton-bicycle.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AA7 /* eggcarton-bicycle.png */; };
+		000000000000000000000AAA /* eggcarton-biscuit-tin-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AA9 /* eggcarton-biscuit-tin-shadow.png */; };
+		000000000000000000000AAC /* eggcarton-biscuit-tin.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AAB /* eggcarton-biscuit-tin.png */; };
+		000000000000000000000AAE /* eggcarton-enamel-mug-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AAD /* eggcarton-enamel-mug-shadow.png */; };
+		000000000000000000000AB0 /* eggcarton-enamel-mug.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AAF /* eggcarton-enamel-mug.png */; };
+		000000000000000000000AB2 /* eggcarton-exercise-book-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AB1 /* eggcarton-exercise-book-shadow.png */; };
+		000000000000000000000AB4 /* eggcarton-exercise-book.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AB3 /* eggcarton-exercise-book.png */; };
+		000000000000000000000AB6 /* eggcarton-flower-stamp-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AB5 /* eggcarton-flower-stamp-shadow.png */; };
+		000000000000000000000AB8 /* eggcarton-flower-stamp.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AB7 /* eggcarton-flower-stamp.png */; };
+		000000000000000000000ABA /* eggcarton-ginkgo-leaf-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AB9 /* eggcarton-ginkgo-leaf-shadow.png */; };
+		000000000000000000000ABC /* eggcarton-ginkgo-leaf.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000ABB /* eggcarton-ginkgo-leaf.png */; };
+		000000000000000000000ABE /* eggcarton-ink-bottle-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000ABD /* eggcarton-ink-bottle-shadow.png */; };
+		000000000000000000000AC0 /* eggcarton-ink-bottle.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000ABF /* eggcarton-ink-bottle.png */; };
+		000000000000000000000AC2 /* eggcarton-lollipop-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AC1 /* eggcarton-lollipop-shadow.png */; };
+		000000000000000000000AC4 /* eggcarton-lollipop.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AC3 /* eggcarton-lollipop.png */; };
+		000000000000000000000AC6 /* eggcarton-marble-jar-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AC5 /* eggcarton-marble-jar-shadow.png */; };
+		000000000000000000000AC8 /* eggcarton-marble-jar.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AC7 /* eggcarton-marble-jar.png */; };
+		000000000000000000000ACA /* eggcarton-music-box-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AC9 /* eggcarton-music-box-shadow.png */; };
+		000000000000000000000ACC /* eggcarton-music-box.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000ACB /* eggcarton-music-box.png */; };
+		000000000000000000000ACE /* eggcarton-pencil-stub-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000ACD /* eggcarton-pencil-stub-shadow.png */; };
+		000000000000000000000AD0 /* eggcarton-pencil-stub.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000ACF /* eggcarton-pencil-stub.png */; };
+		000000000000000000000AD2 /* eggcarton-pinwheel-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AD1 /* eggcarton-pinwheel-shadow.png */; };
+		000000000000000000000AD4 /* eggcarton-pinwheel.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AD3 /* eggcarton-pinwheel.png */; };
+		000000000000000000000AD6 /* eggcarton-rotary-phone-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AD5 /* eggcarton-rotary-phone-shadow.png */; };
+		000000000000000000000AD8 /* eggcarton-rotary-phone.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AD7 /* eggcarton-rotary-phone.png */; };
+		000000000000000000000ADA /* eggcarton-rubber-ball-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AD9 /* eggcarton-rubber-ball-shadow.png */; };
+		000000000000000000000ADC /* eggcarton-rubber-ball.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000ADB /* eggcarton-rubber-ball.png */; };
+		000000000000000000000ADE /* eggcarton-school-bag-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000ADD /* eggcarton-school-bag-shadow.png */; };
+		000000000000000000000AE0 /* eggcarton-school-bag.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000ADF /* eggcarton-school-bag.png */; };
+		000000000000000000000AE2 /* eggcarton-shuttlecock-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AE1 /* eggcarton-shuttlecock-shadow.png */; };
+		000000000000000000000AE4 /* eggcarton-shuttlecock.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AE3 /* eggcarton-shuttlecock.png */; };
+		000000000000000000000AE6 /* eggcarton-skipping-rope-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AE5 /* eggcarton-skipping-rope-shadow.png */; };
+		000000000000000000000AE8 /* eggcarton-skipping-rope.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AE7 /* eggcarton-skipping-rope.png */; };
+		000000000000000000000AEA /* eggcarton-soda-bottle-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AE9 /* eggcarton-soda-bottle-shadow.png */; };
+		000000000000000000000AEC /* eggcarton-soda-bottle.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AEB /* eggcarton-soda-bottle.png */; };
+		000000000000000000000AEE /* eggcarton-spinning-top-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AED /* eggcarton-spinning-top-shadow.png */; };
+		000000000000000000000AF0 /* eggcarton-spinning-top.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AEF /* eggcarton-spinning-top.png */; };
+		000000000000000000000AF2 /* eggcarton-thermos-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AF1 /* eggcarton-thermos-shadow.png */; };
+		000000000000000000000AF4 /* eggcarton-thermos.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AF3 /* eggcarton-thermos.png */; };
+		000000000000000000000AF6 /* eggcarton-tin-frog-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AF5 /* eggcarton-tin-frog-shadow.png */; };
+		000000000000000000000AF8 /* eggcarton-tin-frog.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AF7 /* eggcarton-tin-frog.png */; };
+		000000000000000000000AFA /* eggcarton-tin-pencil-box-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AF9 /* eggcarton-tin-pencil-box-shadow.png */; };
+		000000000000000000000AFC /* eggcarton-tin-pencil-box.png in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000AFB /* eggcarton-tin-pencil-box.png */; };
 		0000000000000000000003B9 /* pencilbox-thermos-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000003B8 /* pencilbox-thermos-shadow.png */; };
 		0000000000000000000003BB /* pencilbox-enamel-mug.png in Resources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000003BA /* pencilbox-enamel-mug.png */; };
 		0000000000000000000003BD /* pencilbox-enamel-mug-shadow.png in Resources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000003BC /* pencilbox-enamel-mug-shadow.png */; };
@@ -271,6 +363,7 @@
 		000000000000000000000299 /* gold-shot-7.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000298 /* gold-shot-7.jpg */; };
 		00000000000000000000029B /* gold-shot-8.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000029A /* gold-shot-8.jpg */; };
 		00000000000000000000029D /* gold-shot-9.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000029C /* gold-shot-9.jpg */; };
+		00000000000000000000B202 /* gold-shot-9-dark.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000B201 /* gold-shot-9-dark.jpg */; };
 		0000000000000000000001E1 /* pencilbox-across-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000001E0 /* pencilbox-across-mask.png */; };
 		0000000000000000000001E3 /* pencilbox-across-rack-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000001E2 /* pencilbox-across-rack-mask.png */; };
 		0000000000000000000001E5 /* pencilbox-across-rack-up-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000001E4 /* pencilbox-across-rack-up-mask.png */; };
@@ -395,6 +488,10 @@
 		00000000000000000000062F /* pencilbox-canvas-phone-rack-up-mask.png in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000062E /* pencilbox-canvas-phone-rack-up-mask.png */; };
 		0000000000000000000001D1 /* pencilbox-open-straps.png in Resources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000001D0 /* pencilbox-open-straps.png */; };
 		0000000000000000000001C3 /* frame-camp-night.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000001C2 /* frame-camp-night.jpg */; };
+		000000000000000000000A98 /* frame-thumb-airship.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A97 /* frame-thumb-airship.jpg */; };
+		000000000000000000000A9A /* frame-thumb-campfire.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A99 /* frame-thumb-campfire.jpg */; };
+		000000000000000000000A9C /* frame-thumb-roofs.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A9B /* frame-thumb-roofs.jpg */; };
+		000000000000000000000A9E /* frame-thumb-tramStop.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A9D /* frame-thumb-tramStop.jpg */; };
 		0000000000000000000001C5 /* frame-camp-dusk.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000001C4 /* frame-camp-dusk.jpg */; };
 		0000000000000000000001C7 /* frame-camp-day.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000001C6 /* frame-camp-day.jpg */; };
 		0000000000000000000001C9 /* frame-town-night.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000001C8 /* frame-town-night.jpg */; };
@@ -441,6 +538,12 @@
 		0000000000000000000000F0 /* Haptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000000E0 /* Haptics.swift */; };
 		0000000000000000000000F1 /* ControllerMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000000E1 /* ControllerMode.swift */; };
 		000000000000000000000A12 /* PadLayouts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A11 /* PadLayouts.swift */; };
+		000000000000000000000A32 /* BoxKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A31 /* BoxKind.swift */; };
+		000000000000000000000A34 /* BoxLayouts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A33 /* BoxLayouts.swift */; };
+		000000000000000000000A36 /* IceTrayOpen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A35 /* IceTrayOpen.swift */; };
+		000000000000000000000A38 /* IceTrayArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A37 /* IceTrayArt.swift */; };
+		000000000000000000000AA0 /* EggCartonArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A9F /* EggCartonArt.swift */; };
+		000000000000000000000A3A /* StyledBoxLid.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A39 /* StyledBoxLid.swift */; };
 		000000000000000000000A14 /* PadPlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000A13 /* PadPlay.swift */; };
 		0000000000000000000000F2 /* HomeMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000000E2 /* HomeMenu.swift */; };
 		0000000000000000000000F3 /* SystemMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000000E3 /* SystemMenu.swift */; };
@@ -589,6 +692,98 @@
 		0000000000000000000003B2 /* pencilbox-pencil-stub.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-pencil-stub.png"; sourceTree = "<group>"; };
 		0000000000000000000003B4 /* pencilbox-pencil-stub-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-pencil-stub-shadow.png"; sourceTree = "<group>"; };
 		0000000000000000000003B6 /* pencilbox-thermos.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-thermos.png"; sourceTree = "<group>"; };
+		000000000000000000000A3B /* icetray-abacus-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-abacus-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000A3D /* icetray-abacus.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-abacus.png"; sourceTree = "<group>"; };
+		000000000000000000000A3F /* icetray-bicycle-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-bicycle-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000A41 /* icetray-bicycle.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-bicycle.png"; sourceTree = "<group>"; };
+		000000000000000000000A43 /* icetray-biscuit-tin-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-biscuit-tin-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000A45 /* icetray-biscuit-tin.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-biscuit-tin.png"; sourceTree = "<group>"; };
+		000000000000000000000A47 /* icetray-enamel-mug-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-enamel-mug-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000A49 /* icetray-enamel-mug.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-enamel-mug.png"; sourceTree = "<group>"; };
+		000000000000000000000A4B /* icetray-exercise-book-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-exercise-book-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000A4D /* icetray-exercise-book.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-exercise-book.png"; sourceTree = "<group>"; };
+		000000000000000000000A4F /* icetray-flower-stamp-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-flower-stamp-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000A51 /* icetray-flower-stamp.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-flower-stamp.png"; sourceTree = "<group>"; };
+		000000000000000000000A53 /* icetray-ginkgo-leaf-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-ginkgo-leaf-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000A55 /* icetray-ginkgo-leaf.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-ginkgo-leaf.png"; sourceTree = "<group>"; };
+		000000000000000000000A57 /* icetray-ink-bottle-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-ink-bottle-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000A59 /* icetray-ink-bottle.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-ink-bottle.png"; sourceTree = "<group>"; };
+		000000000000000000000A5B /* icetray-lollipop-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-lollipop-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000A5D /* icetray-lollipop.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-lollipop.png"; sourceTree = "<group>"; };
+		000000000000000000000A5F /* icetray-marble-jar-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-marble-jar-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000A61 /* icetray-marble-jar.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-marble-jar.png"; sourceTree = "<group>"; };
+		000000000000000000000A63 /* icetray-music-box-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-music-box-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000A65 /* icetray-music-box.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-music-box.png"; sourceTree = "<group>"; };
+		000000000000000000000A67 /* icetray-pencil-stub-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-pencil-stub-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000A69 /* icetray-pencil-stub.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-pencil-stub.png"; sourceTree = "<group>"; };
+		000000000000000000000A6B /* icetray-pinwheel-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-pinwheel-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000A6D /* icetray-pinwheel.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-pinwheel.png"; sourceTree = "<group>"; };
+		000000000000000000000A6F /* icetray-rotary-phone-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-rotary-phone-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000A71 /* icetray-rotary-phone.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-rotary-phone.png"; sourceTree = "<group>"; };
+		000000000000000000000A73 /* icetray-rubber-ball-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-rubber-ball-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000A75 /* icetray-rubber-ball.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-rubber-ball.png"; sourceTree = "<group>"; };
+		000000000000000000000A77 /* icetray-school-bag-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-school-bag-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000A79 /* icetray-school-bag.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-school-bag.png"; sourceTree = "<group>"; };
+		000000000000000000000A7B /* icetray-shuttlecock-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-shuttlecock-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000A7D /* icetray-shuttlecock.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-shuttlecock.png"; sourceTree = "<group>"; };
+		000000000000000000000A7F /* icetray-skipping-rope-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-skipping-rope-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000A81 /* icetray-skipping-rope.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-skipping-rope.png"; sourceTree = "<group>"; };
+		000000000000000000000A83 /* icetray-soda-bottle-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-soda-bottle-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000A85 /* icetray-soda-bottle.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-soda-bottle.png"; sourceTree = "<group>"; };
+		000000000000000000000A87 /* icetray-spinning-top-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-spinning-top-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000A89 /* icetray-spinning-top.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-spinning-top.png"; sourceTree = "<group>"; };
+		000000000000000000000A8B /* icetray-thermos-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-thermos-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000A8D /* icetray-thermos.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-thermos.png"; sourceTree = "<group>"; };
+		000000000000000000000A8F /* icetray-tin-frog-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-tin-frog-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000A91 /* icetray-tin-frog.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-tin-frog.png"; sourceTree = "<group>"; };
+		000000000000000000000A93 /* icetray-tin-pencil-box-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-tin-pencil-box-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000A95 /* icetray-tin-pencil-box.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icetray-tin-pencil-box.png"; sourceTree = "<group>"; };
+		000000000000000000000AA1 /* eggcarton-abacus-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-abacus-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000AA3 /* eggcarton-abacus.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-abacus.png"; sourceTree = "<group>"; };
+		000000000000000000000AA5 /* eggcarton-bicycle-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-bicycle-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000AA7 /* eggcarton-bicycle.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-bicycle.png"; sourceTree = "<group>"; };
+		000000000000000000000AA9 /* eggcarton-biscuit-tin-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-biscuit-tin-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000AAB /* eggcarton-biscuit-tin.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-biscuit-tin.png"; sourceTree = "<group>"; };
+		000000000000000000000AAD /* eggcarton-enamel-mug-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-enamel-mug-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000AAF /* eggcarton-enamel-mug.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-enamel-mug.png"; sourceTree = "<group>"; };
+		000000000000000000000AB1 /* eggcarton-exercise-book-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-exercise-book-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000AB3 /* eggcarton-exercise-book.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-exercise-book.png"; sourceTree = "<group>"; };
+		000000000000000000000AB5 /* eggcarton-flower-stamp-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-flower-stamp-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000AB7 /* eggcarton-flower-stamp.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-flower-stamp.png"; sourceTree = "<group>"; };
+		000000000000000000000AB9 /* eggcarton-ginkgo-leaf-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-ginkgo-leaf-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000ABB /* eggcarton-ginkgo-leaf.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-ginkgo-leaf.png"; sourceTree = "<group>"; };
+		000000000000000000000ABD /* eggcarton-ink-bottle-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-ink-bottle-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000ABF /* eggcarton-ink-bottle.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-ink-bottle.png"; sourceTree = "<group>"; };
+		000000000000000000000AC1 /* eggcarton-lollipop-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-lollipop-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000AC3 /* eggcarton-lollipop.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-lollipop.png"; sourceTree = "<group>"; };
+		000000000000000000000AC5 /* eggcarton-marble-jar-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-marble-jar-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000AC7 /* eggcarton-marble-jar.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-marble-jar.png"; sourceTree = "<group>"; };
+		000000000000000000000AC9 /* eggcarton-music-box-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-music-box-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000ACB /* eggcarton-music-box.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-music-box.png"; sourceTree = "<group>"; };
+		000000000000000000000ACD /* eggcarton-pencil-stub-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-pencil-stub-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000ACF /* eggcarton-pencil-stub.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-pencil-stub.png"; sourceTree = "<group>"; };
+		000000000000000000000AD1 /* eggcarton-pinwheel-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-pinwheel-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000AD3 /* eggcarton-pinwheel.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-pinwheel.png"; sourceTree = "<group>"; };
+		000000000000000000000AD5 /* eggcarton-rotary-phone-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-rotary-phone-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000AD7 /* eggcarton-rotary-phone.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-rotary-phone.png"; sourceTree = "<group>"; };
+		000000000000000000000AD9 /* eggcarton-rubber-ball-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-rubber-ball-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000ADB /* eggcarton-rubber-ball.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-rubber-ball.png"; sourceTree = "<group>"; };
+		000000000000000000000ADD /* eggcarton-school-bag-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-school-bag-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000ADF /* eggcarton-school-bag.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-school-bag.png"; sourceTree = "<group>"; };
+		000000000000000000000AE1 /* eggcarton-shuttlecock-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-shuttlecock-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000AE3 /* eggcarton-shuttlecock.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-shuttlecock.png"; sourceTree = "<group>"; };
+		000000000000000000000AE5 /* eggcarton-skipping-rope-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-skipping-rope-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000AE7 /* eggcarton-skipping-rope.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-skipping-rope.png"; sourceTree = "<group>"; };
+		000000000000000000000AE9 /* eggcarton-soda-bottle-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-soda-bottle-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000AEB /* eggcarton-soda-bottle.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-soda-bottle.png"; sourceTree = "<group>"; };
+		000000000000000000000AED /* eggcarton-spinning-top-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-spinning-top-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000AEF /* eggcarton-spinning-top.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-spinning-top.png"; sourceTree = "<group>"; };
+		000000000000000000000AF1 /* eggcarton-thermos-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-thermos-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000AF3 /* eggcarton-thermos.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-thermos.png"; sourceTree = "<group>"; };
+		000000000000000000000AF5 /* eggcarton-tin-frog-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-tin-frog-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000AF7 /* eggcarton-tin-frog.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-tin-frog.png"; sourceTree = "<group>"; };
+		000000000000000000000AF9 /* eggcarton-tin-pencil-box-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-tin-pencil-box-shadow.png"; sourceTree = "<group>"; };
+		000000000000000000000AFB /* eggcarton-tin-pencil-box.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "eggcarton-tin-pencil-box.png"; sourceTree = "<group>"; };
 		0000000000000000000003B8 /* pencilbox-thermos-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-thermos-shadow.png"; sourceTree = "<group>"; };
 		0000000000000000000003BA /* pencilbox-enamel-mug.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-enamel-mug.png"; sourceTree = "<group>"; };
 		0000000000000000000003BC /* pencilbox-enamel-mug-shadow.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-enamel-mug-shadow.png"; sourceTree = "<group>"; };
@@ -738,6 +933,7 @@
 		000000000000000000000298 /* gold-shot-7.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "gold-shot-7.jpg"; sourceTree = "<group>"; };
 		00000000000000000000029A /* gold-shot-8.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "gold-shot-8.jpg"; sourceTree = "<group>"; };
 		00000000000000000000029C /* gold-shot-9.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "gold-shot-9.jpg"; sourceTree = "<group>"; };
+		00000000000000000000B201 /* gold-shot-9-dark.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "gold-shot-9-dark.jpg"; sourceTree = "<group>"; };
 		0000000000000000000001E0 /* pencilbox-across-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-across-mask.png"; sourceTree = "<group>"; };
 		0000000000000000000001E2 /* pencilbox-across-rack-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-across-rack-mask.png"; sourceTree = "<group>"; };
 		0000000000000000000001E4 /* pencilbox-across-rack-up-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-across-rack-up-mask.png"; sourceTree = "<group>"; };
@@ -862,6 +1058,10 @@
 		00000000000000000000062E /* pencilbox-canvas-phone-rack-up-mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-canvas-phone-rack-up-mask.png"; sourceTree = "<group>"; };
 		0000000000000000000001D0 /* pencilbox-open-straps.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pencilbox-open-straps.png"; sourceTree = "<group>"; };
 		0000000000000000000001C2 /* frame-camp-night.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "frame-camp-night.jpg"; sourceTree = "<group>"; };
+		000000000000000000000A97 /* frame-thumb-airship.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "frame-thumb-airship.jpg"; sourceTree = "<group>"; };
+		000000000000000000000A99 /* frame-thumb-campfire.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "frame-thumb-campfire.jpg"; sourceTree = "<group>"; };
+		000000000000000000000A9B /* frame-thumb-roofs.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "frame-thumb-roofs.jpg"; sourceTree = "<group>"; };
+		000000000000000000000A9D /* frame-thumb-tramStop.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "frame-thumb-tramStop.jpg"; sourceTree = "<group>"; };
 		0000000000000000000001C4 /* frame-camp-dusk.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "frame-camp-dusk.jpg"; sourceTree = "<group>"; };
 		0000000000000000000001C6 /* frame-camp-day.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "frame-camp-day.jpg"; sourceTree = "<group>"; };
 		0000000000000000000001C8 /* frame-town-night.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "frame-town-night.jpg"; sourceTree = "<group>"; };
@@ -904,6 +1104,12 @@
 		0000000000000000000000E0 /* Haptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Haptics.swift; sourceTree = "<group>"; };
 		0000000000000000000000E1 /* ControllerMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ControllerMode.swift; sourceTree = "<group>"; };
 		000000000000000000000A11 /* PadLayouts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadLayouts.swift; sourceTree = "<group>"; };
+		000000000000000000000A31 /* BoxKind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoxKind.swift; sourceTree = "<group>"; };
+		000000000000000000000A33 /* BoxLayouts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoxLayouts.swift; sourceTree = "<group>"; };
+		000000000000000000000A35 /* IceTrayOpen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IceTrayOpen.swift; sourceTree = "<group>"; };
+		000000000000000000000A37 /* IceTrayArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IceTrayArt.swift; sourceTree = "<group>"; };
+		000000000000000000000A9F /* EggCartonArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EggCartonArt.swift; sourceTree = "<group>"; };
+		000000000000000000000A39 /* StyledBoxLid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StyledBoxLid.swift; sourceTree = "<group>"; };
 		000000000000000000000A13 /* PadPlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadPlay.swift; sourceTree = "<group>"; };
 		0000000000000000000000E2 /* HomeMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeMenu.swift; sourceTree = "<group>"; };
 		0000000000000000000000E3 /* SystemMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemMenu.swift; sourceTree = "<group>"; };
@@ -1145,6 +1351,98 @@
 				0000000000000000000003B2 /* pencilbox-pencil-stub.png */,
 				0000000000000000000003B4 /* pencilbox-pencil-stub-shadow.png */,
 				0000000000000000000003B6 /* pencilbox-thermos.png */,
+				000000000000000000000A3B /* icetray-abacus-shadow.png */,
+				000000000000000000000A3D /* icetray-abacus.png */,
+				000000000000000000000A3F /* icetray-bicycle-shadow.png */,
+				000000000000000000000A41 /* icetray-bicycle.png */,
+				000000000000000000000A43 /* icetray-biscuit-tin-shadow.png */,
+				000000000000000000000A45 /* icetray-biscuit-tin.png */,
+				000000000000000000000A47 /* icetray-enamel-mug-shadow.png */,
+				000000000000000000000A49 /* icetray-enamel-mug.png */,
+				000000000000000000000A4B /* icetray-exercise-book-shadow.png */,
+				000000000000000000000A4D /* icetray-exercise-book.png */,
+				000000000000000000000A4F /* icetray-flower-stamp-shadow.png */,
+				000000000000000000000A51 /* icetray-flower-stamp.png */,
+				000000000000000000000A53 /* icetray-ginkgo-leaf-shadow.png */,
+				000000000000000000000A55 /* icetray-ginkgo-leaf.png */,
+				000000000000000000000A57 /* icetray-ink-bottle-shadow.png */,
+				000000000000000000000A59 /* icetray-ink-bottle.png */,
+				000000000000000000000A5B /* icetray-lollipop-shadow.png */,
+				000000000000000000000A5D /* icetray-lollipop.png */,
+				000000000000000000000A5F /* icetray-marble-jar-shadow.png */,
+				000000000000000000000A61 /* icetray-marble-jar.png */,
+				000000000000000000000A63 /* icetray-music-box-shadow.png */,
+				000000000000000000000A65 /* icetray-music-box.png */,
+				000000000000000000000A67 /* icetray-pencil-stub-shadow.png */,
+				000000000000000000000A69 /* icetray-pencil-stub.png */,
+				000000000000000000000A6B /* icetray-pinwheel-shadow.png */,
+				000000000000000000000A6D /* icetray-pinwheel.png */,
+				000000000000000000000A6F /* icetray-rotary-phone-shadow.png */,
+				000000000000000000000A71 /* icetray-rotary-phone.png */,
+				000000000000000000000A73 /* icetray-rubber-ball-shadow.png */,
+				000000000000000000000A75 /* icetray-rubber-ball.png */,
+				000000000000000000000A77 /* icetray-school-bag-shadow.png */,
+				000000000000000000000A79 /* icetray-school-bag.png */,
+				000000000000000000000A7B /* icetray-shuttlecock-shadow.png */,
+				000000000000000000000A7D /* icetray-shuttlecock.png */,
+				000000000000000000000A7F /* icetray-skipping-rope-shadow.png */,
+				000000000000000000000A81 /* icetray-skipping-rope.png */,
+				000000000000000000000A83 /* icetray-soda-bottle-shadow.png */,
+				000000000000000000000A85 /* icetray-soda-bottle.png */,
+				000000000000000000000A87 /* icetray-spinning-top-shadow.png */,
+				000000000000000000000A89 /* icetray-spinning-top.png */,
+				000000000000000000000A8B /* icetray-thermos-shadow.png */,
+				000000000000000000000A8D /* icetray-thermos.png */,
+				000000000000000000000A8F /* icetray-tin-frog-shadow.png */,
+				000000000000000000000A91 /* icetray-tin-frog.png */,
+				000000000000000000000A93 /* icetray-tin-pencil-box-shadow.png */,
+				000000000000000000000A95 /* icetray-tin-pencil-box.png */,
+				000000000000000000000AA1 /* eggcarton-abacus-shadow.png */,
+				000000000000000000000AA3 /* eggcarton-abacus.png */,
+				000000000000000000000AA5 /* eggcarton-bicycle-shadow.png */,
+				000000000000000000000AA7 /* eggcarton-bicycle.png */,
+				000000000000000000000AA9 /* eggcarton-biscuit-tin-shadow.png */,
+				000000000000000000000AAB /* eggcarton-biscuit-tin.png */,
+				000000000000000000000AAD /* eggcarton-enamel-mug-shadow.png */,
+				000000000000000000000AAF /* eggcarton-enamel-mug.png */,
+				000000000000000000000AB1 /* eggcarton-exercise-book-shadow.png */,
+				000000000000000000000AB3 /* eggcarton-exercise-book.png */,
+				000000000000000000000AB5 /* eggcarton-flower-stamp-shadow.png */,
+				000000000000000000000AB7 /* eggcarton-flower-stamp.png */,
+				000000000000000000000AB9 /* eggcarton-ginkgo-leaf-shadow.png */,
+				000000000000000000000ABB /* eggcarton-ginkgo-leaf.png */,
+				000000000000000000000ABD /* eggcarton-ink-bottle-shadow.png */,
+				000000000000000000000ABF /* eggcarton-ink-bottle.png */,
+				000000000000000000000AC1 /* eggcarton-lollipop-shadow.png */,
+				000000000000000000000AC3 /* eggcarton-lollipop.png */,
+				000000000000000000000AC5 /* eggcarton-marble-jar-shadow.png */,
+				000000000000000000000AC7 /* eggcarton-marble-jar.png */,
+				000000000000000000000AC9 /* eggcarton-music-box-shadow.png */,
+				000000000000000000000ACB /* eggcarton-music-box.png */,
+				000000000000000000000ACD /* eggcarton-pencil-stub-shadow.png */,
+				000000000000000000000ACF /* eggcarton-pencil-stub.png */,
+				000000000000000000000AD1 /* eggcarton-pinwheel-shadow.png */,
+				000000000000000000000AD3 /* eggcarton-pinwheel.png */,
+				000000000000000000000AD5 /* eggcarton-rotary-phone-shadow.png */,
+				000000000000000000000AD7 /* eggcarton-rotary-phone.png */,
+				000000000000000000000AD9 /* eggcarton-rubber-ball-shadow.png */,
+				000000000000000000000ADB /* eggcarton-rubber-ball.png */,
+				000000000000000000000ADD /* eggcarton-school-bag-shadow.png */,
+				000000000000000000000ADF /* eggcarton-school-bag.png */,
+				000000000000000000000AE1 /* eggcarton-shuttlecock-shadow.png */,
+				000000000000000000000AE3 /* eggcarton-shuttlecock.png */,
+				000000000000000000000AE5 /* eggcarton-skipping-rope-shadow.png */,
+				000000000000000000000AE7 /* eggcarton-skipping-rope.png */,
+				000000000000000000000AE9 /* eggcarton-soda-bottle-shadow.png */,
+				000000000000000000000AEB /* eggcarton-soda-bottle.png */,
+				000000000000000000000AED /* eggcarton-spinning-top-shadow.png */,
+				000000000000000000000AEF /* eggcarton-spinning-top.png */,
+				000000000000000000000AF1 /* eggcarton-thermos-shadow.png */,
+				000000000000000000000AF3 /* eggcarton-thermos.png */,
+				000000000000000000000AF5 /* eggcarton-tin-frog-shadow.png */,
+				000000000000000000000AF7 /* eggcarton-tin-frog.png */,
+				000000000000000000000AF9 /* eggcarton-tin-pencil-box-shadow.png */,
+				000000000000000000000AFB /* eggcarton-tin-pencil-box.png */,
 				0000000000000000000003B8 /* pencilbox-thermos-shadow.png */,
 				0000000000000000000003BA /* pencilbox-enamel-mug.png */,
 				0000000000000000000003BC /* pencilbox-enamel-mug-shadow.png */,
@@ -1294,6 +1592,7 @@
 				000000000000000000000298 /* gold-shot-7.jpg */,
 				00000000000000000000029A /* gold-shot-8.jpg */,
 				00000000000000000000029C /* gold-shot-9.jpg */,
+				00000000000000000000B201 /* gold-shot-9-dark.jpg */,
 				0000000000000000000001E0 /* pencilbox-across-mask.png */,
 				0000000000000000000001E2 /* pencilbox-across-rack-mask.png */,
 				0000000000000000000001E4 /* pencilbox-across-rack-up-mask.png */,
@@ -1418,6 +1717,10 @@
 				00000000000000000000062E /* pencilbox-canvas-phone-rack-up-mask.png */,
 				0000000000000000000001D0 /* pencilbox-open-straps.png */,
 				0000000000000000000001C2 /* frame-camp-night.jpg */,
+				000000000000000000000A97 /* frame-thumb-airship.jpg */,
+				000000000000000000000A99 /* frame-thumb-campfire.jpg */,
+				000000000000000000000A9B /* frame-thumb-roofs.jpg */,
+				000000000000000000000A9D /* frame-thumb-tramStop.jpg */,
 				0000000000000000000001C4 /* frame-camp-dusk.jpg */,
 				0000000000000000000001C6 /* frame-camp-day.jpg */,
 				0000000000000000000001C8 /* frame-town-night.jpg */,
@@ -1428,6 +1731,12 @@
 				00000000000000000000013C /* PictureFrameAirship.swift */,
 				0000000000000000000000E1 /* ControllerMode.swift */,
 				000000000000000000000A11 /* PadLayouts.swift */,
+				000000000000000000000A31 /* BoxKind.swift */,
+				000000000000000000000A33 /* BoxLayouts.swift */,
+				000000000000000000000A35 /* IceTrayOpen.swift */,
+				000000000000000000000A37 /* IceTrayArt.swift */,
+				000000000000000000000A9F /* EggCartonArt.swift */,
+				000000000000000000000A39 /* StyledBoxLid.swift */,
 				000000000000000000000A13 /* PadPlay.swift */,
 				0000000000000000000000E0 /* Haptics.swift */,
 				000000000000000000000079 /* Core */,
@@ -1633,6 +1942,98 @@
 				0000000000000000000003B3 /* pencilbox-pencil-stub.png in Resources */,
 				0000000000000000000003B5 /* pencilbox-pencil-stub-shadow.png in Resources */,
 				0000000000000000000003B7 /* pencilbox-thermos.png in Resources */,
+				000000000000000000000A3C /* icetray-abacus-shadow.png in Resources */,
+				000000000000000000000A3E /* icetray-abacus.png in Resources */,
+				000000000000000000000A40 /* icetray-bicycle-shadow.png in Resources */,
+				000000000000000000000A42 /* icetray-bicycle.png in Resources */,
+				000000000000000000000A44 /* icetray-biscuit-tin-shadow.png in Resources */,
+				000000000000000000000A46 /* icetray-biscuit-tin.png in Resources */,
+				000000000000000000000A48 /* icetray-enamel-mug-shadow.png in Resources */,
+				000000000000000000000A4A /* icetray-enamel-mug.png in Resources */,
+				000000000000000000000A4C /* icetray-exercise-book-shadow.png in Resources */,
+				000000000000000000000A4E /* icetray-exercise-book.png in Resources */,
+				000000000000000000000A50 /* icetray-flower-stamp-shadow.png in Resources */,
+				000000000000000000000A52 /* icetray-flower-stamp.png in Resources */,
+				000000000000000000000A54 /* icetray-ginkgo-leaf-shadow.png in Resources */,
+				000000000000000000000A56 /* icetray-ginkgo-leaf.png in Resources */,
+				000000000000000000000A58 /* icetray-ink-bottle-shadow.png in Resources */,
+				000000000000000000000A5A /* icetray-ink-bottle.png in Resources */,
+				000000000000000000000A5C /* icetray-lollipop-shadow.png in Resources */,
+				000000000000000000000A5E /* icetray-lollipop.png in Resources */,
+				000000000000000000000A60 /* icetray-marble-jar-shadow.png in Resources */,
+				000000000000000000000A62 /* icetray-marble-jar.png in Resources */,
+				000000000000000000000A64 /* icetray-music-box-shadow.png in Resources */,
+				000000000000000000000A66 /* icetray-music-box.png in Resources */,
+				000000000000000000000A68 /* icetray-pencil-stub-shadow.png in Resources */,
+				000000000000000000000A6A /* icetray-pencil-stub.png in Resources */,
+				000000000000000000000A6C /* icetray-pinwheel-shadow.png in Resources */,
+				000000000000000000000A6E /* icetray-pinwheel.png in Resources */,
+				000000000000000000000A70 /* icetray-rotary-phone-shadow.png in Resources */,
+				000000000000000000000A72 /* icetray-rotary-phone.png in Resources */,
+				000000000000000000000A74 /* icetray-rubber-ball-shadow.png in Resources */,
+				000000000000000000000A76 /* icetray-rubber-ball.png in Resources */,
+				000000000000000000000A78 /* icetray-school-bag-shadow.png in Resources */,
+				000000000000000000000A7A /* icetray-school-bag.png in Resources */,
+				000000000000000000000A7C /* icetray-shuttlecock-shadow.png in Resources */,
+				000000000000000000000A7E /* icetray-shuttlecock.png in Resources */,
+				000000000000000000000A80 /* icetray-skipping-rope-shadow.png in Resources */,
+				000000000000000000000A82 /* icetray-skipping-rope.png in Resources */,
+				000000000000000000000A84 /* icetray-soda-bottle-shadow.png in Resources */,
+				000000000000000000000A86 /* icetray-soda-bottle.png in Resources */,
+				000000000000000000000A88 /* icetray-spinning-top-shadow.png in Resources */,
+				000000000000000000000A8A /* icetray-spinning-top.png in Resources */,
+				000000000000000000000A8C /* icetray-thermos-shadow.png in Resources */,
+				000000000000000000000A8E /* icetray-thermos.png in Resources */,
+				000000000000000000000A90 /* icetray-tin-frog-shadow.png in Resources */,
+				000000000000000000000A92 /* icetray-tin-frog.png in Resources */,
+				000000000000000000000A94 /* icetray-tin-pencil-box-shadow.png in Resources */,
+				000000000000000000000A96 /* icetray-tin-pencil-box.png in Resources */,
+				000000000000000000000AA2 /* eggcarton-abacus-shadow.png in Resources */,
+				000000000000000000000AA4 /* eggcarton-abacus.png in Resources */,
+				000000000000000000000AA6 /* eggcarton-bicycle-shadow.png in Resources */,
+				000000000000000000000AA8 /* eggcarton-bicycle.png in Resources */,
+				000000000000000000000AAA /* eggcarton-biscuit-tin-shadow.png in Resources */,
+				000000000000000000000AAC /* eggcarton-biscuit-tin.png in Resources */,
+				000000000000000000000AAE /* eggcarton-enamel-mug-shadow.png in Resources */,
+				000000000000000000000AB0 /* eggcarton-enamel-mug.png in Resources */,
+				000000000000000000000AB2 /* eggcarton-exercise-book-shadow.png in Resources */,
+				000000000000000000000AB4 /* eggcarton-exercise-book.png in Resources */,
+				000000000000000000000AB6 /* eggcarton-flower-stamp-shadow.png in Resources */,
+				000000000000000000000AB8 /* eggcarton-flower-stamp.png in Resources */,
+				000000000000000000000ABA /* eggcarton-ginkgo-leaf-shadow.png in Resources */,
+				000000000000000000000ABC /* eggcarton-ginkgo-leaf.png in Resources */,
+				000000000000000000000ABE /* eggcarton-ink-bottle-shadow.png in Resources */,
+				000000000000000000000AC0 /* eggcarton-ink-bottle.png in Resources */,
+				000000000000000000000AC2 /* eggcarton-lollipop-shadow.png in Resources */,
+				000000000000000000000AC4 /* eggcarton-lollipop.png in Resources */,
+				000000000000000000000AC6 /* eggcarton-marble-jar-shadow.png in Resources */,
+				000000000000000000000AC8 /* eggcarton-marble-jar.png in Resources */,
+				000000000000000000000ACA /* eggcarton-music-box-shadow.png in Resources */,
+				000000000000000000000ACC /* eggcarton-music-box.png in Resources */,
+				000000000000000000000ACE /* eggcarton-pencil-stub-shadow.png in Resources */,
+				000000000000000000000AD0 /* eggcarton-pencil-stub.png in Resources */,
+				000000000000000000000AD2 /* eggcarton-pinwheel-shadow.png in Resources */,
+				000000000000000000000AD4 /* eggcarton-pinwheel.png in Resources */,
+				000000000000000000000AD6 /* eggcarton-rotary-phone-shadow.png in Resources */,
+				000000000000000000000AD8 /* eggcarton-rotary-phone.png in Resources */,
+				000000000000000000000ADA /* eggcarton-rubber-ball-shadow.png in Resources */,
+				000000000000000000000ADC /* eggcarton-rubber-ball.png in Resources */,
+				000000000000000000000ADE /* eggcarton-school-bag-shadow.png in Resources */,
+				000000000000000000000AE0 /* eggcarton-school-bag.png in Resources */,
+				000000000000000000000AE2 /* eggcarton-shuttlecock-shadow.png in Resources */,
+				000000000000000000000AE4 /* eggcarton-shuttlecock.png in Resources */,
+				000000000000000000000AE6 /* eggcarton-skipping-rope-shadow.png in Resources */,
+				000000000000000000000AE8 /* eggcarton-skipping-rope.png in Resources */,
+				000000000000000000000AEA /* eggcarton-soda-bottle-shadow.png in Resources */,
+				000000000000000000000AEC /* eggcarton-soda-bottle.png in Resources */,
+				000000000000000000000AEE /* eggcarton-spinning-top-shadow.png in Resources */,
+				000000000000000000000AF0 /* eggcarton-spinning-top.png in Resources */,
+				000000000000000000000AF2 /* eggcarton-thermos-shadow.png in Resources */,
+				000000000000000000000AF4 /* eggcarton-thermos.png in Resources */,
+				000000000000000000000AF6 /* eggcarton-tin-frog-shadow.png in Resources */,
+				000000000000000000000AF8 /* eggcarton-tin-frog.png in Resources */,
+				000000000000000000000AFA /* eggcarton-tin-pencil-box-shadow.png in Resources */,
+				000000000000000000000AFC /* eggcarton-tin-pencil-box.png in Resources */,
 				0000000000000000000003B9 /* pencilbox-thermos-shadow.png in Resources */,
 				0000000000000000000003BB /* pencilbox-enamel-mug.png in Resources */,
 				0000000000000000000003BD /* pencilbox-enamel-mug-shadow.png in Resources */,
@@ -1782,6 +2183,7 @@
 				000000000000000000000299 /* gold-shot-7.jpg in Resources */,
 				00000000000000000000029B /* gold-shot-8.jpg in Resources */,
 				00000000000000000000029D /* gold-shot-9.jpg in Resources */,
+				00000000000000000000B202 /* gold-shot-9-dark.jpg in Resources */,
 				0000000000000000000001E1 /* pencilbox-across-mask.png in Resources */,
 				0000000000000000000001E3 /* pencilbox-across-rack-mask.png in Resources */,
 				0000000000000000000001E5 /* pencilbox-across-rack-up-mask.png in Resources */,
@@ -1906,6 +2308,10 @@
 				00000000000000000000062F /* pencilbox-canvas-phone-rack-up-mask.png in Resources */,
 				0000000000000000000001D1 /* pencilbox-open-straps.png in Resources */,
 				0000000000000000000001C3 /* frame-camp-night.jpg in Resources */,
+				000000000000000000000A98 /* frame-thumb-airship.jpg in Resources */,
+				000000000000000000000A9A /* frame-thumb-campfire.jpg in Resources */,
+				000000000000000000000A9C /* frame-thumb-roofs.jpg in Resources */,
+				000000000000000000000A9E /* frame-thumb-tramStop.jpg in Resources */,
 				0000000000000000000001C5 /* frame-camp-dusk.jpg in Resources */,
 				0000000000000000000001C7 /* frame-camp-day.jpg in Resources */,
 				0000000000000000000001C9 /* frame-town-night.jpg in Resources */,
@@ -1999,6 +2405,12 @@
 				00000000000000000000013D /* PictureFrameAirship.swift in Sources */,
 				0000000000000000000000F1 /* ControllerMode.swift in Sources */,
 				000000000000000000000A12 /* PadLayouts.swift in Sources */,
+				000000000000000000000A32 /* BoxKind.swift in Sources */,
+				000000000000000000000A34 /* BoxLayouts.swift in Sources */,
+				000000000000000000000A36 /* IceTrayOpen.swift in Sources */,
+				000000000000000000000A38 /* IceTrayArt.swift in Sources */,
+				000000000000000000000AA0 /* EggCartonArt.swift in Sources */,
+				000000000000000000000A3A /* StyledBoxLid.swift in Sources */,
 				000000000000000000000A14 /* PadPlay.swift in Sources */,
 				0000000000000000000000F0 /* Haptics.swift in Sources */,
 			);

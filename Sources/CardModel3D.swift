@@ -419,8 +419,10 @@ private struct LabelTitle: View {
     var height: CGFloat
     var body: some View {
         VStack(alignment: .leading, spacing: height * 0.012) {
+            // (12-16: a little smaller on 金卡带 alone: its 一台掌机的回忆 ran up against the boy's satchel; smaller on
+            // 铜卡带 too, its 课间十分钟, white over a light page, read thin)
             Text(card.isDemo ? String(localized: "原创演示") : card.subtitle)
-                .font(.system(size: height * 0.064, weight: .bold, design: .rounded))
+                .font(.system(size: height * (card.cartridge == .gold ? 0.054 : 0.064), weight: .bold, design: .rounded))
                 .foregroundStyle(.white.opacity(0.86))
                 .lineLimit(1)
             if card.isDemo {

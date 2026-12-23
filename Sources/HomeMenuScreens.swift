@@ -41,6 +41,8 @@ struct HomeMenuContext {
     var restore: () -> Void
     var closeLid: () -> Void
     var testHaptic: () -> Void
+    /// 关闭软件's question (12-15: as things stand for the game: what goes with it, what stays).
+    var closeMessage: String = String(localized: "未保存的进度会丢失。关闭后回到游戏库。")
 }
 
 /// Upper screen: the status strip, the suspended software's banner with its
@@ -519,7 +521,7 @@ private struct HomeCloseDialog: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 8 * s) {
                 Text("关闭软件？").font(.system(size: AppMetrics.text(12, s), weight: .bold, design: .rounded))
-                Text("未保存的进度会丢失。关闭后回到游戏库。").font(.system(size: AppMetrics.text(9, s))).foregroundStyle(SystemMenuStyle.inkSoft)
+                Text(verbatim: ctx.closeMessage).font(.system(size: AppMetrics.text(9, s))).foregroundStyle(SystemMenuStyle.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)
                 // Two buttons a finger high, apart enough not to take one for the other.
                 HStack(spacing: max(12, 8 * s)) {
@@ -537,7 +539,8 @@ private struct HomeCloseDialog: View {
         .onAppear { model.focus = "close.cancel" }
         .onDisappear { model.escape = nil; if model.focus == "close.cancel" || model.focus == "close.confirm" { model.focus = HomeMenuModel.barLeft } }
     }
-    private func dialogButton(_ title: String, id: String, color: Color, identifier: String, action: @escaping () -> Void) -> some View {
+    // (12-16: a LocalizedStringKey: Text shows a String as it is, and in English these buttons read 取消 and 关闭软件)
+    private func dialogButton(_ title: LocalizedStringKey, id: String, color: Color, identifier: String, action: @escaping () -> Void) -> some View {
         Button { model.focus = id; action() } label: {
             Text(title).font(.system(size: AppMetrics.text(10, s), weight: .bold, design: .rounded)).foregroundStyle(.white)
                 .padding(.horizontal, 12 * s).padding(.vertical, 6 * s)

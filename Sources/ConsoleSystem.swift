@@ -49,7 +49,13 @@ enum ConsoleApp: String, Identifiable, Sendable {
         case .manual: return String(localized: "说明书")
         case .modes: return String(localized: "游玩模式")
         case .pictureFrame: return String(localized: "画框")
-        case .tinBox: return String(localized: "铅笔盒")
+        case .tinBox:
+            // (The box the look shows where the app runs; the unit checks build this file without the boxes, for the Mac.)
+            #if canImport(UIKit)
+            return BoxKind.shown.title
+            #else
+            return String(localized: "铅笔盒")
+            #endif
         }
     }
     var symbol: String {
@@ -65,7 +71,12 @@ enum ConsoleApp: String, Identifiable, Sendable {
         case .manual: return "book.closed.fill"
         case .modes: return "rectangle.on.rectangle"
         case .pictureFrame: return "photo.artframe"
-        case .tinBox: return "pencil.and.ruler"
+        case .tinBox:
+            #if canImport(UIKit)
+            return BoxKind.shown.symbol
+            #else
+            return "pencil.and.ruler"
+            #endif
         }
     }
 }
@@ -992,9 +1003,10 @@ enum LaunchPlan: Equatable {
     /// The built-in demo's card (LibraryMenuView.cardID).
     static let demoCardID = "demo"
 
-    /// `exists` answers for the game's copy and its resume state.
+    /// `exists` answers for the game's copy and its resume state. `unfinishedStart`: the file of a game whose last
+    /// start never got its game up (`startKey`, 12-15).
     static func decide(setupDone: Bool, insertedID: String, insertedOut: Double, games: [GameRecord], root: URL,
-                       coreAvailable: Bool, arguments: [String], exists: (URL) -> Bool) -> LaunchPlan {
+                       coreAvailable: Bool, unfinishedStart: String? = nil, arguments: [String], exists: (URL) -> Bool) -> LaunchPlan {
         // UI tests and checks by hand: the library, with an empty slot.
         // (12-05: a DEBUG build's only, as the other test flags: the App
         // Store's build reads none of them.)
@@ -1004,6 +1016,9 @@ enum LaunchPlan: Equatable {
         guard setupDone, !insertedID.isEmpty, insertedOut < 0.0001 else { return .library }
         if insertedID == demoCardID { return .demo }
         guard coreAvailable, let game = games.first(where: { $0.id == insertedID }) else { return .library }
+        // 12-15: its last start never got as far as the game (the core failed, or FoldArc ended on the way): not
+        // started again by itself — a start that ends FoldArc would do so at every launch.
+        if let unfinishedStart, unfinishedStart == game.fileName { return .library }
         let file = root.appendingPathComponent("ROMs").appendingPathComponent(game.fileName)
         guard exists(file) else { return .library }
         return .game(file, resume: exists(SaveStates.resume(for: file)))
@@ -1027,15 +1042,43 @@ enum LaunchPlan: Equatable {
             return plan
         }
         #endif
+        let unfinished = defaults.string(forKey: startKey)
+        let inserted = defaults.string(forKey: "FoldArc.insertedCard") ?? ""
         let plan = decide(setupDone: ConsoleSettings.shared.setupDone,
-                          insertedID: defaults.string(forKey: "FoldArc.insertedCard") ?? "",
+                          insertedID: inserted,
                           insertedOut: defaults.double(forKey: "FoldArc.insertedCardOut"),
                           games: games, root: root, coreAvailable: AzaharSession.isCoreAvailable,
+                          unfinishedStart: unfinished,
                           arguments: ProcessInfo.processInfo.arguments,
                           exists: { FileManager.default.fileExists(atPath: $0.path) })
+        if plan == .library, let unfinished, let game = games.first(where: { $0.id == inserted && $0.fileName == unfinished }),
+           decide(setupDone: ConsoleSettings.shared.setupDone, insertedID: inserted, insertedOut: defaults.double(forKey: "FoldArc.insertedCardOut"),
+                  games: games, root: root, coreAvailable: AzaharSession.isCoreAvailable, arguments: ProcessInfo.processInfo.arguments,
+                  exists: { FileManager.default.fileExists(atPath: $0.path) }) != .library {
+            heldBack = (title: game.title,
+                        resume: SaveStates.resumeDate(for: root.appendingPathComponent("ROMs").appendingPathComponent(game.fileName)) != nil)
+            NSLog("[system] launch: library — the last start of the card in the console never got its game up")
+            return plan
+        }
         NSLog("[system] launch: %@", plan.logText)
         return plan
     }
+
+    /// 12-15: a game's start under way — its file's name kept until its game is up (12-16: and has run a while, or
+    /// is left the usual way: PlayView) — so that a start that never got there (the core failed, or FoldArc ended on
+    /// the way) is not made again by the next launch by itself.
+    static let startKey = "FoldArc.unfinishedStart"
+    static func startBegan(_ file: URL) { UserDefaults.standard.set(file.lastPathComponent, forKey: startKey) }
+    /// True: this game's start was noted and is let go of now (12-18: FoldArc left before its game had settled notes
+    /// it again if it comes back: PlayView).
+    @discardableResult static func startEnded(_ file: URL) -> Bool {
+        guard UserDefaults.standard.string(forKey: startKey) == file.lastPathComponent else { return false }
+        UserDefaults.standard.removeObject(forKey: startKey)
+        return true
+    }
+    /// The game this launch did not start for that reason, for the library to say so once — and whether its card
+    /// offers 继续上次 (12-16: its buttons are then 重新开始 and 继续上次, not 开启).
+    @MainActor static var heldBack: (title: String, resume: Bool)?
 
     var logText: String {
         switch self {
@@ -1445,6 +1488,12 @@ enum SaveSync {
         var repaired = false
         /// 11-22: stopped where it stood (a game started meanwhile): the rest at the next run.
         var stopped = false
+        /// 12-16: the notes read at the start that the run is done with — this device's deletions, noted there now
+        /// (or stale, or cancelled by a state put back), and the notes of states put back that are as old as a
+        /// deletion note can be — for SaveSyncModel to take out of their files on the main actor (dropNotes), where
+        /// new ones are written: one written while the run was under way stays.
+        var deletionsDone: [Tombstone] = []
+        var revivedDone: [Tombstone] = []
         var summary: String {
             var parts: [String] = []
             if uploaded > 0 { parts.append(String(localized: "传上去 \(uploaded) 个")) }
@@ -1529,6 +1578,7 @@ enum SaveSync {
     }
 
     static func sync(areas: [Area], cloud root: URL, index indexURL: URL, conflicts: URL, deletions pendingURL: URL? = nil,
+                     revived revivedURL: URL? = nil,
                      repair: Bool = false, now: Date = Date(), shouldStop: @Sendable () -> Bool = { false },
                      progress: @Sendable (Progress) -> Void = { _ in }) -> Report {
         renameOldAreas(in: root)
@@ -1539,36 +1589,75 @@ enum SaveSync {
         // The deletions: this device's not sent yet, and everyone's there.
         let tombstoneURL = root.appendingPathComponent(tombstoneName)
         let pending = pendingURL.map(loadTombstones) ?? []
+        let revived = revivedURL.map(loadTombstones) ?? []
         let there = readTombstones(tombstoneURL)
-        let fresh = (there + pending).filter { now.timeIntervalSince($0.deleted) < tombstoneDays * 86_400 }
+        // 12-18: the notes have the files' own scope (Area.includes, `covers`): one of a file the run leaves alone — a
+        // game left out keeps its states on this device — is acted on neither here nor there, and one of this
+        // device's waits to go (not sent, not taken as done) until the game is synced again. (Those there stay
+        // there, for the devices that sync that game.)
+        let sending = pending.filter { covers(areas, $0) }
+        let fresh = (there + sending).filter { now.timeIntervalSince($0.deleted) < tombstoneDays * 86_400 }
         var tombstones: [Tombstone] = []
-        for t in fresh where !tombstones.contains(where: { $0.area == t.area && $0.path == t.path && $0.hash == t.hash }) { tombstones.append(t) }
-        if tombstones != there {
-            do {
-                try writeTombstones(tombstones, to: tombstoneURL)
-                if let pendingURL { try? FileManager.default.removeItem(at: pendingURL) }
-            } catch {
-                report.errors.append(String(localized: "删除记录：\(error.localizedDescription)"))
+        // (One note for a file as it was; of two — one there, one waiting here — the later date (12-17): a deletion
+        // made after the file was put back from a backup is not taken for an older one made before it.)
+        for t in fresh {
+            if let i = tombstones.firstIndex(where: { $0.area == t.area && $0.path == t.path && $0.hash == t.hash }) {
+                if t.deleted > tombstones[i].deleted { tombstones[i].deleted = t.deleted }
+            } else {
+                tombstones.append(t)
             }
-        } else if let pendingURL, !pending.isEmpty {
-            try? FileManager.default.removeItem(at: pendingURL)
         }
+        // 12-15: a state put back from a backup (SaveSyncModel.noteRevived) is no deletion any more, here or there:
+        // the run after the restore moved it aside again. 12-16: only a deletion made before it was put back — one
+        // made since (deleted again here, or on another device) still goes across.
+        tombstones.removeAll { t in revived.contains { $0.area == t.area && $0.path == t.path && $0.hash == t.hash && t.deleted <= $0.deleted } }
+        var noted = true
+        if tombstones != there {
+            // (12-18: not once told to stop, 存档同步 turned off or a game started: this device's notes wait for the next run)
+            if shouldStop() {
+                noted = false
+                report.stopped = true
+            } else {
+                do {
+                    try writeTombstones(tombstones, to: tombstoneURL)
+                } catch {
+                    noted = false
+                    report.errors.append(String(localized: "删除记录：\(error.localizedDescription)"))
+                }
+            }
+        }
+        // 12-16: the note files are not deleted whole here any more (a note written between their reading and that,
+        // by deleteState or noteRevived on the main actor, was lost): the notes read and done with are handed back,
+        // for SaveSyncModel to take out on the main actor (dropNotes). A note of a state put back stays until it is
+        // as old as a deletion note can be: a deletion made before it may still come from another device.
+        // (12-18: not a note of a game left out: it waits; one too old to go is done with all the same)
+        if noted { report.deletionsDone = pending.filter { covers(areas, $0) || now.timeIntervalSince($0.deleted) >= tombstoneDays * 86_400 } }
+        report.revivedDone = revived.filter { now.timeIntervalSince($0.deleted) >= tombstoneDays * 86_400 }
         let moveAside = conflicts.appendingPathComponent(Self.stampName(now), isDirectory: true).appendingPathComponent(deletedBySyncName, isDirectory: true)
-        for area in areas where area.syncsDeletions {
+        deletions: for area in areas where area.syncsDeletions {
             let cloudArea = root.appendingPathComponent(area.name, isDirectory: true)
-            for t in tombstones where t.area == area.name {
+            for t in tombstones where t.area == area.name && area.includes(t.path) {
+                // (12-18: told to stop — 存档同步 turned off, a game started — before a note's files are touched)
+                if shouldStop() { report.stopped = true; break deletions }
                 let cloudURL = cloudArea.appendingPathComponent(t.path), localURL = area.local.appendingPathComponent(t.path)
+                var gone = false
                 if FileManager.default.fileExists(atPath: cloudURL.path), fileHash(cloudURL) == t.hash {
-                    do { try remove(cloudURL); report.deletedThere += 1 } catch { report.errors.append(String(localized: "\(area.name)/\(t.path)：\(error.localizedDescription)")) }
+                    do { try remove(cloudURL); report.deletedThere += 1; gone = true } catch { report.errors.append(String(localized: "\(area.name)/\(t.path)：\(error.localizedDescription)")) }
                 }
                 if FileManager.default.fileExists(atPath: localURL.path), fileHash(localURL) == t.hash {
                     do {
                         try copy(localURL, to: moveAside.appendingPathComponent(area.name, isDirectory: true).appendingPathComponent(t.path))
                         try FileManager.default.removeItem(at: localURL)
                         report.deletedHere += 1
+                        gone = true
                     } catch { report.errors.append(String(localized: "\(area.name)/\(t.path)：\(error.localizedDescription)")) }
                 }
-                index.removeValue(forKey: area.name + "/" + t.path)
+                // (12-17: only where a copy went with this note, or none is left on either side. The note of an older
+                // version of a file saved again since leaves that file's entry alone: without it each later change of
+                // the file was taken for one made on both sides, and the version before kept aside every time.)
+                if gone || (!FileManager.default.fileExists(atPath: cloudURL.path) && !FileManager.default.fileExists(atPath: localURL.path)) {
+                    index.removeValue(forKey: area.name + "/" + t.path)
+                }
             }
         }
         // What there is on both sides.
@@ -1579,7 +1668,12 @@ enum SaveSync {
             let there = files(in: cloudArea, includes: area.includes)
             report.waiting += there.waiting.count
             report.waitingFiles += there.waiting.map { area.name + "/" + $0 }
-            lists.append((area, cloudArea, here.files, there.files, Set(there.waiting), Set(here.files.keys).union(there.files.keys).sorted()))
+            // 12-18: a file whose details could not be read, here or there, is left alone and counted (taken for one
+            // not there, the other side's copy was put over it)
+            let unreadable = here.unreadable + there.unreadable
+            report.failed += unreadable.count
+            report.errors += unreadable.map { area.name + "/" + $0 }
+            lists.append((area, cloudArea, here.files, there.files, Set(there.waiting + unreadable), Set(here.files.keys).union(there.files.keys).sorted()))
         }
         let total = lists.reduce(0) { $0 + $1.paths.count }
         var done = 0
@@ -1661,6 +1755,11 @@ enum SaveSync {
         saveIndex(index, to: indexURL)
         return report
     }
+    /// 12-18: whether a deletion note is about a file a run with `areas` syncs, deletions and all: the files' own
+    /// scope (Area.includes), so that a game left out is left alone by the notes as by the rest of the run.
+    static func covers(_ areas: [Area], _ t: Tombstone) -> Bool {
+        areas.contains { $0.name == t.area && $0.syncsDeletions && $0.includes(t.path) }
+    }
     /// Whether a file differs from how it was at the last sync: its stamp,
     /// or — the size the same and only the time new — its contents.
     static func changed(_ now: Stamp, since then: Stamp?, url: URL, hash: String?) -> Bool {
@@ -1671,12 +1770,14 @@ enum SaveSync {
     }
 
     /// The regular files under `folder` by their path in it, and the paths
-    /// of iCloud's placeholders not downloaded yet (asked for: next time).
-    static func files(in folder: URL, includes: (String) -> Bool) -> (files: [String: Stamp], waiting: [String]) {
+    /// of iCloud's placeholders not downloaded yet (asked for: next time);
+    /// 12-18: and of the files still there whose details could not be read (passed over before without a word).
+    static func files(in folder: URL, includes: (String) -> Bool) -> (files: [String: Stamp], waiting: [String], unreadable: [String]) {
         let fm = FileManager.default
         var result: [String: Stamp] = [:]
         var waiting: [String] = []
-        guard let enumerator = fm.enumerator(at: folder, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]) else { return ([:], []) }
+        var unreadable: [String] = []
+        guard let enumerator = fm.enumerator(at: folder, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]) else { return ([:], [], []) }
         let base = folder.standardizedFileURL.path
         func relative(_ url: URL) -> String? {
             var path = url.standardizedFileURL.path
@@ -1697,8 +1798,11 @@ enum SaveSync {
                 }
                 continue
             }
-            guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey, .ubiquitousItemDownloadingStatusKey]),
-                  values.isRegularFile == true, let path = relative(url), includes(path) else { continue }
+            guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey, .ubiquitousItemDownloadingStatusKey]) else {
+                if fm.fileExists(atPath: url.path), let path = relative(url), includes(path) { unreadable.append(path) }
+                continue
+            }
+            guard values.isRegularFile == true, let path = relative(url), includes(path) else { continue }
             // 11-22: in iCloud under its own name, but what is here is not what is there (not downloaded, or an older
             // version): asked for, and waiting like a placeholder. (A folder outside iCloud has no such status.)
             if let status = values.ubiquitousItemDownloadingStatus, status != .current {
@@ -1708,7 +1812,7 @@ enum SaveSync {
             }
             result[path] = Stamp(size: Int64(values.fileSize ?? 0), modified: values.contentModificationDate?.timeIntervalSince1970 ?? 0)
         }
-        return (result, waiting)
+        return (result, waiting, unreadable)
     }
     static func stamp(_ url: URL) -> Stamp? {
         guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) else { return nil }
@@ -1722,7 +1826,13 @@ enum SaveSync {
             guard let handle = try? FileHandle(forReadingFrom: readURL) else { return }
             defer { try? handle.close() }
             var hasher = SHA256()
-            while let chunk = try? handle.read(upToCount: 1 << 20), !chunk.isEmpty { hasher.update(data: chunk) }
+            // (12-18: a read that fails gives no hash — it ended the loop as the file's end does, and the part read
+            // was hashed as the whole file)
+            do {
+                while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty { hasher.update(data: chunk) }
+            } catch {
+                return
+            }
             result = hasher.finalize().map { String(format: "%02x", $0) }.joined()
         }
         return result
@@ -1810,6 +1920,70 @@ enum SaveSync {
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         if let data = try? tombstoneCoder.0.encode(list) { try? data.write(to: url, options: .atomic) }
     }
+    /// 12-16: notes a run is done with (Report.deletionsDone, revivedDone) taken out of their file — only those: one
+    /// written meanwhile stays; the file goes when none is left. (SaveSyncModel calls it on the main actor, where the
+    /// notes are written.)
+    static func dropNotes(_ done: [Tombstone], from url: URL) {
+        guard !done.isEmpty else { return }
+        let list = loadTombstones(url)
+        let left = list.filter { !done.contains($0) }
+        if left.isEmpty { try? FileManager.default.removeItem(at: url) } else if left.count != list.count { saveTombstones(left, to: url) }
+    }
+    /// A save state deleted here: it and its .json noted in `pendingURL`, for the next run. (12-16: here, so that the
+    /// checks can run it on files of their own. 12-18: the app's go through deleteState, noted once deleted.)
+    static func noteDeletion(of url: URL, in pendingURL: URL, now: Date = Date()) {
+        let names = [url.lastPathComponent, SaveStates.info(for: url).lastPathComponent]
+        var list = loadTombstones(pendingURL)
+        for name in names {
+            let file = url.deletingLastPathComponent().appendingPathComponent(name)
+            guard let hash = fileHash(file) else { continue }
+            list.append(Tombstone(area: statesArea, path: name, hash: hash, deleted: now))
+        }
+        saveTombstones(list, to: pendingURL)
+    }
+    /// 12-18: a save state deleted here (数据管理 › 即时存档, SaveSyncModel.deleteState): it and its .json removed and,
+    /// with `pendingURL` (存档同步 on, as the question said), what is gone noted for the next run — the notes worked
+    /// out first (a note is the file's contents), written once the files are removed. The state not removed: thrown,
+    /// and nothing noted. (Here, so that the checks can run it on files of their own.)
+    static func deleteState(_ url: URL, noting pendingURL: URL?, now: Date = Date()) throws {
+        let fm = FileManager.default
+        let pair = [url, SaveStates.info(for: url)]
+        var notes: [Tombstone] = []
+        if pendingURL != nil {
+            for file in pair {
+                guard let hash = fileHash(file) else { continue }
+                notes.append(Tombstone(area: statesArea, path: file.lastPathComponent, hash: hash, deleted: now))
+            }
+        }
+        do {
+            try fm.removeItem(at: url)
+        } catch {
+            // (Gone already — a deletion from another device moved it aside meanwhile — is as good as removed.)
+            if fm.fileExists(atPath: url.path) { throw error }
+        }
+        try? fm.removeItem(at: pair[1])
+        guard let pendingURL else { return }
+        let gone = notes.filter { note in !pair.contains { $0.lastPathComponent == note.path && fm.fileExists(atPath: $0.path) } }
+        if !gone.isEmpty { saveTombstones(loadTombstones(pendingURL) + gone, to: pendingURL) }
+    }
+    /// States put back from a backup (SaveSyncModel.noteRevived, 12-15): taken out of the deletions waiting to go,
+    /// and noted in `revivedURL` for the runs (sync's `revived`). 12-16: here, so that the checks can run it; and a
+    /// state put back again keeps one note, with the later date — the deletions made between the two go with it.
+    static func revive(_ list: [Tombstone], pending pendingURL: URL, revived revivedURL: URL) {
+        func same(_ a: Tombstone, _ b: Tombstone) -> Bool { a.area == b.area && a.path == b.path && a.hash == b.hash }
+        let pending = loadTombstones(pendingURL)
+        let left = pending.filter { t in !list.contains { same($0, t) } }
+        if left.count != pending.count { saveTombstones(left, to: pendingURL) }
+        var revived = loadTombstones(revivedURL)
+        for t in list {
+            if let i = revived.firstIndex(where: { same($0, t) }) {
+                if t.deleted > revived[i].deleted { revived[i].deleted = t.deleted }
+            } else {
+                revived.append(t)
+            }
+        }
+        saveTombstones(revived, to: revivedURL)
+    }
     /// The deletions noted there (coordinated).
     static func readTombstones(_ url: URL) -> [Tombstone] {
         var list: [Tombstone] = []
@@ -1870,13 +2044,19 @@ enum SaveBackup {
         var restored = 0
         var unchanged = 0
         var keptAside = 0
+        /// 12-18: the backup's files not on this device yet (iCloud still bringing them down): not put back, and said.
+        var waiting = 0
         var errors: [String] = []
+        /// 12-15: the files put back (or found the same) in an area whose deletions go across: no deletions any more
+        /// (SaveSyncModel.noteRevived).
+        var revived: [SaveSync.Tombstone] = []
         var summary: String {
-            if restored + keptAside + unchanged == 0, errors.isEmpty { return String(localized: "这个文件夹里没有存档") }
+            if restored + keptAside + unchanged + waiting == 0, errors.isEmpty { return String(localized: "这个文件夹里没有存档") }
             var parts: [String] = []
             if restored > 0 { parts.append(String(localized: "放回 \(restored) 个")) }
             if keptAside > 0 { parts.append(String(localized: "原来的 \(keptAside) 个放进了 Conflicts")) }
             if unchanged > 0 { parts.append(String(localized: "\(unchanged) 个本来就一样")) }
+            if waiting > 0 { parts.append(String(localized: "\(waiting) 个还在从云端下载")) }
             if !errors.isEmpty { parts.append(String(localized: "\(errors.count) 个没成功")) }
             return parts.joined(separator: String(localized: "，"))
         }
@@ -1901,7 +2081,11 @@ enum SaveBackup {
         let fm = FileManager.default
         var count = 0
         for area in areas {
-            for (path, _) in SaveSync.files(in: area.local, includes: area.includes).files {
+            // 12-18: a file that could not be read (or is not here yet) fails the export, as one not copied does: the
+            // backup was made without it, without a word.
+            let listed = SaveSync.files(in: area.local, includes: area.includes)
+            guard listed.waiting.isEmpty, listed.unreadable.isEmpty else { throw CocoaError(.fileReadUnknown) }
+            for (path, _) in listed.files {
                 let destination = folder.appendingPathComponent(area.name, isDirectory: true).appendingPathComponent(path)
                 try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try fm.copyItem(at: area.local.appendingPathComponent(path), to: destination)
@@ -1964,22 +2148,33 @@ enum SaveBackup {
                 source = root.appendingPathComponent(old, isDirectory: true)
             }
             guard fm.fileExists(atPath: source.path) else { continue }
-            for (path, _) in SaveSync.files(in: source, includes: area.includes).files.sorted(by: { $0.key < $1.key }) {
+            // 12-18: what is not on this device yet (iCloud still bringing it down) and what could not be read are
+            // counted and said: the restore was told as whole without them.
+            let listed = SaveSync.files(in: source, includes: area.includes)
+            report.waiting += listed.waiting.count
+            report.errors += listed.unreadable.map { "\(area.name)/\($0)" }
+            for (path, _) in listed.files.sorted(by: { $0.key < $1.key }) {
                 let from = source.appendingPathComponent(path), to = area.local.appendingPathComponent(path)
                 do {
                     if fm.fileExists(atPath: to.path) {
-                        if SaveSync.fileHash(from) == SaveSync.fileHash(to) { report.unchanged += 1; continue }
+                        // (12-18: the same only when both were read whole: two that could not be read passed for the same)
+                        if try SaveSync.sameContents(from, to) {
+                            report.unchanged += 1
+                            if area.syncsDeletions, let hash = SaveSync.fileHash(to) { report.revived.append(SaveSync.Tombstone(area: area.name, path: path, hash: hash, deleted: now)) }
+                            continue
+                        }
                         try SaveSync.copy(to, to: aside.appendingPathComponent(area.name, isDirectory: true).appendingPathComponent(path))
                         report.keptAside += 1
                     }
                     try SaveSync.copy(from, to: to)
                     report.restored += 1
+                    if area.syncsDeletions, let hash = SaveSync.fileHash(to) { report.revived.append(SaveSync.Tombstone(area: area.name, path: path, hash: hash, deleted: now)) }
                 } catch {
                     report.errors.append("\(area.name)/\(path)：\(error.localizedDescription)")
                 }
             }
         }
-        NSLog("[backup] restored from %@: %d in, %d the same, %d kept aside, %d failed", root.lastPathComponent, report.restored, report.unchanged, report.keptAside, report.errors.count)
+        NSLog("[backup] restored from %@: %d in, %d the same, %d kept aside, %d not here yet, %d failed", root.lastPathComponent, report.restored, report.unchanged, report.keptAside, report.waiting, report.errors.count)
         return report
     }
 }
@@ -2058,6 +2253,9 @@ final class SaveSyncStop: @unchecked Sendable {
     static let folderTagKey = "foldarc.sync.folderTag"
     private let queue = DispatchQueue(label: "foldarc.savesync", qos: .utility)
     private var pending: DispatchWorkItem?
+    /// 12-18: a run asked for while one told to stop was still under way (存档同步 turned off and on again, another
+    /// place chosen): it comes once that one has ended.
+    private var again: String?
     /// The last run asked for waited for a core still stopping (said once).
     private var waitedForCore = false
     /// DEBUG `--foldarc-sync-folder=<tmp|path>`: a plain folder instead of a
@@ -2113,7 +2311,17 @@ final class SaveSyncStop: @unchecked Sendable {
         enabled = on
         UserDefaults.standard.set(on, forKey: Self.enabledKey)
         NSLog("[sync] %@", on ? "on" : "off")
-        if on { syncNow("turned on") }
+        if on {
+            // (12-18: one still under way — told to stop, turned off a moment ago — is followed by one)
+            if running { again = "turned on" }
+            syncNow("turned on")
+        } else {
+            // 12-18: turned off, a run under way stops at its next file (it went on to its end), and none is left to come.
+            if running { stopper.request(true) }
+            pending?.cancel()
+            pending = nil
+            again = nil
+        }
     }
     /// 格式化: 存档同步 off and all it was set up with forgotten — where the
     /// saves went, the folder picked, the games left out, the last runs'
@@ -2139,7 +2347,34 @@ final class SaveSyncStop: @unchecked Sendable {
         let kept = (try? manager.contentsOfDirectory(at: Storage.root, includingPropertiesForKeys: nil)) ?? []
         for file in kept where file.lastPathComponent.hasPrefix("save-sync-index-") { try? manager.removeItem(at: file) }
         try? manager.removeItem(at: Self.pendingDeletions)
+        try? manager.removeItem(at: Self.revivedStates)
         NSLog("[sync] off and forgotten (format)")
+    }
+    /// 格式化 (12-15): a run under way told to stop at its next file and waited for, at most `seconds`; true once
+    /// none runs. (forgetAll alone let the file being copied land after the saves had been deleted, and the run's
+    /// end write its notes back.)
+    func stopAndWait(seconds: Double) async -> Bool {
+        guard running else { return true }
+        stopper.request(true)
+        NSLog("[sync] the run under way is stopped first")
+        let deadline = Date().addingTimeInterval(seconds)
+        // (12-17: asked again at every turn: a run that begins meanwhile sets the request back as it starts)
+        while running, Date() < deadline {
+            stopper.request(true)
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        if running { NSLog("[sync] the run under way did not stop within %.0f s", seconds) }
+        return !running
+    }
+    /// 12-16: no run starts while held. 从备份恢复 holds it from before its files are put back until the states put
+    /// back are noted (SystemSettingsApp's BackupPage), so that no run moves them aside again or copies another
+    /// version over them; let go, a run comes a moment later. Not held unless asked (and only in memory).
+    private(set) var held = false
+    func hold(_ on: Bool) {
+        guard on != held else { return }
+        held = on
+        NSLog("[sync] %@", on ? "held: a restore is under way" : "let go: the restore is done")
+        if !on { syncSoon("restored") }
     }
     /// A folder picked in the Files picker (security-scoped): kept as a
     /// bookmark for the next launches.
@@ -2156,6 +2391,8 @@ final class SaveSyncStop: @unchecked Sendable {
             UserDefaults.standard.set(Place.folder.rawValue, forKey: Self.placeKey)
             problem = nil
             NSLog("[sync] folder %@", url.lastPathComponent)
+            // 12-18: a run under way was for the place before: it stops at its next file (the new one's comes after it)
+            if running { stopper.request(true) }
             setEnabled(true)
         } catch {
             problem = String(localized: "记不住这个文件夹：\(error.localizedDescription)")
@@ -2168,6 +2405,8 @@ final class SaveSyncStop: @unchecked Sendable {
         UserDefaults.standard.set(place.rawValue, forKey: Self.placeKey)
         problem = nil
         NSLog("[sync] place: %@", next.rawValue)
+        // 12-18: a run under way was for the place before: it stops at its next file, and the new place's comes after it
+        if running { stopper.request(true); again = "place changed" }
         if enabled { syncNow("place changed") }
     }
     /// A game's saves kept on this device only (数据管理 › 软件 › the game).
@@ -2179,19 +2418,24 @@ final class SaveSyncStop: @unchecked Sendable {
     /// A save state the user deleted (数据管理 › 即时存档): noted, so the
     /// copies elsewhere go too at the next run (only with 存档同步
     /// on, and only a copy that is still what was deleted).
-    func noteDeleted(state url: URL) {
-        guard enabled else { return }
-        let names = [url.lastPathComponent, SaveStates.info(for: url).lastPathComponent]
-        var list = SaveSync.loadTombstones(Self.pendingDeletions)
-        for name in names {
-            let file = url.deletingLastPathComponent().appendingPathComponent(name)
-            guard let hash = SaveSync.fileHash(file) else { continue }
-            list.append(SaveSync.Tombstone(area: SaveSync.statesArea, path: name, hash: hash, deleted: Date()))
-        }
-        SaveSync.saveTombstones(list, to: Self.pendingDeletions)
-        NSLog("[sync] deletion noted: %@", url.lastPathComponent)
+    /// 12-18: deleted here, and noted by the rule its question used — `synced`: 存档同步 on (`active`), which the
+    /// question then said — checked again now; noted only once the files are gone. Throws when the state could not
+    /// be deleted: nothing noted then. (It was noted first, by `enabled`, and the files deleted after with `try?`.)
+    func deleteState(_ url: URL, synced: Bool) throws {
+        let noting = synced && active
+        try SaveSync.deleteState(url, noting: noting ? Self.pendingDeletions : nil)
+        if noting { NSLog("[sync] deletion noted: %@", url.lastPathComponent) }
     }
     static var pendingDeletions: URL { Storage.root.appendingPathComponent("save-sync-deleted.json") }
+    /// 从备份恢复 (12-15): the save states put back are no deletions any more — taken out of the deletions waiting to
+    /// go, and kept for the next run to take out of those noted there (SaveSync.sync's `revived`). Whether or not
+    /// 存档同步 is on now: turned on later, its first run would read the deletions there all the same.
+    func noteRevived(_ list: [SaveSync.Tombstone]) {
+        guard !list.isEmpty else { return }
+        SaveSync.revive(list, pending: Self.pendingDeletions, revived: Self.revivedStates)
+        NSLog("[sync] %d state file(s) put back from a backup: no deletions any more", list.count)
+    }
+    static var revivedStates: URL { Storage.root.appendingPathComponent("save-sync-revived.json") }
     /// A sync a moment from now (several reasons in a row make one).
     func syncSoon(_ reason: String, repair: Bool = false) {
         pending?.cancel()
@@ -2204,6 +2448,7 @@ final class SaveSyncStop: @unchecked Sendable {
     func repair() { syncNow("asked", repair: true) }
     func syncNow(_ reason: String, repair: Bool = false) {
         guard enabled, !running else { return }
+        guard !held else { NSLog("[sync] waits: a restore is under way (%@)", reason); return }
         guard ProAccess.isPro else { NSLog("[sync] not run (%@): Pro is not open", reason); return }
         guard !gameRunning else { NSLog("[sync] waits: a game is running (%@)", reason); return }
         // The core of a game just closed is stopped off the main thread
@@ -2244,6 +2489,7 @@ final class SaveSyncStop: @unchecked Sendable {
         let conflicts = debugFolder.map { $0.deletingLastPathComponent().appendingPathComponent("sync-test-conflicts", isDirectory: true) }
             ?? Self.conflictsFolder()
         let pendingURL = debugFolder.map { $0.deletingLastPathComponent().appendingPathComponent("sync-test-deleted.json") } ?? Self.pendingDeletions
+        let revivedURL = debugFolder.map { $0.deletingLastPathComponent().appendingPathComponent("sync-test-revived.json") } ?? Self.revivedStates
         let cloud = root.appendingPathComponent(Self.folderName, isDirectory: true)
         for oldName in Self.oldFolderNames {
             let oldCloud = root.appendingPathComponent(oldName, isDirectory: true)
@@ -2279,7 +2525,7 @@ final class SaveSyncStop: @unchecked Sendable {
             let stateNames = Set(games.filter { leftOut.contains($0.id) }.map { ($0.fileName as NSString).deletingPathExtension })
             let areas = SaveSync.areas(console: console, states: states, leftOutStates: stateNames, leftOutTitles: titles)
             let report = SaveSync.sync(areas: areas, cloud: cloud, index: indexURL, conflicts: conflicts, deletions: pendingURL,
-                                       repair: repair, shouldStop: { stop.requested }) { step in
+                                       revived: revivedURL, repair: repair, shouldStop: { stop.requested }) { step in
                 Task { @MainActor in if self.running { self.progress = step } }
             }
             if let scoped { scoped.stopAccessingSecurityScopedResource() }
@@ -2287,6 +2533,9 @@ final class SaveSyncStop: @unchecked Sendable {
                 #if os(iOS)
                 self.letGoOfBackground()
                 #endif
+                // 12-16: the notes the run is done with, taken out of their files here, where new ones are written.
+                SaveSync.dropNotes(report.deletionsDone, from: pendingURL)
+                SaveSync.dropNotes(report.revivedDone, from: revivedURL)
                 self.running = false
                 self.progress = nil
                 self.lastReport = report
@@ -2294,6 +2543,7 @@ final class SaveSyncStop: @unchecked Sendable {
                 UserDefaults.standard.set(self.lastSync, forKey: Self.lastKey)
                 if !report.errors.isEmpty { self.problem = report.errors.first }
                 NSLog("[sync] done%@: %@ (%lld bytes there)", repair ? " (repair)" : "", report.summary, report.bytes)
+                if let again = self.again { self.again = nil; self.syncSoon(again) }
             }
         }
     }

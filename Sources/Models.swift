@@ -13,6 +13,10 @@ import Combine
     @Published private(set) var importingName: String?
     @Published private(set) var importsWaiting = 0
     @Published var message: String?
+    /// The title over `message` where it is not Zero EMU's own (12-15), put back to none with it.
+    @Published var messageTitle: String?
+    /// The game imported last (12-15): the shelf brings its card to the middle.
+    @Published var lastImported: String?
     /// The import under way, to stop it (取消): the copy's task, and the
     /// coordinated read that may still be waiting for iCloud Drive.
     private var importWork: Task<GameRecord, Error>?
@@ -40,8 +44,10 @@ import Combine
             CardPrintMemory.watch()
             #endif
         }
+        // (12-18: whether the index was read: the cuts left from before are settled by it, left as they are without it.)
+        var indexRead = false
         if FileManager.default.fileExists(atPath: indexURL.path) {
-            do { games = try JSONDecoder().decode([GameRecord].self, from: Data(contentsOf: indexURL)) }
+            do { games = try JSONDecoder().decode([GameRecord].self, from: Data(contentsOf: indexURL)); indexRead = true }
             catch {
                 // 11-22: the index that cannot be read is kept beside it, under a name of its own, before anything is
                 // written there (an import would put one record over all the others).
@@ -53,7 +59,7 @@ import Combine
         }
         if !Self.finishedLeftoverCuts {
             Self.finishedLeftoverCuts = true
-            finishLeftoverCuts()
+            finishLeftoverCuts(indexRead: indexRead)
             importLeftWaiting()
         }
         refreshMetadataIfNeeded()
@@ -99,7 +105,9 @@ import Combine
         let round = importRound
         noteWaiting(source, true)
         importsWaiting += 1
-        while importing { try? await Task.sleep(for: .milliseconds(200)) }
+        // (12-18: no longer once 取消 is pressed, or once this task is cancelled — Task.sleep then throws at once,
+        // and the loop went round without letting the import under way end.)
+        while importing, round == importRound, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
         importsWaiting -= 1
         guard round == importRound else {
             // 取消 while it waited: it goes with the one under way.
@@ -107,6 +115,12 @@ import Combine
             if Self.isOwnInboxCopy(source) { try? FileManager.default.removeItem(at: source) }
             NSLog("[library] an import waiting its turn was cancelled")
             if importsWaiting == 0, !importing { flushMessages() }
+            return
+        }
+        // (12-18: its task cancelled while another import is under way: it waits no longer; a file handed over stays
+        // noted, for the next start to import it.)
+        guard !importing else {
+            NSLog("[library] an import waiting its turn stopped: its task was cancelled")
             return
         }
         importing = true
@@ -144,6 +158,9 @@ import Combine
             // once first: the same file again is said at once, before any
             // copy (or a full device's "no space" for a file that needs none).
             let known = Dictionary(grouping: games, by: \.byteCount).mapValues { Set($0.map(\.id)) }
+            // (12-18: what ROMs and Icons hold before the copy: an import that does not end in the index takes away only
+            // the copy and icon it made itself, never a file that was there before.)
+            let before = Self.libraryFiles(in: root)
             let work = Task.detached(priority: .userInitiated) {
                 try ROMImporter.copyCoordinated(source, into: root, coordinator: coordinator, known: known, progress: report)
             }
@@ -152,10 +169,7 @@ import Combine
             // 取消 as the copy came to its end: it still holds — the copy just
             // made goes again (unless the library had that file already).
             if importCancelled {
-                if !games.contains(where: { $0.id == record.id }) {
-                    try? FileManager.default.removeItem(at: root.appendingPathComponent("ROMs").appendingPathComponent(record.fileName))
-                    if let icon = record.iconFileName { try? FileManager.default.removeItem(at: root.appendingPathComponent("Icons").appendingPathComponent(icon)) }
-                }
+                if !games.contains(where: { $0.id == record.id }) { Self.removeMade(record, in: root, before: before) }
                 throw CancellationError()
             }
             NSLog("[library] copied %lld bytes in %.1f s", record.byteCount, Date().timeIntervalSince(started))
@@ -163,13 +177,22 @@ import Combine
             // still scoped), for the card's deletion to take it too.
             if !Self.isOwnInboxCopy(source), let bookmark = try? source.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) {
                 record.originBookmark = bookmark
+                // (12-15: what the file was, for the deletion to know it again.)
+                let values = try? source.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+                record.originBytes = values?.fileSize.map(Int64.init)
+                record.originModified = values?.contentModificationDate
             }
             guard !games.contains(where: { $0.id == record.id }) else { throw ImportFailure.duplicate }
             let next = [record] + games
-            try Storage.write(next, to: indexURL)
+            do { try Storage.write(next, to: indexURL) } catch {
+                // (12-18: the index not written: what this import made goes again, not left for nobody to list.)
+                Self.removeMade(record, in: root, before: before)
+                throw error
+            }
             games = next
+            lastImported = record.id
             let imported = AzaharSession.isCoreAvailable
-                ? String(localized: "已导入 \(record.title)（\(record.resolvedFormat.label)）。在游戏库里打开它即可用 Azahar 核心启动。")
+                ? String(localized: "已导入「\(record.title)」（\(record.resolvedFormat.label)）。它就在卡带架中间，点一下插进掌机，再按「开启」。")
                 : String(localized: "已导入 \(record.title)（\(record.resolvedFormat.label)）。这个构建没有附带运行核心，文件已保存到游戏库。")
             // 铁皮盒: a new game may bring something into the tin.
             let fresh = TinBoxStore.shared.count(next.count)
@@ -194,6 +217,27 @@ import Combine
         }
     }
     private var importSerial = 0
+    /// 12-18: the names in ROMs and Icons, taken before an import's copy
+    /// (nil for a folder that is there but could not be listed): removeMade.
+    nonisolated static func libraryFiles(in root: URL) -> (roms: Set<String>?, icons: Set<String>?) {
+        func names(_ folder: String) -> Set<String>? {
+            let path = root.appendingPathComponent(folder, isDirectory: true).path
+            guard FileManager.default.fileExists(atPath: path) else { return Set<String>() }
+            return (try? FileManager.default.contentsOfDirectory(atPath: path)).map { Set($0) }
+        }
+        return (roms: names("ROMs"), icons: names("Icons"))
+    }
+    /// 12-18: an import that does not end in the index (取消 at the copy's
+    /// end, the index not written): the copy and icon it made go again —
+    /// only those not there `before` it (libraryFiles); unknown: nothing goes.
+    nonisolated static func removeMade(_ record: GameRecord, in root: URL, before: (roms: Set<String>?, icons: Set<String>?)) {
+        if before.roms?.contains(record.fileName) == false {
+            try? FileManager.default.removeItem(at: root.appendingPathComponent("ROMs").appendingPathComponent(record.fileName))
+        }
+        if let icon = record.iconFileName, before.icons?.contains(icon) == false {
+            try? FileManager.default.removeItem(at: root.appendingPathComponent("Icons").appendingPathComponent(icon))
+        }
+    }
     /// 取消 on the import bar: the file under way stops (its partial copy
     /// goes), and so do the ones waiting behind it.
     func cancelImport() {
@@ -235,12 +279,15 @@ import Combine
         UserDefaults.standard.set(names, forKey: Self.waitingKey)
     }
     /// Once per process, as the library loads: what was left waiting.
+    /// 12-18: each name stays noted until its own import is done with it
+    /// (importROM takes it out then), so that FoldArc ended again on the way
+    /// loses none of those behind it; only names whose file is gone go now.
     private func importLeftWaiting() {
         let names = UserDefaults.standard.stringArray(forKey: Self.waitingKey) ?? []
         guard !names.isEmpty else { return }
-        UserDefaults.standard.removeObject(forKey: Self.waitingKey)
         let inbox = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Inbox", isDirectory: true)
         let left = names.map { inbox.appendingPathComponent($0) }.filter { FileManager.default.fileExists(atPath: $0.path) }
+        if left.isEmpty { UserDefaults.standard.removeObject(forKey: Self.waitingKey) } else { UserDefaults.standard.set(left.map(\.lastPathComponent), forKey: Self.waitingKey) }
         guard !left.isEmpty else { return }
         NSLog("[library] %d file(s) handed over before were still waiting: imported now", left.count)
         Task { @MainActor [weak self] in
@@ -316,25 +363,45 @@ import Combine
         }
     }
     /// 撤销: the game back in its place, its copy and icon where they were.
-    func undoCut(_ cut: CutGame) {
+    /// 12-18: true once the game is in the library again (or was already).
+    /// False when it is not: its copy could not be put back, or is nowhere
+    /// (the record goes back only with its copy), or the index was not
+    /// written (the copy and icon then go back to `Cut/`, as the cut left
+    /// them). The message says why; 撤销 can be tried again.
+    @discardableResult func undoCut(_ cut: CutGame) -> Bool {
         let fm = FileManager.default
         let copy = copyURL(cut.record), parked = cutFolder.appendingPathComponent(cut.record.fileName)
         // Imported again meanwhile: that one stays, the parked copy goes.
-        guard !games.contains(where: { $0.id == cut.record.id }) else { finishCut(cut); return }
+        guard !games.contains(where: { $0.id == cut.record.id }) else { finishCut(cut); return true }
+        var movedCopy = false
         if fm.fileExists(atPath: parked.path) {
-            do { try fm.moveItem(at: parked, to: copy) } catch {
+            do { try fm.moveItem(at: parked, to: copy); movedCopy = true } catch {
                 message = String(localized: "撤销时遇到问题：\(error.localizedDescription)")
-                return
+                return false
             }
         }
-        if let icon = cut.record.iconFileName { try? fm.moveItem(at: cutFolder.appendingPathComponent("icon-" + icon), to: iconURL(icon)) }
+        guard fm.fileExists(atPath: copy.path) else {
+            message = String(localized: "撤销时遇到问题：\(CocoaError(.fileNoSuchFile).localizedDescription)")
+            return false
+        }
+        var movedIcon = false
+        if let icon = cut.record.iconFileName {
+            movedIcon = (try? fm.moveItem(at: cutFolder.appendingPathComponent("icon-" + icon), to: iconURL(icon))) != nil
+        }
         var next = games
         next.insert(cut.record, at: min(cut.position, next.count))
         do {
             try Storage.write(next, to: indexURL)
             games = next
             NSLog("[library] cut undone")
-        } catch { message = String(localized: "撤销时遇到问题：\(error.localizedDescription)") }
+            return true
+        } catch {
+            // (12-18: the copy and icon back where the cut had put them: the cut stands as it was, 撤销 still offered.)
+            if movedCopy { try? fm.moveItem(at: copy, to: parked) }
+            if movedIcon, let icon = cut.record.iconFileName { try? fm.moveItem(at: iconURL(icon), to: cutFolder.appendingPathComponent("icon-" + icon)) }
+            message = String(localized: "撤销时遇到问题：\(error.localizedDescription)")
+            return false
+        }
     }
     /// The cut stands: the parked copy and icon go, and the suspended
     /// session (as 移除 drops it), unless the game is back in the library.
@@ -355,50 +422,122 @@ import Combine
             // also at the moment FoldArc left the screen or a game started.
             // Given a little time to finish if FoldArc goes to the background.
             let title = cut.record.title
+            let bytes = cut.record.originBytes, modified = cut.record.originModified
             #if os(iOS)
             let background = UIApplication.shared.beginBackgroundTask(withName: "FoldArc.delete-original")
             #endif
-            Task.detached(priority: .utility) {
-                LibraryModel.deleteOriginal(bookmark, of: title)
-                #if os(iOS)
-                await MainActor.run { UIApplication.shared.endBackgroundTask(background) }
-                #endif
+            Task.detached(priority: .utility) { [self] in
+                let outcome = LibraryModel.deleteOriginal(bookmark, of: title, bytes: bytes, modified: modified)
+                await MainActor.run {
+                    // (12-16: where the original stays, the library says so)
+                    self.originalStays(outcome, of: title)
+                    #if os(iOS)
+                    UIApplication.shared.endBackgroundTask(background)
+                    #endif
+                }
             }
         }
     }
+    /// 12-16: what became of the original (deleteOriginal), for the library to say where it stays after the cut's
+    /// bar said it went with the game.
+    /// (12-18: `unverified`: no size and date noted at its import, so the
+    /// file there cannot be told from another put in its place: it stays.)
+    enum OriginalOutcome: Equatable, Sendable { case deleted, notThere, changed, unverified, failed(String) }
+    /// 12-18: whether deleting the card takes the file it was imported from
+    /// (and the cut's bar says so): only a record with that file's bookmark,
+    /// size and date — deleteOriginal keeps any other's.
+    nonisolated static func takesOriginal(_ record: GameRecord) -> Bool {
+        record.originBookmark != nil && record.originBytes != nil && record.originModified != nil
+    }
     /// The imported file in Files deleted by its bookmark, under file
-    /// coordination (it may be in iCloud Drive). Logged either way.
-    nonisolated static func deleteOriginal(_ bookmark: Data, of title: String) {
+    /// coordination (it may be in iCloud Drive). Logged either way (12-16:
+    /// and what became of it returned).
+    /// 12-15: only while it is still the file imported — its size and its
+    /// date as they were then (12-18: without both, as records from before
+    /// have, it stays: nothing tells it from another file put in its place).
+    /// Another file where it was (that one moved or deleted, another put in
+    /// its place, or it was changed since) stays.
+    @discardableResult nonisolated static func deleteOriginal(_ bookmark: Data, of title: String, bytes: Int64?, modified: Date?) -> OriginalOutcome {
+        guard let bytes, let modified else {
+            NSLog("[library] the original of %@ has no size and date from its import: left", title); return .unverified
+        }
         var stale = false
         guard let url = try? URL(resolvingBookmarkData: bookmark, options: [], relativeTo: nil, bookmarkDataIsStale: &stale) else {
-            NSLog("[library] the original of %@ is not where it was: nothing to delete", title); return
+            NSLog("[library] the original of %@ is not where it was: nothing to delete", title); return .notThere
         }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         var coordinationError: NSError?
         var failure: Error?
+        var other = false
         NSFileCoordinator().coordinate(writingItemAt: url, options: .forDeleting, error: &coordinationError) { target in
+            let now = try? target.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+            let sameSize = now?.fileSize.map(Int64.init) == bytes
+            // (Two seconds: the clock of a drive formatted for other systems.)
+            let sameDate = now?.contentModificationDate.map { abs($0.timeIntervalSince(modified)) <= 2 } ?? false
+            guard sameSize, sameDate else { other = true; return }
             do { try FileManager.default.removeItem(at: target) } catch { failure = error }
         }
-        if let problem = failure ?? coordinationError {
+        if other {
+            NSLog("[library] the file where the original of %@ was is not the one imported (size or date): left", title)
+            return .changed
+        } else if let problem = failure ?? coordinationError {
             NSLog("[library] the original of %@ could not be deleted: %@", title, problem.localizedDescription)
+            return .failed(problem.localizedDescription)
         } else {
             NSLog("[library] the original of %@ deleted from Files (.%@)", title, url.pathExtension.lowercased())
+            return .deleted
         }
+    }
+    /// 12-16: the original left in Files after the cut's bar said it went with the game: said in the library (its
+    /// messages wait while a game or a sheet is up).
+    private func originalStays(_ outcome: OriginalOutcome, of title: String) {
+        let text: String
+        switch outcome {
+        case .changed: text = String(localized: "「\(title)」的原文件没有删：它跟导入时不一样了，还留在「文件」里。")
+        case .failed(let why): text = String(localized: "「\(title)」的原文件没能删掉，还留在「文件」里：\(why)")
+        case .deleted, .notThere, .unverified: return
+        }
+        if let earlier = message, !earlier.isEmpty { message = earlier + "\n\n" + text } else { message = text }
     }
     /// Cuts FoldArc ended before they were finished (within 撤销's few
     /// seconds): finished now, once per process, as the library loads.
-    private func finishLeftoverCuts() {
-        let fm = FileManager.default
-        let names = (try? fm.contentsOfDirectory(atPath: cutFolder.path)) ?? []
-        guard !names.isEmpty else { return }
-        for name in names {
-            if !name.hasPrefix("icon-"), !games.contains(where: { $0.fileName == name }) {
-                SaveStates.removeResume(for: root.appendingPathComponent("ROMs").appendingPathComponent(name))
-            }
-            try? fm.removeItem(at: cutFolder.appendingPathComponent(name))
+    /// 12-18: by what the index says (settleLeftoverCuts): one the app ended
+    /// before the index was written goes back; nothing goes while the index
+    /// could not be read.
+    private func finishLeftoverCuts(indexRead: Bool) {
+        let done = Self.settleLeftoverCuts(in: root, games: indexRead ? games : nil)
+        for name in done.finished where !name.hasPrefix("icon-") {
+            SaveStates.removeResume(for: root.appendingPathComponent("ROMs").appendingPathComponent(name))
         }
-        NSLog("[library] finished %d file(s) of cuts left from before", names.count)
+        guard !(done.putBack.isEmpty && done.finished.isEmpty && done.kept.isEmpty) else { return }
+        NSLog("[library] cuts left from before: %d file(s) put back, %d finished, %d left as they are", done.putBack.count, done.finished.count, done.kept.count)
+    }
+    /// 12-18: the files cuts left in `Cut/` (a game's copy, and its icon as
+    /// "icon-" + its name), each by the index (`games`; nil: not read). Still
+    /// listed and missing where it belongs (the app ended between the move
+    /// and the index): put back. No longer listed: finished (deleted; the
+    /// caller drops the copy's 继续上次). The index not read, or the file in
+    /// both places: left as it is — and so is one that cannot be moved or
+    /// deleted. Returns the names by what became of them.
+    nonisolated static func settleLeftoverCuts(in root: URL, games: [GameRecord]?) -> (putBack: [String], finished: [String], kept: [String]) {
+        let fm = FileManager.default
+        let cut = root.appendingPathComponent("Cut", isDirectory: true)
+        var putBack: [String] = [], finished: [String] = [], kept: [String] = []
+        for name in (try? fm.contentsOfDirectory(atPath: cut.path)) ?? [] {
+            let parked = cut.appendingPathComponent(name)
+            let icon: String? = name.hasPrefix("icon-") ? String(name.dropFirst("icon-".count)) : nil
+            let home = icon.map { root.appendingPathComponent("Icons").appendingPathComponent($0) } ?? root.appendingPathComponent("ROMs").appendingPathComponent(name)
+            let listed: Bool? = games.map { list in list.contains { icon == nil ? $0.fileName == name : $0.iconFileName == icon } }
+            if listed == nil || fm.fileExists(atPath: home.path) {
+                kept.append(name)
+            } else if listed == true {
+                if (try? fm.moveItem(at: parked, to: home)) != nil { putBack.append(name) } else { kept.append(name) }
+            } else {
+                if (try? fm.removeItem(at: parked)) != nil { finished.append(name) } else { kept.append(name) }
+            }
+        }
+        return (putBack: putBack, finished: finished, kept: kept)
     }
 }
 
@@ -871,7 +1010,7 @@ enum CoreProblem {
             case 10: return String(localized: "游戏还没有运行。")
             case 11: return String(localized: "游戏还没准备好，暂时没有可保存的进度（刚开始时会这样，稍等一下再试）。")
             case 12: return String(localized: "核心没能把进度存下来。")
-            case 13, 14: return String(localized: "这份进度读不进去：可能来自别的游戏，或者另一个版本的核心。")
+            case 13, 14: return String(localized: "这份进度读不进去：可能来自别的游戏，或者另一个版本的 Zero EMU。")
             case 20...29: return String(localized: "图形渲染没能启动。")
             default: return String(localized: "核心出了问题（代码 \(error.code)）。")
             }
@@ -929,11 +1068,17 @@ extension TinThing {
         case .playthings: return String(localized: "作业本、墨水、毽子、纸风车和铁皮青蛙")
         }
     }
-    /// The message when `things` came with the `games`-th game (nil: nothing came).
+    /// The message when `things` came with the `games`-th game (nil: nothing came): in the words of the box the look
+    /// shows, and with that box's things (BoxKind.arrivalLine), where the app runs; the unit checks build this file
+    /// without the boxes, for the Mac.
     static func arrivalLine(_ things: [TinThing], games: Int) -> String? {
+        #if canImport(UIKit)
+        return BoxKind.shown.arrivalLine(things, games: games)
+        #else
         guard !things.isEmpty else { return nil }
         let list = things.map(\.arrival).joined(separator: String(localized: "、"))
         return String(localized: "卡带架上有 \(games) 张游戏了：铅笔盒里多了\(list)。点游戏库角落的铅笔盒看。")
+        #endif
     }
 }
 

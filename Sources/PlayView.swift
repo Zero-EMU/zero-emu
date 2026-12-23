@@ -245,14 +245,19 @@ struct PlayView: View {
     /// whole folding console on the display then, as before.
     /// On an iPad (PadLayoutGate), in any window: the iPad's console where the
     /// window has the room (PadPlayLayout), else the phone's where it fits,
-    /// else the controller's — never the folding console's two halves round
-    /// a fold it has not (nor 经典, which is that console; it is not offered
-    /// there).
+    /// else the controller's — unless 经典 or 整台 is the look chosen there
+    /// (12-10): upright, the folding console as it is drawn then
+    /// (PadDrawnConsole); on its side the iPad's console across, until
+    /// 手柄模式 takes over.
     private var phoneConsole: Bool {
         guard deviceLidClosed == nil else { return false }
-        if PadLayoutGate.allowed { return true }
+        // (整台 only where the window has the room for the console whole: PadWholeConsole.fits.)
+        if PadLayoutGate.allowed { return windowWide || padLook == .large || (padLook == .whole && !PadWholeConsole.fits(padRoom)) }
         return windowPhone && phoneLook != PhoneHandheldLook.classic.rawValue
     }
+    /// 掌机模式's look on an iPad (12-10): its own console, or the folding
+    /// console as drawn — over the window (经典) or whole in it (整台).
+    private var padLook: PhoneHandheldLook { PhoneHandheldLook(rawValue: phoneLook) ?? .large }
     @AppStorage(PhoneHandheldLook.defaultsKey) private var phoneLook = PhoneHandheldLook.large.rawValue
     /// 12-02 放大, kept for each way of holding (BigScreens): off — the
     /// console as it is drawn — until its key is pressed; the Duo held as a
@@ -321,12 +326,17 @@ struct PlayView: View {
         // way, or the phone's in a narrow window — what each reports.)
         if PadLayoutGate.allowed {
             let shown = layer
-            let screens = shown == Layer.none || (layerInScreens && shown != Layer.program(ConsoleApp.tinBox))
+            let screens = shown == Layer.none || (layerInScreens && !Self.coversDisplay(shown))
             return (padConsoleShown || screensArePhoneConsole) && !lidClosed && screens
         }
         guard phoneConsoleUp, !lidClosed, !windowWide else { return false }
         let shown = layer
-        return shown == Layer.none || (layerInScreens && shown != Layer.program(ConsoleApp.tinBox))
+        return shown == Layer.none || (layerInScreens && !Self.coversDisplay(shown))
+    }
+    /// The layer is a program that opens over the whole display wherever it runs (铅笔盒; on an iPad 画框).
+    private static func coversDisplay(_ layer: Layer) -> Bool {
+        if case .program(let app) = layer { return app.coversDisplay }
+        return false
     }
     /// Whether the layer open now is drawn in the console's screens: the
     /// menu by its own, lower threshold, a page or a program by the
@@ -702,12 +712,12 @@ struct PlayView: View {
         // being turned. Its buttons settle it; the write-back SwiftUI makes
         // while dismissing (inside a view update) must not publish anything.
         .alert("没能继续上次的进度", isPresented: Binding(get: { resumeProblem != nil && onScreen }, set: { _ in })) {
-            Button("从头开始") { startOverAfterResumeProblem() }
+            Button("重新开始") { startOverAfterResumeProblem() }
             // (Nothing to take away: the state that could not be read is
             // already aside or gone — PS-19.)
             Button("返回游戏库") { resumeProblem = nil; close() }
         } message: {
-            Text((resumeProblem ?? "") + String(localized: "\n游戏会从头开始。"))
+            Text((resumeProblem ?? "") + String(localized: "\n游戏自己的存档和即时存档都不受影响。"))
         }
         // The software cannot go on (a CPU exception, missing system files,
         // the software ending itself): say so instead of a stopped picture.
@@ -828,6 +838,11 @@ struct PlayView: View {
                 session.listenMic("software", session.core != nil && !session.paused && azahar.micListening)
                 // H-4: one more second of the game running (keepsEarlierResume).
                 if session.core != nil, !session.paused { statusClock.played += 1 }
+                // 12-16: the game up, and run a while since: its start let go of.
+                if let up = statusClock.playedWhenUp, !statusClock.startLetGo, statusClock.played - up >= Self.startSettles, let game, !coverOnly {
+                    statusClock.startLetGo = true
+                    LaunchPlan.startEnded(game)
+                }
             }
             if azahar.framesPerSecond <= 0 { statusClock.wroteRate = false }
             if session.core != nil, !session.paused,
@@ -963,7 +978,14 @@ struct PlayView: View {
         .onReceive(azahar.$top) { image in
             guard image != nil, framesShown < 8 else { return }
             framesShown += 1
-            if framesShown == 8 { announceIfReady() }
+            if framesShown == 8 {
+                announceIfReady()
+                // 12-16: the start is let go of (LaunchPlan.startEnded) once the game has run a while from here
+                // (startSettles seconds of play), or FoldArc is left, or this play view goes, the usual way — not at
+                // once: a start that ends FoldArc a moment after its first frames is not made again by itself at
+                // every launch either.
+                statusClock.playedWhenUp = statusClock.played
+            }
         }
         .onChange(of: resumeProblem) { _, _ in announceIfReady() }
         // 相机 runs only while the console is open, on screen and FoldArc in
@@ -987,6 +1009,8 @@ struct PlayView: View {
             // PS-04: the core's start goes with the play view (继续上次 is
             // left as it is, the shared host to the next game).
             bootTask?.cancel()
+            // 12-16: the game was up, and its play view goes the usual way: its start is let go of.
+            if let game, !coverOnly, startCanBeLetGo { LaunchPlan.startEnded(game) }
             // PS-08: 撤销's time is over with the software.
             endUndo()
             // PS-13: the last play view to go puts back what is the whole app's.
@@ -1034,6 +1058,18 @@ struct PlayView: View {
             // A real background transition remains paused on return. A brief
             // inactive interval while displays switch does not cancel lid wake.
             if phase == .background { session.setPaused(true); resumeAfterMenu = false }
+            // 12-16: FoldArc left with the game up: its start is let go of (the system may end FoldArc in the
+            // background; 继续上次 is for the next launch then). 12-18: back in front before its game had run
+            // startSettles seconds, the start is noted again — a game that ends FoldArc in the rest of that time is
+            // not started again by itself at the next launch. (The play view going the usual way lets go as before.)
+            if phase == .background, let game, !coverOnly, startCanBeLetGo {
+                let noted = LaunchPlan.startEnded(game)
+                if noted, !statusClock.startLetGo { startLetGoAway = true }
+            }
+            if phase == .active, startLetGoAway {
+                startLetGoAway = false
+                if let game, !coverOnly, !statusClock.startLetGo { LaunchPlan.startBegan(game) }
+            }
             // (相机 asleep at once then — a video ended and kept in the time
             // the system gives — also when a brief sleep asked for a moment
             // ago, the window between the Duo's displays, still waits.)
@@ -1195,23 +1231,30 @@ struct PlayView: View {
     private static func undoURL(for game: URL, _ kind: String) -> URL {
         SaveStates.folder.appendingPathComponent(SaveStates.base(game) + ".\(kind).undo")
     }
-    /// PS-19: a resume state that could not be read: one another core
-    /// version saved (`refused`) moved aside under a name of its own, the
-    /// rest removed. Either way 继续上次 is not offered for it again.
-    private static func setResumeAside(for game: URL, refused: Bool) {
+    /// PS-19: a resume state that could not be read, by what it is (12-18: SaveStates.LoadFailure): one another
+    /// core version saved moved aside under a name of its own (SaveStates.keepAside: in the place of one kept
+    /// before, which is not removed first); a damaged one removed; one gone meanwhile left be. One that could not be
+    /// opened just now — or could not be moved aside — stays as it is, still 继续上次: a failure that may pass never
+    /// takes the one copy of where the game was left. True: it is out of 继续上次's way.
+    private static func setResumeAside(for game: URL, failure: SaveStates.LoadFailure) -> Bool {
         let resume = SaveStates.resume(for: game)
-        if refused {
-            let kept = resume.appendingPathExtension("kept")
-            let fm = FileManager.default
-            try? fm.removeItem(at: kept)
-            try? fm.removeItem(at: SaveStates.info(for: kept))
-            if (try? fm.moveItem(at: resume, to: kept)) != nil {
-                try? fm.moveItem(at: SaveStates.info(for: resume), to: SaveStates.info(for: kept))
+        switch failure {
+        case .otherVersion:
+            if SaveStates.keepAside(resume) {
                 NSLog("[play] a resume state from another core version kept aside")
-                return
+                return true
             }
+            NSLog("[play] a resume state from another core version could not be kept aside: left as it is")
+            return false
+        case .damaged:
+            SaveStates.removeResume(for: game)
+            return true
+        case .missing:
+            return true
+        case .unreadable:
+            NSLog("[play] a resume state that could not be read just now: left as it is")
+            return false
         }
-        SaveStates.removeResume(for: game)
     }
     private static func removeUndoFiles(for game: URL) {
         for kind in ["save", "load"] {
@@ -1298,15 +1341,20 @@ struct PlayView: View {
     /// 关闭软件 asks first over HOME, as HOME's own does (the demo goes back
     /// to the library, as its 返回游戏库). Nothing over a program or a page.
     private func padMenu(_ command: PadMenu) {
-        guard app == nil, !coverOnly, !asleep, !poweringOff, onScreen else { return }
+        // (12-16: HOME also where a built-in program's play view is up, as the console's own HOME key there — 画框
+        // opened from the console's menu covers that key; the other commands only over software)
+        guard !coverOnly, !asleep, !poweringOff, onScreen else { return }
         if command == .home { toggleHome(); return }
+        guard app == nil else { return }
         guard layer == Layer.none || layer == Layer.menu else { return }
         if command == .close, game == nil { resumeAfterMenu = false; closeHome(); closeSoftware(); return }
         if layer == Layer.none { openHome() }
         switch command {
         case .save: useShortcut(.save)
         case .load: useShortcut(.load)
-        default: confirmingClose = true
+        // (12-16: the menu's own question, as its 关闭软件 asks it; `confirmingClose` is the question of HOME's pages,
+        // drawn only once a page was open)
+        default: menuRequest(.item(.card, .closeGame))
         }
     }
     /// PS-13: this play view's reason to keep the iPhone awake (another one
@@ -1342,13 +1390,41 @@ struct PlayView: View {
         #if os(iOS)
         let task = UIApplication.shared.beginBackgroundTask(withName: "FoldArc.resume-state")
         #endif
+        // (12-17) 继续上次 is still an earlier session's as this one is written over it.
+        let earlierThere = !ownsResume && FileManager.default.fileExists(atPath: SaveStates.resume(for: game).path)
         azahar.saveState(to: SaveStates.resume(for: game)) { result in
-            if case .success = result { ownsResume = true }
+            if case .success = result {
+                ownsResume = true
+                // 关闭软件's question asked before this said the earlier 继续上次 stays; it is this session's now
+                // and goes with it: the menu's question is asked again, in the words as they stand. (HOME's pages
+                // read theirs afresh at each drawing.)
+                if earlierThere, showingHome, homeProgram.dialog?.confirm == String(localized: "关闭软件") {
+                    NSLog("[play] 继续上次 written over under 关闭软件's question: asked again")
+                    menuRequest(.item(.card, .closeGame))
+                }
+            }
             #if os(iOS)
             UIApplication.shared.endBackgroundTask(task)
             #endif
         }
     }
+    /// 12-16: how long a game runs after its first frames before its start is let go of (LaunchPlan.startEnded):
+    /// seconds of play.
+    private static let startSettles = 15
+    /// Whether a start can be let go of as its play view goes the usual way, or as FoldArc is left (12-17): its
+    /// game was up (its eighth frame came) — or its core came up, nothing went wrong, and the game has not run at
+    /// all yet (asleep under the shut lid, or under HOME from the moment it came): nothing was tried that could
+    /// end FoldArc. A start whose core failed, whose software stopped, or that ran and showed nothing stays noted;
+    /// so does one whose 继续上次 could not be read and was left as it is (12-18), until its game has come up.
+    private var startCanBeLetGo: Bool {
+        if framesShown >= 8 { return true }
+        return session.core != nil && azahar.softwareStop == nil && statusClock.played == 0 && !resumeKeptUnread
+    }
+    /// 12-18: the 继续上次 this start tried could not be read and is left as it is (SaveStates.LoadFailure).
+    @ViewState private var resumeKeptUnread = false
+    /// 12-18: FoldArc was left before the game had run startSettles seconds, and its start was let go of then: it is
+    /// noted again if FoldArc comes back to it (the scene phase's change, above).
+    @ViewState private var startLetGoAway = false
     /// H-4: how long a fresh start leaves an earlier session's 继续上次
     /// alone: this many seconds of its game running.
     private static let earlierResumeGrace: Int = {
@@ -1373,6 +1449,25 @@ struct PlayView: View {
     private var keepsEarlierResume: Bool {
         guard let game, !ownsResume, statusClock.played < Self.earlierResumeGrace else { return false }
         return FileManager.default.fileExists(atPath: SaveStates.resume(for: game).path)
+    }
+    /// 关闭软件's question as things stand for this game (12-15): whether 继续上次 goes with the session (it was
+    /// resumed from it, or saved its own), stays as an earlier session left it, or there is none; what is kept
+    /// whatever is chosen; and that POWER keeps the session instead, where it does (not in a fresh start's first
+    /// minute, H-4).
+    private var closeQuestionText: String {
+        guard let game else { return String(localized: "未保存的进度会丢失。关闭后回到游戏库。") }
+        let resumeThere = FileManager.default.fileExists(atPath: SaveStates.resume(for: game).path)
+        var lines: [String] = []
+        if resumeThere, ownsResume {
+            lines.append(String(localized: "这一局不会保存，「继续上次」也会一起清掉。"))
+        } else if resumeThere {
+            lines.append(String(localized: "这一局不会保存；之前的「继续上次」还留着。"))
+        } else {
+            lines.append(String(localized: "这一局不会保存。"))
+        }
+        lines.append(String(localized: "游戏自己的存档和即时存档都还在。"))
+        if !keepsEarlierResume { lines.append(String(localized: "想留着这一局，先取消，再按 POWER。")) }
+        return lines.joined(separator: "\n")
     }
     /// PS-11: the inactive phase is the display switch's, not FoldArc being
     /// left: while the window moves between the Duo's displays, or in the
@@ -1400,16 +1495,33 @@ struct PlayView: View {
         bootTask = Task { @MainActor in
             // 11-22: 存档同步 copying saves as the game starts stops at its next file (gameRunning, set as the play
             // view comes); the game waits for that — a moment — so it never starts on a save being replaced.
+            // (12-17: and for 从备份恢复 while it puts saves back, SaveSyncModel.held, longer: a minute at most)
             var waited = 0
-            while SaveSyncModel.shared.running, waited < 100, !Task.isCancelled {
+            while (SaveSyncModel.shared.running && waited < 100) || (SaveSyncModel.shared.held && waited < 600), !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(100))
                 waited += 1
+            }
+            // 12-18: 从备份恢复 still putting saves back after its minute: the game is not started beside it (a restore
+            // heeds no stop: it went on writing the saves the game had just read) — said, with the way back, as a start
+            // that failed. (A sync run told to stop stops before its next file operation.)
+            if !Task.isCancelled, SaveSyncModel.shared.held {
+                NSLog("[play] a restore is still putting saves back after the wait: the game is not started")
+                let problem = String(localized: "存档同步正在拷贝文件，没能停下来。过一会儿再试。")
+                session.coreWait = .failed
+                session.status = problem
+                bootProblem = problem
+                return
             }
             // One start at a time on the shared host (a play view gone may
             // still be finishing its own).
             guard await CoreStartGate.enter() else { return }
             defer { CoreStartGate.leave() }
             guard !Task.isCancelled else { return }
+            // 12-15: noted until the game is up (12-16: and has run a while, or is left the usual way; or a 继续上次
+            // that could not be read): one that never gets there is not started again by itself at the next launch.
+            // Called off on the way: forgotten.
+            LaunchPlan.startBegan(game)
+            defer { if Task.isCancelled { LaunchPlan.startEnded(game) } }
             do {
                 try await azahar.load(game: game)
                 guard !Task.isCancelled else { return }
@@ -1433,18 +1545,27 @@ struct PlayView: View {
                         ownsResume = true
                         resumed = String(localized: "已从上次离开的地方继续")
                     case .failure(let error):
-                        resumed = String(localized: "上次的进度没能恢复：\(Self.resumeProblemText(error))")
                         // PS-19: a state another core version saved is not
                         // thrown away: kept aside (no longer offered as
                         // 继续上次) for a version that can read it. A damaged
-                        // one goes, as before: it never reads.
-                        Self.setResumeAside(for: game, refused: (error as NSError).domain == "FoldArc.Azahar")
+                        // one goes, as before: it never reads. (12-18) One that
+                        // could not be opened just now stays, and is said to.
+                        let kind = SaveStates.loadFailure(error)
+                        let aside = Self.setResumeAside(for: game, failure: kind)
+                        let problem = kind == .unreadable
+                            ? String(localized: "这次没能读出保存的进度，它还留着。返回游戏库后再按「继续上次」可以再试。")
+                            : Self.resumeProblemText(error)
+                        resumed = String(localized: "上次的进度没能恢复：\(problem)")
                         // Ask first; the game stays at its start until then.
                         // (A state that fails is rejected before it changes
                         // the emulation: by its JSON, Azahar's header check or
                         // decompression; the game is the fresh one.)
-                        resumeProblem = Self.resumeProblemText(error)
+                        resumeProblem = problem
                         session.setPaused(true)
+                        // (The core is up; what failed was the state, set aside.) 12-18: a state left as it is keeps
+                        // this start noted until the game has come up (startCanBeLetGo): the next launch does not try
+                        // it again by itself — the library says so, and the card offers 继续上次.
+                        if aside { LaunchPlan.startEnded(game) } else { resumeKeptUnread = true }
                     }
                 }
                 session.core = azahar
@@ -1790,7 +1911,7 @@ struct PlayView: View {
             resumeFromHome()
         case .item(.card, .closeGame):
             homeProgram.dialogOverDisplay = !bigHomeUp && lowerScreenWidth < HomeMenuModel.minimumQuestionWidth
-            homeProgram.ask(ConsoleHomeDialog(title: String(localized: "关闭软件？"), message: String(localized: "未保存的进度会丢失。关闭后回到游戏库。"), confirm: String(localized: "关闭软件")) { closeFromMenu() })
+            homeProgram.ask(ConsoleHomeDialog(title: String(localized: "关闭软件？"), message: closeQuestionText, confirm: String(localized: "关闭软件")) { closeFromMenu() })
         case .item(.card, .closeDemo):
             closeFromMenu()
         case .item(.card, _), .setup:
@@ -1939,7 +2060,7 @@ struct PlayView: View {
     /// The suspended software, as the menu's first tile shows it.
     private var suspendedCard: GameCardInfo {
         if game == nil { return GameCardInfo(title: "Orbit Garden", subtitle: String(localized: "原创演示 · 内置"), icon: nil, isDemo: true, id: LaunchPlan.demoCardID) }
-        return GameCardInfo(title: runningTitle, subtitle: gameInfo?.preferredTitle?.publisher ?? String(localized: "3DS 软件"),
+        return GameCardInfo(title: runningTitle, subtitle: gameInfo?.preferredTitle?.publisher ?? String(localized: "掌机软件"),
                             icon: gameInfo?.largeIconImage(), isDemo: false, id: suspendedRecord?.id ?? "")
     }
     /// The small icons along the top of the menu while software is
@@ -1964,11 +2085,12 @@ struct PlayView: View {
     }
     /// A page or a program over the whole display: not over the camera's
     /// deck or tent, nor under 放大's HOME; 铅笔盒 always (it opens over the
-    /// whole display, its hinge on a Duo's fold).
+    /// whole display, its hinge on a Duo's fold), and on an iPad 画框 (the
+    /// whole window is the frame).
     private var fullScreenLayerUp: Bool {
         guard layer != .none, !coverOnly, cameraDeck == .screens, !frameStands, !bigHomeUp else { return false }
         guard !showsCover || playsOnCover else { return false }
-        return !layerInScreens || layer == .program(.tinBox)
+        return !layerInScreens || Self.coversDisplay(layer)
     }
     /// The game on the cover, full screen, or 放大 (12-02). (On the cover a
     /// controller connected has its own layout: no 放大 there.)
@@ -2028,8 +2150,23 @@ struct PlayView: View {
         guard let snapshot, snapshot.fromDevice, snapshot.division.width > snapshot.division.height else { return nil }
         return snapshot.division
     }
-    /// The folding console as it is drawn (DuoConsoleView).
-    private func duoConsole(snapshot: FoldRegionSnapshot?, insets: ViewportInsets?) -> some View {
+    /// The folding console as it is drawn (DuoConsoleView). On an iPad
+    /// (12-10) 掌机模式 · 经典 has it over the window; · 整台 draws the
+    /// console whole in the middle of it (HardwareConsole, as 桌面模式's,
+    /// L ZL ZR R on its hinge), where PadDrawnConsole puts it.
+    @ViewBuilder private func duoConsole(snapshot: FoldRegionSnapshot?, insets: ViewportInsets?) -> some View {
+        if PadLayoutGate.allowed {
+            PadDrawnConsole(whole: padLook == .whole) { frameInsets in
+                drawnConsole(snapshot: nil, insets: frameInsets)
+            } wholeConsole: {
+                HardwareConsole(session: session, finish: finish.innerShell, outer: finish, brightness: shownBrightness, haptics: haptics,
+                                showHome: toggleHome, showHelp: openHelp, showPower: openPower, wholeArt: true, shoulders: session.press)
+            }
+        } else {
+            drawnConsole(snapshot: snapshot, insets: insets)
+        }
+    }
+    private func drawnConsole(snapshot: FoldRegionSnapshot?, insets: ViewportInsets?) -> some View {
         // Round 31: a two-tone finish's faces are its inner colour, the
         // hinge and the rim its outer one (as on the console in the library).
         DuoConsoleView(session: session, finish: finish.innerShell, outer: finish, brightness: shownBrightness, haptics: haptics,
@@ -2055,7 +2192,8 @@ struct PlayView: View {
         switch layer {
         case .program(.camera), .program(.album): CameraFullScreen(model: camera)
         case .program(.notes): GameNotesFullScreen(model: notes)
-        case .program(.tinBox): PencilBoxOpen(model: apps.model)
+        case .program(.tinBox): BoxOpen(model: apps.model, toLibrary: app == ConsoleApp.tinBox)
+        case .program(.pictureFrame) where PadLayoutGate.allowed: PadPictureFrame(model: apps.model)
         case .program: ConsoleAppFullScreen(model: apps.model, ctx: appContext)
         case .menu: ConsoleHomeProgramFullScreen(model: homeProgram, suspendedTop: suspendedTop)
         case .page: fullScreenHome
@@ -2123,6 +2261,9 @@ struct PlayView: View {
         // back to the library, where 继续上次 is still that one.
         if keepsEarlierResume {
             NSLog("[play] POWER: an earlier 继续上次 kept, %d s into a fresh start; back to the library", statusClock.played)
+            // (12-15: not left to be found out at the next 继续上次.)
+            PlayLeaveNote.set(title: String(localized: "这一局没有保存"),
+                              text: String(localized: "刚「重新开始」不到一分钟就按了 POWER，这一局没有留给「继续上次」；「继续上次」还是之前那一份。"))
             leaveAfterPower()
             return
         }
@@ -2235,18 +2376,28 @@ struct PlayView: View {
                     // M-3: the progress as it is could not be kept first (the
                     // iPhone's storage full, as a rule; before, 读取进度 then
                     // read nothing — with no room left neither saving nor
-                    // reading worked). Read all the same, as 读取进度 did
-                    // before there was a 撤销, and say that this once it
-                    // cannot be undone, and why.
+                    // reading worked). 12-15: asked before reading, not told
+                    // after: 仍然读取 reads, as 读取进度 did before there was
+                    // a 撤销; 取消 leaves the game where it is. (The menu gone
+                    // meanwhile: nothing is read, and the status says why.)
                     let why = CoreProblem.text(error)
-                    NSLog("[play] 读取进度: nothing kept for 撤销 (%@); read without it", error.localizedDescription)
+                    NSLog("[play] 读取进度: nothing kept for 撤销 (%@); asked before reading", error.localizedDescription)
                     // (What the keeping left of itself, if anything.)
                     try? FileManager.default.removeItem(at: kept)
                     try? FileManager.default.removeItem(at: SaveStates.info(for: kept))
-                    session.restore { read in
-                        guard read else { return }
-                        session.status = String(localized: "已读取存档位 \(slot)（这次不能撤销：\(why)）")
-                    }
+                    // (12-16: said before asking: 取消, or the question put away any other way, leaves the line saying
+                    // so, not 正在读取…; 仍然读取 says what it read)
+                    session.status = String(localized: "没有读取：读取前没能先把现在的进度留一份（\(why)）")
+                    guard showingHome else { return }
+                    homeProgram.dialogOverDisplay = !bigHomeUp && lowerScreenWidth < HomeMenuModel.minimumQuestionWidth
+                    homeProgram.ask(ConsoleHomeDialog(title: String(localized: "这次读取不能撤销"),
+                                                      message: String(localized: "读取前没能先把现在的进度留一份（\(why)）。读取存档位 \(slot) 以后，这一局没存下的进度就没了。"),
+                                                      confirm: String(localized: "仍然读取")) {
+                        session.restore { read in
+                            guard read else { return }
+                            session.status = String(localized: "已读取存档位 \(slot)（这次不能撤销：\(why)）")
+                        }
+                    })
                 }
             }
         }
@@ -2333,7 +2484,8 @@ struct PlayView: View {
             save: { session.save() },
             restore: { session.restore() },
             closeLid: { previewClosed = true },
-            testHaptic: { ConsoleHaptics.shared.play(.faceButton, enabled: haptics) })
+            testHaptic: { ConsoleHaptics.shared.play(.faceButton, enabled: haptics) },
+            closeMessage: closeQuestionText)
     }
     /// What the LCDs show instead of the game: a built-in program (round
     /// 23), or the HOME menu while it is open (round 17).
@@ -2371,7 +2523,9 @@ struct PlayView: View {
         ConsoleAppContext(games: appGames, remove: appRemove, session: session,
                           testFiles: appTestFiles, launchTestFile: appLaunchTestFile,
                           suspended: app == nil ? suspendedCard.title : nil, suspendedID: suspendedRecord?.id,
-                          play: playModeContext, phoneLooks: deviceLidClosed == nil && phoneDisplay && !PadLayoutGate.allowed)
+                          play: playModeContext,
+                          phoneLooks: PadLayoutGate.allowed ? PhoneHandheldLook.pad
+                                                            : (deviceLidClosed == nil && phoneDisplay ? [PhoneHandheldLook.classic] : []))
     }
     /// A controller came or went (round 31, 接手柄自动换模式): 手柄模式 while
     /// it is there (not over TV模式, which has the iPhone as the controller
@@ -2470,9 +2624,11 @@ struct PlayView: View {
                         setMode: { mode in withAnimation(.easeInOut(duration: 0.25)) { modeBeforePad = nil; immersiveWaiting = false; sidewaysState.chosen(); layout = mode } },
                         showGuides: $showGuides,
                         // (The phone's console has no fold, real or pretend: nothing to place, no edges to mark.)
-                        hasFold: !phoneConsole,
-                        foldFraction: deviceLidClosed == nil && !phoneConsole ? $previewFraction : nil,
-                        foldGap: deviceLidClosed == nil && !phoneConsole ? $previewGap : nil,
+                        // (Nor the folding console on an iPad, 12-10: its pretend fold stays half way, as
+                        // the library brings its console up to it, PadDrawnScreens.)
+                        hasFold: !phoneConsole && !PadLayoutGate.allowed,
+                        foldFraction: deviceLidClosed == nil && !phoneConsole && !PadLayoutGate.allowed ? $previewFraction : nil,
+                        foldGap: deviceLidClosed == nil && !phoneConsole && !PadLayoutGate.allowed ? $previewGap : nil,
                         closeLid: deviceLidClosed == nil ? { previewClosed = true } : nil)
     }
     /// The screens' brightness as shown: power saving caps it (round 23).
@@ -2550,6 +2706,10 @@ final class StatusLineClock {
     /// H-4: the seconds this play view's game has run (not paused, not
     /// asleep under the lid, FoldArc in front), counted once a second.
     var played = 0
+    /// 12-16: `played` when the game's eighth frame came (nil before), and whether its start has been let go of
+    /// since (LaunchPlan.startEnded).
+    var playedWhenUp: Int?
+    var startLetGo = false
 }
 
 /// What the keys do (the HOME menu's 操作指南, 说明书): not tied to the
@@ -2570,14 +2730,14 @@ enum PlayControls {
                                        ("L · ZL / R · ZR", String(localized: "肩键")),
                                        (String(localized: "小摇杆"), String(localized: "右边的第二个摇杆，做什么由软件决定")),
                                        ("START / SELECT", String(localized: "软件自己的菜单与功能键")),
-                                       ("HOME", String(localized: "暂停并打开主菜单（和游戏库里掌机上的是同一个）：第一个图标是正在玩的软件，继续游戏或关闭软件；上面一排小图标是保存进度、读取进度、游戏笔记、屏幕亮度；相机、相册、设置、游戏记录、主题、说明书、游玩模式暂停时也能开，HOME 回来（导入在游戏库里）；游戏笔记能把暂停的画面放到纸上")),
-                                       ("POWER", String(localized: "保存进度并回到游戏库，按一下就走；下次在游戏库里「继续上次」接着玩，存档位里的即时存档不会被换掉。不保存就关闭用 HOME 里的「关闭软件」")),
+                                       ("HOME", String(localized: "暂停并打开主菜单（和游戏库里掌机上的是同一个）：第一个图标是正在玩的软件，继续游戏或关闭软件；上面一排小图标是保存进度、读取进度、存档位这些（放哪几个在系统设置里选）；相机、相册、设置、游戏记录、主题、说明书、游玩模式暂停时也能开，HOME 回来（导入在游戏库里）；游戏笔记能把暂停的画面放到纸上")),
+                                       ("POWER", String(localized: "把此刻留给「继续上次」并回到游戏库，按一下就走，存档位里的即时存档不会被换掉；刚「重新开始」不到一分钟时不留，「继续上次」还是之前那一份。不留就关闭，用 HOME 里的「关闭软件」")),
                                        (String(localized: "3D 滑块"), String(localized: "游戏读到的 3D 滑块位置；推上去时画面变成红蓝 3D（戴红蓝眼镜看），拉到底是 OFF")),
                                        ("MIC", PadLayoutGate.says(String(localized: "要吹气的游戏：对着 iPad 吹气，或者按住 MIC；游戏开始听的时候，有箭头指着掌机上的 MIC。Zero EMU 只听有没有在吹，不录音"), else: String(localized: "要吹气的游戏：对着 iPhone 吹气（麦克风在 USB-C 口旁边），或者按住 MIC；游戏开始听的时候，有箭头指着掌机上的 MIC。Zero EMU 只听有没有在吹，不录音"))),
                                        (String(localized: "铰链（桌面模式）"), String(localized: "拖动开合上盖，轻点在打开和微合之间切换；合到底就休眠")),
                                        (String(localized: "外接手柄"), controllerHelp),
                                        (String(localized: "外接键盘"), keyboardHelp)]
-    static let controllerHelp = String(localized: "A B X Y 默认按位置对应（右 A、下 B、上 X、左 Y），可以在 系统设置 › 其他设置 › 手柄 换成按字母（Xbox 手柄上印着 A 的键就是 A），或一个个改；L / R 肩键，ZL / ZR 扳机；左摇杆就是掌机的摇杆，右摇杆就是小摇杆；Menu = START，Options = SELECT；Home 键（系统不占用它时）打开 HOME，再按继续。接上手柄会自动换到手柄模式（两块屏放大，屏幕上不再有按键），拔掉换回原来的模式，也可以在「手柄」里关掉。连发在 系统设置 › 其他设置 › 手柄 › 连发：A B X Y L R ZL ZR 各自开关，按住就一下一下连着按，屏幕上的键、键盘也一样")
+    static let controllerHelp = String(localized: "A B X Y 默认按位置对应（右 A、下 B、上 X、左 Y），可以在 系统设置 › 其他设置 › 手柄 换成按字母（手柄上印着 A 的键就是 A），或一个个改；L / R 肩键，ZL / ZR 扳机；左摇杆就是掌机的摇杆，右摇杆就是小摇杆；Menu = START，Options = SELECT；Home 键（系统不占用它时）打开 HOME，再按继续。接上手柄会自动换到手柄模式（两块屏放大，屏幕上不再有按键），拔掉换回原来的模式，也可以在「手柄」里关掉。连发在 系统设置 › 其他设置 › 手柄 › 连发：A B X Y L R ZL ZR 各自开关，按住就一下一下连着按，屏幕上的键、键盘也一样")
     /// Round 34: a hardware keyboard (KeyboardLayout.standard).
     static let keyboardHelp = String(localized: "接上键盘（妙控键盘、蓝牙或有线键盘）就能当手柄玩，屏幕上的按键照样能按。默认 W A S D 是摇杆，方向键是十字键；I J K L 是 X Y B A（和掌机上一样：上 X、左 Y、下 B、右 A）；Q / E 是 L / R，Z / C 是 ZL / ZR；回车是 START，右 Shift 是 SELECT；小摇杆没有键，可以自己给。Esc 打开 HOME，再按继续。每个键都能在 系统设置 › 其他设置 › 手柄 › 键盘 里改。按着 ⌘ 的组合键不传给游戏（⌘S 保存进度、⌘L 读取进度、⌘W 关闭软件）；在输入框里打字时键盘也不传给游戏。玩着的时候键盘断了，游戏会暂停。连发（系统设置 › 其他设置 › 手柄 › 连发）对键盘也管用。")
 }
@@ -2672,5 +2832,16 @@ struct FinishSwatch: View {
         .frame(width: size, height: size)
         .overlay(Circle().strokeBorder(selected ? Color.white.opacity(0.9) : .white.opacity(0.18), lineWidth: selected ? 2 : 1))
         .padding(2)
+    }
+}
+
+/// What leaving the software did not do that it would be taken to have done (12-15: POWER in a fresh start's first
+/// minute keeps the earlier 继续上次 and saves nothing): said by the library once it is back, then forgotten.
+enum PlayLeaveNote {
+    nonisolated(unsafe) private static var pending: (title: String, text: String)?
+    static func set(title: String, text: String) { pending = (title, text) }
+    static func take() -> (title: String, text: String)? {
+        defer { pending = nil }
+        return pending
     }
 }

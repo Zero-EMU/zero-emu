@@ -310,12 +310,15 @@ struct RoofsPainter {
 /// Reads the town's pictures when the scenery is shown, lets them go when another is.
 @MainActor final class RoofsKeptStore: ObservableObject {
     @Published private(set) var kept: RoofsKept?
+    /// Round 34: drawn over a large window on an iPad, the backs are made finer once they are read (FrameFine).
+    private let finer = FrameFineBacks()
     func prepare(light: Double, pixelWidth: Int) {
-        guard kept == nil else { return }
-        kept = RoofsKept.loaded()
+        if kept == nil { kept = RoofsKept.loaded() }
+        finer.want(kept?.backs, pixelWidth: pixelWidth) { [weak self] backs in self?.kept?.backs = backs }
     }
     /// The pictures let go (another scenery is showing).
     func release() {
+        finer.forget()
         guard kept != nil else { return }
         kept = nil
         TramArt.shared.forget()

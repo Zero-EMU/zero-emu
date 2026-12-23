@@ -893,7 +893,8 @@ struct ControllerModeView: View {
     /// A game on the
     /// iPhone Duo's cover — the screens as large as fit under the camera,
     /// the shoulder keys and START / SELECT beside the touch screen, the
-    /// Circle Pad, the cross, HOME and A B X Y in a band at the foot.
+    /// Circle Pad, the cross, HOME and A B X Y in a band at the foot, POWER in
+    /// its lower right corner (12-16).
     private func coverDrawn(_ l: CoverPlayLayout, size: CGSize) -> some View {
         ZStack(alignment: .topLeading) {
             upperScreen(width: l.upper.width)
@@ -922,21 +923,20 @@ struct ControllerModeView: View {
             .position(x: l.rightColumn.midX, y: l.rightColumn.midY)
             // The band, placed piece by piece (b60's row of spacers ran a few
             // points past both edges): the Circle Pad and the cross from the
-            // left, A B X Y from the right, HOME and POWER between them.
+            // left, A B X Y from the right, HOME between them; POWER in the
+            // band's lower right corner, under A (12-16: it was right under
+            // HOME, in a thumb's way to HOME; CoverPlayLayout.home, .power).
             let cluster = l.key * 3.05
-            let crossRight = l.band.minX + l.pad + 4 + l.cross
-            let clusterLeft = l.band.maxX - cluster
+            let crossRight = l.crossRight
+            let clusterLeft = l.clusterLeft
             circlePad(l.pad)
                 .position(x: l.band.minX + l.pad / 2, y: l.band.midY)
             DirectionPad(changed: session.setDirections, haptics: haptics).frame(width: l.cross, height: l.cross)
                 .position(x: crossRight - l.cross / 2, y: l.band.midY)
-            VStack(spacing: 4) {
-                homeKey(width: min(90, max(44, clusterLeft - crossRight - 4)))
-                // (HOME 4 over it.)
-                powerKey(above: 4, below: 6)
-            }
-            .frame(width: max(0, clusterLeft - crossRight - 4))
-            .position(x: (crossRight + clusterLeft) / 2, y: l.band.midY)
+            homeKey(width: l.home.width)
+                .position(x: l.home.midX, y: l.home.midY)
+            powerButton
+                .position(x: l.power.midX, y: l.power.midY)
             abxy(key: l.key)
                 .position(x: clusterLeft + cluster / 2, y: l.band.midY)
         }
